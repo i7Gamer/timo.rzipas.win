@@ -23,8 +23,6 @@ import {
   LOOPBACK,
 } from '../../services/ask/local-profile.ts';
 import {
-  MODEL,
-  MODEL_DIGEST,
   ollamaThreads,
   SELECTOR_CONTEXT_TOKENS,
   selectWithOllama,
@@ -36,6 +34,7 @@ import {
   parseQuestionSet,
   type HistoryEntry,
 } from './question-set.ts';
+import { missReason, missReasonCounts } from './miss-reason.ts';
 import { assertRankerCorpus } from './ranker-check.ts';
 import { askModel, prepareQuestion } from '../../services/ask/selection.ts';
 import {
@@ -57,15 +56,25 @@ import {
   gateLabel,
   MODEL_GATE,
   modelGate,
-  modelResidency,
   publishedPortMatches,
-  recoveryOutcome,
   type ColdMeasurement,
   type ColdProbe,
   type RecoverySample,
   type Residency,
   warmupState,
 } from './gate.ts';
+import { startCuttableProxy } from './ollama-proxy.ts';
+import { runRecovery, type RecoveryControl } from './recovery.ts';
+import {
+  callOllama,
+  composeServices,
+  flagValue,
+  gatewayOllamaFailures,
+  ollamaIdentity,
+  ollamaSettings,
+  recoveryPlan,
+  unloadModel as unloadOllamaModel,
+} from './remote-ollama.ts';
 
 const LEXICAL_TIMEOUT_MS = 6_000;
 const PRIME_TIMEOUT_MS = 45_000;
@@ -128,11 +137,8 @@ const MODEL_SENTINELS: Fixture[] = [
 const RECOVERY_TIMEOUT_MS = 120_000;
 /** Spacing that keeps recovery polling inside the normal gateway quota. */
 const RECOVERY_POLL_MS = 12_000;
-/** Ollama's address inside the shared network namespace (OLLAMA_HOST). */
-const PACKAGED_OLLAMA_PORT = 11_435;
 const UNLOAD_TIMEOUT_MS = 15_000;
 const COMPOSE_FILE = 'deploy/docker-compose.ask.yml';
-const COMPOSE_SERVICES = ['website', 'ask', 'ollama'];
 /** Longer than the gateway's own warm-up timeout. */
 const WARMUP_WAIT_MS = 150_000;
 const httpFlag = process.argv.indexOf('--http');
@@ -175,7 +181,13 @@ const checkCold = !warmOnly && !suiteOnly && !recovery;
 if ((gate || recovery) && !httpOrigin)
   throw new Error('--gate and --recovery require --http');
 if (recovery && !resetProject)
-  throw new Error('--recovery pauses Ollama and needs --reset-compose-project');
+  throw new Error(
+    '--recovery verifies the stack and waits for warm-up and needs --reset-compose-project',
+  );
+const recoveryProxyUrl = flagValue(process.argv, '--recovery-proxy');
+const recoveryProxyBind = flagValue(process.argv, '--recovery-proxy-bind');
+if (!recovery && (recoveryProxyUrl || recoveryProxyBind))
+  throw new Error('--recovery-proxy options need --recovery');
 const mode = httpOrigin
   ? 'http'
   : process.argv.includes('--index')
@@ -184,6 +196,21 @@ const mode = httpOrigin
       ? 'lexical'
       : 'gateway';
 const usesHttp = mode === 'http' || mode === 'gateway';
+// The same two settings the gateway reads. A local (loopback) Ollama runs in
+// the Compose project's ollama container; a remote one is called directly.
+const ollama = ollamaSettings(mode === 'http' ? process.env : {});
+const recoveryRoute = recovery
+  ? recoveryPlan({
+      settings: ollama,
+      proxyUrl: recoveryProxyUrl,
+      bind: recoveryProxyBind,
+    })
+  : null;
+// During a proxied recovery the gateway talks to the proxy, not to Ollama.
+const gatewayOllama = {
+  ...ollama,
+  url: recoveryRoute?.kind === 'proxy' ? recoveryRoute.gatewayUrl : ollama.url,
+};
 const baseline = process.argv.includes('--baseline');
 const expectationsVersion = expectationsLabel(baseline);
 const reportFlag = process.argv.indexOf('--report');
@@ -342,8 +369,16 @@ async function verifyResetTarget() {
   const services = (await output(compose('config', '--services'))).split(/\s+/);
   assert.ok(
     publishedPortMatches(published, httpOrigin!) &&
-      COMPOSE_SERVICES.every((service) => services.includes(service)),
+      composeServices(ollama).every((service) => services.includes(service)),
     `Compose project ${resetProject} does not publish ${httpOrigin}; refusing to restart it`,
+  );
+  const mismatches = gatewayOllamaFailures(
+    await output(compose('exec', '-T', 'ask', 'printenv')),
+    gatewayOllama,
+  );
+  assert.ok(
+    !mismatches.length,
+    `Compose project ${resetProject}: ${mismatches.join('; ')}`,
   );
   resetTargetVerified = true;
 }
@@ -355,8 +390,9 @@ async function hostIdentity() {
   const identity: Record<string, unknown> = {
     commit: await run('git', ['rev-parse', 'HEAD']),
     worktreeClean: !(await run('git', ['status', '--porcelain'])),
-    model: MODEL,
-    modelDigest: MODEL_DIGEST,
+    model: ollama.model,
+    // The pin the gateway checks before every call.
+    modelDigest: ollama.digest,
     contextTokens: SELECTOR_CONTEXT_TOKENS,
     budgets: MODEL_GATE,
     warmMethod:
@@ -384,6 +420,11 @@ async function hostIdentity() {
   } else {
     identity.ollamaThreads = ollamaThreads(process.env);
   }
+  // Host, version and digest as the running Ollama reports them.
+  identity.ollama =
+    ollama.remote || resetProject
+      ? await ollamaIdentity(ollama, ollamaApi)
+      : null;
   return identity;
 }
 
@@ -489,8 +530,8 @@ async function probeVisitor(): Promise<ColdProbe> {
   return probe;
 }
 
-/** Calls Ollama through the `ask` container, which shares its loopback. */
-async function ollamaApi(path: string, body?: object) {
+/** Calls a local Ollama through the `ask` container, which shares its loopback. */
+async function composeOllamaApi(path: string, body?: object) {
   const script =
     'fetch(process.argv[1], process.argv[2] ? {method: "POST", ' +
     'headers: {"Content-Type": "application/json"}, body: process.argv[2]} : {})' +
@@ -503,7 +544,7 @@ async function ollamaApi(path: string, body?: object) {
       'node',
       '-e',
       script,
-      `http://${LOOPBACK}:${PACKAGED_OLLAMA_PORT}${path}`,
+      ollama.url + path,
       body ? JSON.stringify(body) : '',
     ),
   );
@@ -514,20 +555,27 @@ async function ollamaApi(path: string, body?: object) {
   }
 }
 
+/** The configured Ollama: remote is called directly, local through Compose. */
+async function ollamaApi(path: string, body?: object) {
+  return ollama.remote
+    ? callOllama({ url: ollama.url, path, body })
+    : composeOllamaApi(path, body);
+}
+
 /**
  * Unloads the selector model (`keep_alive: 0`) and waits until /api/ps no
  * longer lists it. Anything but a clean /api/ps reading that omits the model
  * is not cold.
  */
-async function unloadModel(): Promise<Residency> {
-  await ollamaApi('/api/generate', { model: MODEL, keep_alive: 0 });
-  const deadline = Date.now() + UNLOAD_TIMEOUT_MS;
-  for (;;) {
-    const residency = modelResidency(await ollamaApi('/api/ps'), MODEL);
-    if (residency !== 'resident' || Date.now() >= deadline) return residency;
-    await delay(HTTP_POLL_INTERVAL_MS);
-  }
-}
+const unloadModel = (): Promise<Residency> =>
+  unloadOllamaModel({
+    api: ollamaApi,
+    model: ollama.model,
+    timeoutMs: UNLOAD_TIMEOUT_MS,
+    pollMs: HTTP_POLL_INTERVAL_MS,
+    sleep: (ms) => delay(ms),
+    now: Date.now,
+  });
 
 /**
  * Cold path, three separate numbers: gateway startup-to-ready, the first
@@ -543,7 +591,7 @@ async function measureCold(): Promise<ColdMeasurement> {
   };
   if (!resetProject) {
     measurement.error =
-      'a cold measurement needs --reset-compose-project to unload the model and prove it with /api/ps';
+      'a cold measurement needs --reset-compose-project to restart the gateway before unloading the model and proving it with /api/ps';
     return measurement;
   }
   try {
@@ -766,6 +814,7 @@ for (const fixture of fixtures) {
             : 'no-evidence'
           : 'direct';
   setOllamaCallListener(undefined);
+  const status = actual?.status ?? 'error';
   rows.push({
     suite: fixture.suite,
     ...(fixture.id ? { id: fixture.id } : {}),
@@ -788,7 +837,7 @@ for (const fixture of fixtures) {
     qwenEvidenceIds,
     route,
     httpStatus,
-    status: actual?.status ?? 'error',
+    status,
     resultMode: actual?.mode ?? null,
     ids,
     citations: actual?.sources ?? [],
@@ -800,9 +849,19 @@ for (const fixture of fixtures) {
       ),
     ],
     match,
+    missReason: missReason({
+      match,
+      httpStatus,
+      expectedStatus: fixture.status,
+      status,
+      expectedIds: fixture.acceptableIds,
+      ids,
+      pool: [...lexicalCandidates, ...semanticPool, ...qwenEvidenceIds],
+    }),
     ms: Math.round(ms),
   });
 }
+const missReasons = missReasonCounts(rows.map(({ missReason }) => missReason));
 
 const summary = [...new Set(rows.map(({ route }) => route))].map((route) => {
   const group = rows.filter((row) => row.route === route);
@@ -836,6 +895,7 @@ console.log(
   rows.filter(({ match }) => match).length + '/' + rows.length,
 );
 console.table(summary);
+console.log('miss reasons', missReasons);
 if (process.argv.includes('--misses')) {
   console.log(JSON.stringify(rows, null, 2));
 } else {
@@ -871,37 +931,46 @@ async function askOnce(question: string): Promise<RecoverySample> {
 }
 
 // Loss and recovery on one gateway process with its normal quota: Ollama is
-// paused and resumed, the gateway is never restarted.
+// cut and restored, the gateway is never restarted during the outage. A local
+// Ollama container is paused; a remote one is reached through an
+// evaluator-owned proxy that is cut. The proxy must exist before the gateway
+// warms up, so that plan restarts the gateway once first.
 let recoveryReport: Record<string, unknown> | null = null;
-if (recovery) {
-  await verifyResetTarget();
-  await waitForWarmGateway();
-  const before = await askOnce(PACKAGED_COLD_QUESTION);
-  await compose('pause', 'ollama');
-  let duringOutage: RecoverySample;
+if (recoveryRoute) {
+  const proxy =
+    recoveryRoute.kind === 'proxy'
+      ? await startCuttableProxy(recoveryRoute)
+      : null;
   try {
-    duringOutage = await askOnce(PACKAGED_COLD_QUESTION);
+    if (proxy) await resetPackagedGateway();
+    else {
+      await verifyResetTarget();
+      await waitForWarmGateway();
+    }
+    const control: RecoveryControl = proxy
+      ? {
+          cut: async () => proxy.cut(),
+          restore: async () => proxy.restore(),
+        }
+      : {
+          cut: async () => void (await compose('pause', 'ollama')),
+          restore: async () => void (await compose('unpause', 'ollama')),
+        };
+    recoveryReport = {
+      outage: recoveryRoute,
+      ...(await runRecovery({
+        ask: () => askOnce(PACKAGED_COLD_QUESTION),
+        control,
+        now: () => performance.now(),
+        sleep: (ms) => delay(ms),
+        timeoutMs: RECOVERY_TIMEOUT_MS,
+        pollMs: RECOVERY_POLL_MS,
+      })),
+    };
+    console.log('recovery', JSON.stringify(recoveryReport));
   } finally {
-    await compose('unpause', 'ollama');
+    await proxy?.close();
   }
-  const resumed = performance.now();
-  const afterResume: RecoverySample[] = [];
-  while (performance.now() - resumed < RECOVERY_TIMEOUT_MS) {
-    await delay(RECOVERY_POLL_MS);
-    const sample = await askOnce(PACKAGED_COLD_QUESTION);
-    afterResume.push({
-      ...sample,
-      at: Math.round(performance.now() - resumed),
-    });
-    if (recoveryOutcome({ before, duringOutage, afterResume }).recovered) break;
-  }
-  recoveryReport = {
-    before,
-    duringOutage,
-    afterResume,
-    ...recoveryOutcome({ before, duringOutage, afterResume }),
-  };
-  console.log('recovery', JSON.stringify(recoveryReport));
 }
 
 const gateResult = gate
@@ -945,6 +1014,7 @@ if (reportPath)
         gate: gateResult,
         recovery: recoveryReport,
         summary,
+        missReasons,
         rows,
       },
       null,

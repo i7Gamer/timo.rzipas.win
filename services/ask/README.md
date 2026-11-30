@@ -217,7 +217,11 @@ and a version without a pin, such as the approved overlay, reports `null`. Run `
 selected suite separately from a cold probe. The evaluator also has
 `--cold-only` and `--warm-only` smoke paths. `--cold-only` needs
 `--reset-compose-project`: it restarts `ask`, then unloads the model
-(`keep_alive: 0`) and waits until Ollama's `/api/ps` no longer lists it. If that
+(`keep_alive: 0`) and waits until Ollama's `/api/ps` no longer lists it. The
+evaluator reads the same `ASK_OLLAMA_URL` (default `http://127.0.0.1:11435`)
+`ASK_OLLAMA_MODEL` (default `qwen3:1.7b`) and `ASK_OLLAMA_MODEL_DIGEST` as the
+gateway for the unload,
+`/api/ps` and the model identity; see "Remote Ollama" below. If that
 cannot be proven the run fails; a cold number is never taken from a model that
 may be resident. It reports three separate numbers: gateway startup-to-ready,
 the first visitor request after ready (not cold), and the cold request after
@@ -256,9 +260,12 @@ only that Compose project's `ask` service after each four fixture requests.
 The flag is restricted to loopback URLs and a validated project name; it keeps
 Ollama and its loaded model running. Before the first restart it checks that
 `docker compose port website 80` for that project publishes the tested URL
-and that the project has the `website`, `ask` and `ollama` services; otherwise
-it refuses. Do not use it for a service outside the dedicated evaluation
-Compose project.
+and that the project has the `website`, `ask` and `ollama` services (a remote
+Ollama needs only `website` and `ask`), and that the `ask` container's
+`ASK_OLLAMA_URL`, `ASK_OLLAMA_MODEL` and pinned digest equal the evaluator's;
+otherwise it
+refuses. Do not use it for a service outside the dedicated evaluation Compose
+project.
 
 ### Model gate
 
@@ -292,13 +299,51 @@ without the claim is not recovered. All of them exit non-zero on failure and
 keep their diagnostics in the report.
 
 Every HTTP report records the git commit and whether the worktree was clean,
-the model and digest, context size, budgets, how the model was warmed, and
-with a Compose project its image IDs, `ASK_*` settings and Docker CPU and
-memory.
+the model and its pinned digest (null for a model other than the packaged
+one), context size, budgets, how the model was warmed, and with a Compose
+project its image IDs, `ASK_*` settings and Docker CPU and memory. `ollama`
+holds the URL, host, Ollama version and model digest as that Ollama reports
+them.
 
 ```sh
 node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --gate --reset-compose-project ask-qwen-check-20261124 --report .local-ask/gate.json
 node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --recovery --reset-compose-project ask-qwen-check-20261124 --report .local-ask/recovery.json
+```
+
+#### Evaluating a remote Ollama
+
+Set the evaluator's `ASK_OLLAMA_URL`, `ASK_OLLAMA_MODEL` and
+`ASK_OLLAMA_MODEL_DIGEST` (a base URL without path; blank means the defaults
+above) to what the gateway uses. A
+non-loopback host makes the evaluator call that Ollama directly for `/api/ps`,
+the unload and the identity, instead of going through the `ask` container.
+Gateway restarts, warm-up waits and `--reset-compose-project` work as before,
+so the stack still runs in Compose, without an `ollama` service. The evaluator
+refuses to run when the `ask` container's `ASK_OLLAMA_URL`, `ASK_OLLAMA_MODEL`
+or pinned digest differs from its own, because unloading one Ollama while
+the gateway uses another proves nothing.
+
+```sh
+ASK_OLLAMA_URL=http://192.168.1.50:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --gate --reset-compose-project ask-remote-check --report .local-ask/gate-remote.json
+```
+
+There is no container to pause, so `--recovery` needs
+`--recovery-proxy <url>`: the URL by which the gateway reaches this machine,
+with an explicit port, for example `http://host.docker.internal:11436`. The
+evaluator listens on that port (on `127.0.0.1`, or the address in
+`--recovery-proxy-bind`) and forwards plain TCP to `ASK_OLLAMA_URL` (http
+only). Start the stack with the gateway's `ASK_OLLAMA_URL` set to the proxy
+URL; the evaluator's own `ASK_OLLAMA_URL` stays the real Ollama. It starts the
+proxy, restarts `ask` once so warm-up goes through it, asks the Flask question,
+then cuts the proxy. A cut drops live connections and holds new ones
+unanswered, as a paused container would, so the selector deadline turns the
+request into a 503. The proxy then forwards again and the recovery polling is
+the same as for a local Ollama: the same canonical answer within two minutes,
+without restarting `ask`, inside the normal quota. The proxy is closed when
+the run ends. The report's `recovery.outage` records which method was used.
+
+```sh
+ASK_OLLAMA_URL=http://192.168.1.50:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --recovery --recovery-proxy http://host.docker.internal:11436 --reset-compose-project ask-remote-check --report .local-ask/recovery-remote.json
 ```
 
 From the repository root, preload the pinned model and run each packaged suite
@@ -335,6 +380,55 @@ only when you intend to delete the downloaded model.
 
 CI runs the smoke script with `--startup` to check the Ask-enabled image,
 nginx proxy and bilingual reviewed replies without downloading model weights.
+
+## Remote model
+
+The gateway can use an Ollama on another LAN machine. Two settings, read once
+at startup (an invalid value stops the gateway):
+
+- `ASK_OLLAMA_URL`: base URL, `http` or `https`, no credentials, path or query.
+  Default: the local instance (`http://127.0.0.1:11435`, or `:11436` with
+  `ASK_GRANITE=local`).
+- `ASK_OLLAMA_MODEL`: Ollama model name. Default `qwen3:1.7b`. The model must
+  be listed by Ollama under that exact name and be a local (not cloud) model.
+  Timings and reports name the configured model.
+- `ASK_OLLAMA_MODEL_DIGEST`: the model's digest as `/api/tags` reports it (64
+  lowercase hex digits). The default model keeps its reviewed pin, and a
+  different value for it is refused. Any other model requires this pin, so a
+  swapped or re-pulled model is never used unnoticed. Read it on the remote
+  machine with `ollama list` (the ID column shows only a prefix) or from
+  `/api/tags`.
+
+Without them nothing changes. The remote machine needs the model pulled and
+Ollama listening on the LAN (`OLLAMA_HOST=0.0.0.0:11434`), with its own firewall
+allowing only the server. Use an IP address in the URL.
+
+The packaged stack gives `ask` no network route out (`internal: true`). The
+remote variant adds an override that skips the local `ollama` container and puts
+`ask` on a second, non-internal network. Docker cannot limit that network to
+one destination, so first restrict it on the Docker host to the remote Ollama
+port. Replace `REMOTE_IP` and the project name:
+
+```sh
+SUBNET=$(docker network inspect ask-remote_remote-model -f '{{(index .IPAM.Config 0).Subnet}}')
+iptables -I DOCKER-USER -s "$SUBNET" -j DROP
+iptables -I DOCKER-USER -s "$SUBNET" -d REMOTE_IP -p tcp --dport 11434 -j ACCEPT
+iptables -I DOCKER-USER -d "$SUBNET" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+```
+
+The network exists after `docker compose ... create`; insert the rules before
+`up`. Then:
+
+```sh
+export ASK_OLLAMA_URL=http://REMOTE_IP:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest>
+docker compose -p ask-remote -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask-remote.yml up --build -d
+```
+
+`ASK_OLLAMA_URL` is required in this variant. `ASK_OLLAMA_THREADS` is passed to
+the remote Ollama, so raise it for a larger CPU. A larger model may need
+`ASK_SELECTOR_TIMEOUT_MS=8000`. An unreachable remote behaves like a stopped
+local Ollama: the gateway answers 503 and the browser falls back to reviewed
+page excerpts.
 
 ## Verify and update
 

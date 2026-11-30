@@ -1,0 +1,317 @@
+// Command line entry: node tests/ask/runtime-bench/cli.ts --help
+import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { LOOPBACK } from '../../../services/ask/local-profile.ts';
+import { loadFixtures, prepareCases, COLD_FIXTURES } from './cases.ts';
+import {
+  DEFAULT_BENCH_THREADS,
+  DEFAULT_WARM_PASSES,
+  MAX_BENCH_THREADS,
+  MAX_OUTPUT_TOKENS,
+  RUNTIMES,
+  SHA256_ALGORITHM,
+  SELECTOR_CONTEXT_TOKENS,
+  type BenchSettings,
+  type ModelSpec,
+  type Runtime,
+} from './config.ts';
+import {
+  createLlamaController,
+  createOllamaController,
+  type Controller,
+} from './controllers.ts';
+import { startFakeLlamaServer, startFakeOllama } from './fakes.ts';
+import { renderMarkdown } from './report.ts';
+import { runBenchmark, type BenchReport, type ModelProvenance } from './run.ts';
+
+export const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434';
+export const DEFAULT_LLAMA_PORT = 18_081;
+export const DEFAULT_OUT_DIR = '.local-ask/runtime-bench';
+export const DEFAULT_TAG_SMALL = 'qwen3:1.7b';
+export const DEFAULT_TAG_BIG = 'qwen3-4b-2507-bench';
+const GPU_PROBE = ['nvidia-smi', ['-L']] as const;
+const DRY_RUN_GGUF = 'dry-run.gguf';
+const DECIMAL = 10;
+
+export const USAGE = `Usage: node tests/ask/runtime-bench/cli.ts [options]
+  --llama-server-bin <path>  llama-server executable (required)
+  --gguf-1.7b <path>         qwen3:1.7b GGUF (required)
+  --gguf-4b <path>           Qwen3-4B-Instruct-2507 Q4_K_M GGUF (required)
+  --ollama-url <url>         default ${DEFAULT_OLLAMA_URL}
+  --ollama-tag-1.7b <tag>    default ${DEFAULT_TAG_SMALL}
+  --ollama-tag-4b <tag>      default ${DEFAULT_TAG_BIG}
+  --llama-port <port>        default ${DEFAULT_LLAMA_PORT}
+  --threads <n>              CPU threads for both runtimes, default ${DEFAULT_BENCH_THREADS}
+  --passes <n>               warm passes over all cases, default ${DEFAULT_WARM_PASSES}
+  --questions <file>         extra question set (repeatable)
+  --gpu                      also run with GPU offload, if a GPU is detected
+  --out <dir>                default ${DEFAULT_OUT_DIR}
+  --dry-run                  use fake servers; needs no runtimes or files
+  --help`;
+
+export interface CliOptions {
+  help: boolean;
+  dryRun: boolean;
+  gpu: boolean;
+  threads: number;
+  passes: number;
+  llamaPort: number;
+  ollamaUrl: string;
+  llamaServerBin?: string;
+  gguf: { small?: string; big?: string };
+  tags: { small: string; big: string };
+  questions?: string[];
+  out: string;
+}
+
+function positiveInt(name: string, value: string, max?: number) {
+  const parsed = Number.parseInt(value, DECIMAL);
+  if (!/^\d+$/.test(value) || parsed < 1 || (max !== undefined && parsed > max))
+    throw new Error(
+      `--${name} must be a whole number from 1${max ? ` to ${max}` : ''}`,
+    );
+  return parsed;
+}
+
+export function parseCli(argv: readonly string[]): CliOptions {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: {
+      help: { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
+      gpu: { type: 'boolean' },
+      threads: { type: 'string' },
+      passes: { type: 'string' },
+      'llama-port': { type: 'string' },
+      'ollama-url': { type: 'string' },
+      'llama-server-bin': { type: 'string' },
+      'gguf-1.7b': { type: 'string' },
+      'gguf-4b': { type: 'string' },
+      'ollama-tag-1.7b': { type: 'string' },
+      'ollama-tag-4b': { type: 'string' },
+      questions: { type: 'string', multiple: true },
+      out: { type: 'string' },
+    },
+    strict: true,
+  });
+  return {
+    help: values.help ?? false,
+    dryRun: values['dry-run'] ?? false,
+    gpu: values.gpu ?? false,
+    threads: values.threads
+      ? positiveInt('threads', values.threads, MAX_BENCH_THREADS)
+      : DEFAULT_BENCH_THREADS,
+    passes: values.passes
+      ? positiveInt('passes', values.passes)
+      : DEFAULT_WARM_PASSES,
+    llamaPort: values['llama-port']
+      ? positiveInt('llama-port', values['llama-port'])
+      : DEFAULT_LLAMA_PORT,
+    ollamaUrl: values['ollama-url'] ?? DEFAULT_OLLAMA_URL,
+    llamaServerBin: values['llama-server-bin'],
+    gguf: { small: values['gguf-1.7b'], big: values['gguf-4b'] },
+    tags: {
+      small: values['ollama-tag-1.7b'] ?? DEFAULT_TAG_SMALL,
+      big: values['ollama-tag-4b'] ?? DEFAULT_TAG_BIG,
+    },
+    questions: values.questions,
+    out: values.out ?? DEFAULT_OUT_DIR,
+  };
+}
+
+export type Exec = (
+  command: string,
+  args: readonly string[],
+) => Promise<string>;
+
+const execText: Exec = (command, args) =>
+  new Promise((resolveText, reject) =>
+    execFile(command, [...args], (error, stdout) =>
+      error ? reject(error) : resolveText(stdout),
+    ),
+  );
+
+/** True when `nvidia-smi -L` lists at least one GPU. */
+export async function detectGpu(exec: Exec = execText): Promise<boolean> {
+  try {
+    return /GPU \d+/.test(await exec(GPU_PROBE[0], GPU_PROBE[1]));
+  } catch {
+    return false;
+  }
+}
+
+export async function sha256File(path: string): Promise<string | null> {
+  const hash = createHash(SHA256_ALGORITHM);
+  try {
+    for await (const chunk of createReadStream(path)) hash.update(chunk);
+    return hash.digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+/** Digests as Ollama reports them, plus each GGUF's SHA-256. */
+export async function gatherProvenance(
+  models: readonly ModelSpec[],
+  ollamaUrl: string,
+  hashFile: (path: string) => Promise<string | null> = sha256File,
+): Promise<ModelProvenance[]> {
+  const tags: { name: string; digest: string }[] = await fetch(
+    ollamaUrl.replace(/\/$/, '') + '/api/tags',
+  )
+    .then((response) => response.json())
+    .then((body) => body.models ?? [])
+    .catch(() => []);
+  return Promise.all(
+    models.map(async (model) => ({
+      model: model.key,
+      ollamaTag: model.ollamaTag,
+      ollamaDigest:
+        tags.find(
+          ({ name }) =>
+            name === model.ollamaTag || name === model.ollamaTag + ':latest',
+        )?.digest ?? null,
+      ggufPath: model.ggufPath,
+      ggufSha256: await hashFile(model.ggufPath),
+    })),
+  );
+}
+
+export interface MainDeps {
+  exec?: Exec;
+  log?: (line: string) => void;
+}
+
+function requireFiles(options: CliOptions) {
+  const missing = [
+    ['--llama-server-bin', options.llamaServerBin],
+    ['--gguf-1.7b', options.gguf.small],
+    ['--gguf-4b', options.gguf.big],
+  ].flatMap(([flag, path]) =>
+    !path
+      ? [`${flag} is required`]
+      : existsSync(path)
+        ? []
+        : [`${flag}: no such file ${path}`],
+  );
+  if (missing.length) throw new Error(missing.join('\n'));
+}
+
+function writeReport(dir: string, suffix: string, report: BenchReport) {
+  mkdirSync(dir, { recursive: true });
+  const base = join(dir, `report-${suffix}`);
+  writeFileSync(`${base}.json`, JSON.stringify(report, null, 2) + '\n');
+  writeFileSync(`${base}.md`, renderMarkdown(report));
+  return base;
+}
+
+/** Runs the benchmark and returns the paths of the files it wrote. */
+export async function main(
+  argv: readonly string[],
+  deps: MainDeps = {},
+): Promise<string[]> {
+  const log = deps.log ?? console.log;
+  const options = parseCli(argv);
+  if (options.help) {
+    log(USAGE);
+    return [];
+  }
+  if (!options.dryRun) requireFiles(options);
+  const models: ModelSpec[] = [
+    {
+      key: 'qwen3-1.7b',
+      ollamaTag: options.tags.small,
+      ggufPath: options.gguf.small ?? DRY_RUN_GGUF,
+    },
+    {
+      key: 'qwen3-4b-2507',
+      ollamaTag: options.tags.big,
+      ggufPath: options.gguf.big ?? DRY_RUN_GGUF,
+    },
+  ];
+  const fixtures = loadFixtures(options.questions?.map((p) => resolve(p)));
+  const cases = prepareCases(fixtures);
+  const coldCases = {
+    en: prepareCases([COLD_FIXTURES.en])[0],
+    de: prepareCases([COLD_FIXTURES.de])[0],
+  };
+  const fakes = options.dryRun
+    ? await Promise.all([startFakeOllama(), startFakeLlamaServer()])
+    : [];
+  const upstreams: Record<Runtime, string> = fakes.length
+    ? { ollama: fakes[0].origin, 'llama-server': fakes[1].origin }
+    : {
+        ollama: options.ollamaUrl,
+        'llama-server': `http://${LOOPBACK}:${options.llamaPort}`,
+      };
+  const modes = options.gpu
+    ? [
+        { gpu: false, suffix: 'cpu' },
+        ...((await detectGpu(deps.exec)) ? [{ gpu: true, suffix: 'gpu' }] : []),
+      ]
+    : [{ gpu: false, suffix: 'cpu' }];
+  if (options.gpu && modes.length === 1)
+    log('No GPU detected (nvidia-smi); skipping the GPU run.');
+  const provenance = options.dryRun
+    ? []
+    : await gatherProvenance(models, options.ollamaUrl);
+  const written: string[] = [];
+  try {
+    for (const mode of modes) {
+      const settings: BenchSettings = {
+        threads: options.threads,
+        contextTokens: SELECTOR_CONTEXT_TOKENS,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        gpu: mode.gpu,
+      };
+      const dryController: Controller = {
+        async prepare() {},
+        async coldStart() {
+          return 0;
+        },
+        async stop() {},
+      };
+      const controllers: Record<Runtime, Controller> = options.dryRun
+        ? { ollama: dryController, 'llama-server': dryController }
+        : {
+            ollama: createOllamaController({ url: options.ollamaUrl }),
+            'llama-server': createLlamaController({
+              bin: options.llamaServerBin as string,
+              port: options.llamaPort,
+              settings,
+            }),
+          };
+      const report = await runBenchmark({
+        models,
+        runtimes: RUNTIMES,
+        settings,
+        passes: options.passes,
+        cases,
+        coldCases,
+        controllers,
+        upstreams,
+        provenance,
+        log,
+      });
+      written.push(writeReport(resolve(options.out), mode.suffix, report));
+      log(report.verdict.line);
+    }
+  } finally {
+    await Promise.all(fakes.map((fake) => fake.close()));
+  }
+  return written;
+}
+
+if (import.meta.main)
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
