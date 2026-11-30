@@ -65,6 +65,13 @@ export interface ColdMeasurement {
   postReady: ColdProbe | null;
   cold: ColdProbe | null;
   error?: string;
+  /**
+   * Why no cold state could be produced at all (e.g. llama-server without a
+   * restart command). Such a run is never a pass.
+   */
+  notMeasured?: string;
+  /** Milliseconds for the model server's restart to become ready again. */
+  runtimeRestartToReadyMs?: number;
 }
 
 const sameSet = (actual: readonly string[], expected: readonly string[]) =>
@@ -102,6 +109,8 @@ export function coldGate(
   measurement: ColdMeasurement,
   budget: typeof MODEL_GATE = MODEL_GATE,
 ) {
+  if (measurement.notMeasured)
+    return ['cold gate not measured: ' + measurement.notMeasured];
   const failures: string[] = [];
   if (measurement.error)
     failures.push('cold measurement error: ' + measurement.error);

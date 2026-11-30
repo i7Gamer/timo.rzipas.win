@@ -78,5 +78,8 @@ describe('Ask gateway image', () => {
     const modules = runtimeModules(ENTRY);
     expect(modules).toContain('services/ask/selection.ts');
     expect(modules).toContain('src/data/ask/facts.json');
+    // The llama-server runtime and its shared URL parser.
+    expect(modules).toContain('services/ask/llama.ts');
+    expect(modules).toContain('services/ask/base-url.ts');
   });
 });

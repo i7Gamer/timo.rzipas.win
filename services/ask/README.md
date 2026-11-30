@@ -276,7 +276,8 @@ Three time limits apply, each measured differently:
 - **Warm p95** (4 s): p95 of local answers that made a model call, end to end
   over HTTP, once the model is loaded.
 - **Cold end to end** (6 s): the first request after the model was unloaded
-  and shown absent from `/api/ps`.
+  and shown absent from `/api/ps`. With llama-server, which never unloads its
+  model, the first request after a restart of the llama-server process.
 
 `--gate` runs the packaged warm cases plus English and German SpotifyTracker
 recovery sentinels that only the local model answers, then the cold
@@ -324,7 +325,7 @@ or pinned digest differs from its own, because unloading one Ollama while
 the gateway uses another proves nothing.
 
 ```sh
-ASK_OLLAMA_URL=http://192.168.1.50:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --gate --reset-compose-project ask-remote-check --report .local-ask/gate-remote.json
+ASK_OLLAMA_URL=http://192.0.2.50:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --gate --reset-compose-project ask-remote-check --report .local-ask/gate-remote.json
 ```
 
 There is no container to pause, so `--recovery` needs
@@ -343,8 +344,49 @@ without restarting `ask`, inside the normal quota. The proxy is closed when
 the run ends. The report's `recovery.outage` records which method was used.
 
 ```sh
-ASK_OLLAMA_URL=http://192.168.1.50:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --recovery --recovery-proxy http://host.docker.internal:11436 --reset-compose-project ask-remote-check --report .local-ask/recovery-remote.json
+ASK_OLLAMA_URL=http://192.0.2.50:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --recovery --recovery-proxy http://host.docker.internal:11436 --reset-compose-project ask-remote-check --report .local-ask/recovery-remote.json
 ```
+
+#### Evaluating llama-server
+
+With `ASK_MODEL_RUNTIME=llama-server` the evaluator reads the gateway's
+settings: `ASK_LLAMA_URL` (base URL), `ASK_LLAMA_API_KEY_FILE` (a file holding
+the bearer key) and `ASK_LLAMA_MODEL_ALIAS` (the id `/v1/models` must list,
+e.g. `qwen3-1.7b@sha256-<64 hex>`). All three are required. The key is read
+from the file once and only sent as `Authorization: Bearer`; it is never
+printed, compared or written to a report (`apiKeyFileSet` only says that a
+file was given, and key file paths in the recorded `ASK_*` environment are
+shown as `<set>`). The evaluator refuses to run when the `ask` container's
+`printenv` shows a different runtime, URL or alias, or no key file. Only
+`--http` runs support this runtime; there is no Compose service, so the
+stack runs without `ollama`.
+
+The report's `identity.llama` holds runtime, host, alias, the digest named by
+the alias, whether `/v1/models` lists it and llama-server's build from
+`/props`; `identity.modelRuntime`, `model` and `modelDigest` name the alias.
+
+llama-server never unloads, so the cold measurement restarts it. Pass the
+restart as an executable plus arguments (run with `execFile`, no shell):
+
+```sh
+ASK_MODEL_RUNTIME=llama-server ASK_LLAMA_URL=http://192.0.2.55:8080 ASK_LLAMA_API_KEY_FILE=<key file> ASK_LLAMA_MODEL_ALIAS=<alias> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --gate --reset-compose-project ask-llama-check --cold-restart-command ssh --cold-restart-arg remote-pc --cold-restart-arg <restart command> --report .local-ask/gate-llama.json
+```
+
+The command must return once the old process is gone and the new one has
+been started. The evaluator then polls `/health` until it is ready and
+`/v1/models` until it lists the alias (two minutes at most), and times the
+first visitor request after that as cold. A failing command (only its exit
+code is reported), a server that is not ready in time or one that no longer
+lists the alias fails the cold gate. Without `--cold-restart-command` the
+cold gate prints `cold gate not measured` and the run is never a pass;
+`--cold-restart-command` is refused for Ollama, which keeps the unload and
+`/api/ps` check.
+
+`--recovery` uses the cuttable proxy as for a remote Ollama (a llama-server
+always needs it): `--recovery-proxy <url>` is what the gateway's
+`ASK_LLAMA_URL` must be for the run, and the evaluator forwards plain TCP to
+its own `ASK_LLAMA_URL` (http only). The forwarder does not look at the
+bytes, so the bearer header passes through unchanged.
 
 From the repository root, preload the pinned model and run each packaged suite
 against the dedicated target host. Replace the project name and URL with the
@@ -424,11 +466,64 @@ export ASK_OLLAMA_URL=http://REMOTE_IP:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAM
 docker compose -p ask-remote -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask-remote.yml up --build -d
 ```
 
-`ASK_OLLAMA_URL` is required in this variant. `ASK_OLLAMA_THREADS` is passed to
+`ASK_OLLAMA_URL` is required in this variant (with the Ollama runtime; Compose passes an unset one as empty, which the gateway rejects at startup). `ASK_OLLAMA_THREADS` is passed to
 the remote Ollama, so raise it for a larger CPU. A larger model may need
 `ASK_SELECTOR_TIMEOUT_MS=8000`. An unreachable remote behaves like a stopped
 local Ollama: the gateway answers 503 and the browser falls back to reviewed
 page excerpts.
+
+### llama-server runtime
+
+`ASK_MODEL_RUNTIME=llama-server` serves the selector from a llama-server
+(llama.cpp) on another LAN machine instead of Ollama. The default is `ollama`;
+any other value stops the gateway at startup. Prompt, few-shot prefix, JSON
+schema, 2,048-token context, 96-token cap, decision validation, deadline,
+quota and fallback are the same: a timeout or HTTP error is a 503 and the
+browser falls back to reviewed page excerpts. The `ASK_OLLAMA_*` settings are
+ignored, except `ASK_OLLAMA_THREADS`, which is a launch flag there
+(`--threads`).
+
+Settings, read once at startup:
+
+- `ASK_LLAMA_URL` (required): base URL, validated like `ASK_OLLAMA_URL`.
+- `ASK_LLAMA_API_KEY_FILE` (required): path of a file holding the bearer key.
+  The gateway reads it once, trims it, and sends it as
+  `Authorization: Bearer ...`. A missing or empty file stops the gateway. The
+  key is never an environment value, and never appears in logs, errors,
+  timings or reports, so `printenv` comparisons cannot leak it.
+- `ASK_LLAMA_MODEL_ALIAS`: the model id llama-server must report. Default:
+  `qwen3-1.7b@sha256-3d0b79…6ab6`, the alias of the reviewed 1.7B GGUF
+  (`DEFAULT_LLAMA_MODEL_SHA256` in `llama.ts`). Reports name this alias.
+
+**Pin and start-script contract.** llama-server cannot report a file digest, so
+the alias is the pin. The start script on the dev PC must hash the GGUF
+(SHA-256), compare it with the one in the alias, and only then start
+llama-server with `--alias <alias>`, `--api-key-file <file>`, `--jinja`,
+`--chat-template-file deploy/llama/qwen3-1.7b-ollama.jinja`, `-c 2048`, and
+the thread and GPU flags. Before every call the gateway requires `/v1/models`
+to list exactly that id; a different or missing id is a failure like an
+unpinned Ollama model.
+
+**Template.** Ollama renders qwen3:1.7b with its own template, which differs
+from the GGUF's (blank line after `system`, ` /no_think` on the last user turn,
+empty think block). `deploy/llama/qwen3-1.7b-ollama.jinja` reproduces it, so
+both runtimes see the same prompt. The benchmark uses the same file.
+
+**Differences.** llama-server never unloads the model, so `ASK_KEEP_MODEL_WARM`
+does not apply. `ASK_WARMUP` and `ASK_TIMINGS` work for both; timings and
+evaluator call records carry `runtime`. llama-server serves one model, so
+`ASK_SUMMARIES=on` (a second model) fails every summary call there.
+
+**Compose.** `deploy/docker-compose.ask-remote.yml` passes `ASK_MODEL_RUNTIME`,
+`ASK_LLAMA_URL` and `ASK_LLAMA_MODEL_ALIAS`, and mounts the host file
+`ASK_LLAMA_API_KEY_FILE_HOST` read-only at `/run/secrets/llama-key`, which
+becomes `ASK_LLAMA_API_KEY_FILE`. Open the firewall rule above for the
+llama-server port instead of 11434.
+
+```sh
+export ASK_MODEL_RUNTIME=llama-server ASK_LLAMA_URL=http://REMOTE_IP:8081 ASK_LLAMA_API_KEY_FILE_HOST=/etc/ask/llama-key
+docker compose -p ask-remote -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask-remote.yml up --build -d
+```
 
 ## Verify and update
 

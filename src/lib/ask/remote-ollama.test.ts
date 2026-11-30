@@ -18,7 +18,7 @@ import {
 import { MODEL_DIGEST } from '../../../services/ask/ollama.ts';
 
 const DIGEST = 'a'.repeat(64);
-const REMOTE_URL = 'http://192.168.1.50:11434';
+const REMOTE_URL = 'http://192.0.2.50:11434';
 const OVERRIDE_DIGEST = 'b'.repeat(64);
 /** Settings as given; an override model gets its pin unless one is passed. */
 const settingsFor = (
@@ -64,7 +64,7 @@ describe('ollamaSettings', () => {
   it('reads a remote URL and model, trimming and dropping a trailing slash', () => {
     expect(settingsFor(` ${REMOTE_URL}/ `, ' qwen3:4b ')).toEqual({
       url: REMOTE_URL,
-      host: '192.168.1.50:11434',
+      host: '192.0.2.50:11434',
       model: 'qwen3:4b',
       digest: OVERRIDE_DIGEST,
       remote: true,
@@ -86,11 +86,11 @@ describe('ollamaSettings', () => {
 
   it.each([
     ['not a url', /not a valid URL/],
-    ['ftp://192.168.1.50:11434', /http or https/],
-    ['http://user:secret@192.168.1.50:11434', /credentials/],
-    ['http://192.168.1.50:11434/api', /base URL/],
-    ['http://192.168.1.50:11434/?a=1', /base URL/],
-    ['http://192.168.1.50:11434/#x', /base URL/],
+    ['ftp://192.0.2.50:11434', /http or https/],
+    ['http://user:secret@192.0.2.50:11434', /credentials/],
+    ['http://192.0.2.50:11434/api', /base URL/],
+    ['http://192.0.2.50:11434/?a=1', /base URL/],
+    ['http://192.0.2.50:11434/#x', /base URL/],
   ])('rejects ASK_OLLAMA_URL %s', (url, message) => {
     expect(() => settingsFor(url)).toThrow(message);
   });
@@ -235,7 +235,7 @@ describe('ollamaIdentity', () => {
     );
     expect(identity).toEqual({
       url: REMOTE_URL,
-      host: '192.168.1.50:11434',
+      host: '192.0.2.50:11434',
       remote: true,
       model: 'qwen3:4b',
       version: '0.12.3',
@@ -420,7 +420,7 @@ describe('recoveryPlan', () => {
       kind: 'proxy',
       listenHost: DEFAULT_PROXY_BIND,
       listenPort: 11_436,
-      target: { host: '192.168.1.50', port: 11_434 },
+      target: { host: '192.0.2.50', port: 11_434 },
       gatewayUrl: proxy,
     });
     expect(DEFAULT_PROXY_BIND).toBe('127.0.0.1');

@@ -31,7 +31,7 @@ export interface OllamaSettings {
 /** An Ollama call: GET without a body, POST with one; null when it failed. */
 export type OllamaApi = (path: string, body?: object) => Promise<unknown>;
 
-function parseBaseUrl(raw: string, name: string) {
+export function parseBaseUrl(raw: string, name: string) {
   let url: URL;
   try {
     url = new URL(raw);
@@ -85,12 +85,15 @@ export async function callOllama({
   url,
   path,
   body,
+  headers,
   fetchImpl = fetch,
   timeoutMs = OLLAMA_REQUEST_TIMEOUT_MS,
 }: {
   url: string;
   path: string;
   body?: object;
+  /** Extra request headers, e.g. an Authorization header. */
+  headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): Promise<unknown> {
@@ -99,10 +102,12 @@ export async function callOllama({
       ...(body
         ? {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { ...headers, 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
           }
-        : {}),
+        : headers
+          ? { headers }
+          : {}),
       redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -182,7 +187,7 @@ export async function unloadModel({
 }
 
 /** Compose services that must exist in the evaluated project. */
-export function composeServices(settings: OllamaSettings) {
+export function composeServices(settings: { remote: boolean }) {
   return settings.remote
     ? [...COMPOSE_BASE_SERVICES]
     : [...COMPOSE_BASE_SERVICES, COMPOSE_LOCAL_OLLAMA_SERVICE];
@@ -234,7 +239,7 @@ export type RecoveryPlan =
       listenHost: string;
       listenPort: number;
       target: { host: string; port: number };
-      /** What the gateway's ASK_OLLAMA_URL must be for the run. */
+      /** What the gateway's model URL setting must be for the run. */
       gatewayUrl: string;
     };
 
@@ -248,15 +253,19 @@ export function recoveryPlan({
   settings,
   proxyUrl,
   bind = DEFAULT_PROXY_BIND,
+  urlSetting = 'ASK_OLLAMA_URL',
 }: {
-  settings: OllamaSettings;
+  /** `remote: true` means no Compose container can be paused. */
+  settings: { url: string; remote: boolean };
   proxyUrl?: string;
   bind?: string;
+  /** The setting that names the model server, for error messages. */
+  urlSetting?: string;
 }): RecoveryPlan {
   if (!proxyUrl) {
     if (settings.remote)
       throw new Error(
-        'a remote Ollama has no container to pause; pass --recovery-proxy with the URL the gateway uses to reach this machine',
+        `the model server (${urlSetting}) has no container to pause; pass --recovery-proxy with the URL the gateway uses to reach this machine`,
       );
     return { kind: 'compose-pause' };
   }
@@ -268,11 +277,11 @@ export function recoveryPlan({
   const target = new URL(settings.url);
   if (target.protocol !== 'http:')
     throw new Error(
-      'the recovery proxy forwards plain http only; ASK_OLLAMA_URL must use http',
+      `the recovery proxy forwards plain http only; ${urlSetting} must use http`,
     );
   if (!proxy.port) throw new Error('--recovery-proxy needs an explicit port');
   if (proxy.origin === target.origin)
-    throw new Error('--recovery-proxy must differ from ASK_OLLAMA_URL');
+    throw new Error(`--recovery-proxy must differ from ${urlSetting}`);
   return {
     kind: 'proxy',
     listenHost: bind,

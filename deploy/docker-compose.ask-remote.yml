@@ -3,6 +3,10 @@
 # `ask` calls an Ollama on another LAN machine (ASK_OLLAMA_URL, required)
 # instead of the packaged `ollama` container, which is not started.
 #
+# With ASK_MODEL_RUNTIME=llama-server it calls a llama-server (llama.cpp) at
+# ASK_LLAMA_URL instead; the key file ASK_LLAMA_API_KEY_FILE_HOST on this host
+# is mounted read-only, and only its in-container path is passed as a setting.
+#
 # `ask` needs a route to that machine, so it joins the `remote-model` network,
 # which is NOT internal. The network cannot restrict the destination: the host
 # firewall must allow only the remote Ollama port. See "Remote model" in
@@ -12,10 +16,20 @@ services:
     depends_on: !reset {}
     network_mode: !reset null
     environment:
-      ASK_OLLAMA_URL: ${ASK_OLLAMA_URL:?Set ASK_OLLAMA_URL, e.g. http://192.0.2.10:11434}
+      ASK_MODEL_RUNTIME: ${ASK_MODEL_RUNTIME:-ollama}
+      ASK_OLLAMA_URL: ${ASK_OLLAMA_URL:-}
       ASK_OLLAMA_MODEL: ${ASK_OLLAMA_MODEL:-qwen3:1.7b}
       # Required for any model but the default; see "Remote model".
       ASK_OLLAMA_MODEL_DIGEST: ${ASK_OLLAMA_MODEL_DIGEST:-}
+      # llama-server runtime: all three are required by it, none by Ollama.
+      ASK_LLAMA_URL: ${ASK_LLAMA_URL:-}
+      ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:-}
+      ASK_LLAMA_API_KEY_FILE: ${ASK_LLAMA_API_KEY_FILE_HOST:+/run/secrets/llama-key}
+    volumes:
+      - type: bind
+        source: ${ASK_LLAMA_API_KEY_FILE_HOST:-/dev/null}
+        target: /run/secrets/llama-key
+        read_only: true
     networks:
       inference:
         # nginx proxies /api/ask to the host name `ollama`, as in the packaged

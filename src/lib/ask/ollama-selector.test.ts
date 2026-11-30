@@ -67,6 +67,7 @@ describe('Ollama selector', () => {
     setOllamaCallListener(listener);
     await ask();
     expect(listener).toHaveBeenCalledExactlyOnceWith({
+      runtime: 'ollama',
       model: MODEL,
       reply: JSON.stringify(reply),
       totalMs: 1500,

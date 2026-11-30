@@ -66,10 +66,25 @@ import {
 import { startCuttableProxy } from './ollama-proxy.ts';
 import { runRecovery, type RecoveryControl } from './recovery.ts';
 import {
+  coldRestartCommand,
+  coldUnavailableReason,
+  COLD_RESTART_POLL_MS,
+  COLD_RESTART_READY_TIMEOUT_MS,
+  gatewayModelFailures,
+  llamaApi,
+  llamaIdentity,
+  modelRuntime,
+  modelSettings,
+  readApiKey,
+  restartAndWait,
+  runRestartCommand,
+  safeAskEnvironment,
+  withGatewayUrl,
+} from './llama-server.ts';
+import {
   callOllama,
   composeServices,
   flagValue,
-  gatewayOllamaFailures,
   ollamaIdentity,
   ollamaSettings,
   recoveryPlan,
@@ -196,21 +211,36 @@ const mode = httpOrigin
       ? 'lexical'
       : 'gateway';
 const usesHttp = mode === 'http' || mode === 'gateway';
-// The same two settings the gateway reads. A local (loopback) Ollama runs in
-// the Compose project's ollama container; a remote one is called directly.
-const ollama = ollamaSettings(mode === 'http' ? process.env : {});
+// The same settings the gateway reads. A local (loopback) Ollama runs in the
+// Compose project's ollama container; a remote Ollama or a llama-server is
+// called directly (llama-server only ever runs outside Compose).
+if (mode !== 'http' && modelRuntime(process.env) !== 'ollama')
+  throw new Error('ASK_MODEL_RUNTIME other than ollama needs --http');
+const model = modelSettings(mode === 'http' ? process.env : {});
+const llama = model.runtime === 'llama-server' ? model.llama : null;
+const ollama = model.runtime === 'ollama' ? model.ollama : ollamaSettings({});
+const modelServer = llama ? { ...llama, remote: true } : ollama;
+const coldRestart = coldRestartCommand(process.argv);
+if (coldRestart && !llama)
+  throw new Error(
+    '--cold-restart-command is for ASK_MODEL_RUNTIME=llama-server; Ollama is unloaded through its API',
+  );
+// Read once; sent only as a bearer header and never printed or recorded.
+const llamaKey =
+  llama && mode === 'http' ? readApiKey(llama.keyFile) : undefined;
 const recoveryRoute = recovery
   ? recoveryPlan({
-      settings: ollama,
+      settings: modelServer,
       proxyUrl: recoveryProxyUrl,
       bind: recoveryProxyBind,
+      urlSetting: llama ? 'ASK_LLAMA_URL' : 'ASK_OLLAMA_URL',
     })
   : null;
-// During a proxied recovery the gateway talks to the proxy, not to Ollama.
-const gatewayOllama = {
-  ...ollama,
-  url: recoveryRoute?.kind === 'proxy' ? recoveryRoute.gatewayUrl : ollama.url,
-};
+// During a proxied recovery the gateway talks to the proxy, not to the model.
+const gatewayModel =
+  recoveryRoute?.kind === 'proxy'
+    ? withGatewayUrl(model, recoveryRoute.gatewayUrl)
+    : model;
 const baseline = process.argv.includes('--baseline');
 const expectationsVersion = expectationsLabel(baseline);
 const reportFlag = process.argv.indexOf('--report');
@@ -369,12 +399,14 @@ async function verifyResetTarget() {
   const services = (await output(compose('config', '--services'))).split(/\s+/);
   assert.ok(
     publishedPortMatches(published, httpOrigin!) &&
-      composeServices(ollama).every((service) => services.includes(service)),
+      composeServices(modelServer).every((service) =>
+        services.includes(service),
+      ),
     `Compose project ${resetProject} does not publish ${httpOrigin}; refusing to restart it`,
   );
-  const mismatches = gatewayOllamaFailures(
+  const mismatches = gatewayModelFailures(
     await output(compose('exec', '-T', 'ask', 'printenv')),
-    gatewayOllama,
+    gatewayModel,
   );
   assert.ok(
     !mismatches.length,
@@ -390,9 +422,11 @@ async function hostIdentity() {
   const identity: Record<string, unknown> = {
     commit: await run('git', ['rev-parse', 'HEAD']),
     worktreeClean: !(await run('git', ['status', '--porcelain'])),
-    model: ollama.model,
+    modelRuntime: model.runtime,
+    model: llama ? llama.alias : ollama.model,
     // The pin the gateway checks before every call.
-    modelDigest: ollama.digest,
+    modelDigest: llama ? llama.aliasDigest : ollama.digest,
+    coldRestartCommandSet: Boolean(coldRestart),
     contextTokens: SELECTOR_CONTEXT_TOKENS,
     budgets: MODEL_GATE,
     warmMethod:
@@ -407,11 +441,9 @@ async function hostIdentity() {
   if (resetProject) {
     identity.composeProject = resetProject;
     identity.images = await output(compose('images', '--format', 'json'));
-    identity.askEnvironment = (
-      await output(compose('exec', '-T', 'ask', 'printenv'))
-    )
-      .split('\n')
-      .filter((line) => line.startsWith('ASK_'));
+    identity.askEnvironment = safeAskEnvironment(
+      (await output(compose('exec', '-T', 'ask', 'printenv'))).split('\n'),
+    );
     identity.docker = await run('docker', [
       'info',
       '--format',
@@ -422,8 +454,13 @@ async function hostIdentity() {
   }
   // Host, version and digest as the running Ollama reports them.
   identity.ollama =
-    ollama.remote || resetProject
+    !llama && (ollama.remote || resetProject)
       ? await ollamaIdentity(ollama, ollamaApi)
+      : null;
+  // Runtime, host, alias and build of llama-server, as it reports them.
+  identity.llama =
+    llama && llamaKey
+      ? await llamaIdentity(llama, llamaApi({ url: llama.url, key: llamaKey }))
       : null;
   return identity;
 }
@@ -578,6 +615,33 @@ const unloadModel = (): Promise<Residency> =>
   });
 
 /**
+ * llama-server never unloads its model, so cold is a process restart: run the
+ * hook, wait for /health and the alias, and prove nothing else. The
+ * restarted process is by definition not resident before its first request.
+ */
+async function restartLlamaServer(
+  measurement: ColdMeasurement,
+): Promise<Residency> {
+  if (!llama || !llamaKey || !coldRestart) return 'unknown';
+  const result = await restartAndWait({
+    restart: () => runRestartCommand(coldRestart),
+    api: llamaApi({ url: llama.url, key: llamaKey }),
+    alias: llama.alias,
+    timeoutMs: COLD_RESTART_READY_TIMEOUT_MS,
+    pollMs: COLD_RESTART_POLL_MS,
+    sleep: (ms) => delay(ms),
+    now: Date.now,
+    secret: llamaKey,
+  });
+  if (!result.ready) {
+    measurement.error = result.error;
+    return 'unknown';
+  }
+  measurement.runtimeRestartToReadyMs = result.ms;
+  return 'unloaded';
+}
+
+/**
  * Cold path, three separate numbers: gateway startup-to-ready, the first
  * visitor request after ready, and a request after the model was unloaded
  * and proven absent. Failures are kept in the measurement as diagnostics.
@@ -589,6 +653,11 @@ async function measureCold(): Promise<ColdMeasurement> {
     postReady: null,
     cold: null,
   };
+  const unavailable = coldUnavailableReason(model, Boolean(coldRestart));
+  if (unavailable) {
+    measurement.notMeasured = unavailable;
+    return measurement;
+  }
   if (!resetProject) {
     measurement.error =
       'a cold measurement needs --reset-compose-project to restart the gateway before unloading the model and proving it with /api/ps';
@@ -597,7 +666,9 @@ async function measureCold(): Promise<ColdMeasurement> {
   try {
     measurement.startupToReadyMs = await resetPackagedGateway();
     measurement.postReady = await probeVisitor();
-    measurement.residency = await unloadModel();
+    measurement.residency = llama
+      ? await restartLlamaServer(measurement)
+      : await unloadModel();
     if (measurement.residency === 'unloaded')
       measurement.cold = await probeVisitor();
   } catch (error) {

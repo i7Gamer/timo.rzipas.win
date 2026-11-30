@@ -41,7 +41,7 @@ export const DEFAULT_TAG_SMALL = 'qwen3:1.7b';
 export const DEFAULT_TAG_BIG = 'qwen3:4b-instruct-2507-q4_K_M';
 /** Jinja copy of Ollama's qwen3:1.7b template (the 4B tag uses its GGUF's own). */
 export const OLLAMA_1_7B_TEMPLATE = fileURLToPath(
-  new URL('./templates/qwen3-1.7b-ollama.jinja', import.meta.url),
+  new URL('../../../deploy/llama/qwen3-1.7b-ollama.jinja', import.meta.url),
 );
 export const GPU_DEVICES = ['nvidia', 'vulkan'] as const;
 export type GpuDevice = (typeof GPU_DEVICES)[number];
