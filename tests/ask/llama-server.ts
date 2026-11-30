@@ -256,15 +256,76 @@ export async function llamaIdentity(settings: LlamaSettings, api: LlamaApi) {
   };
 }
 
-export type RestartResult =
-  { ready: true; ms: number } | { ready: false; error: string };
+/** One run of the model server process, as its operating system reports it. */
+export interface Instance {
+  pid: number;
+  startTime: string;
+}
+
+/** Reads the probe command's `{"pid": N, "startTime": "..."}` output. */
+export function parseInstance(text: string): Instance | null {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(body)) return null;
+  const { pid, startTime } = body;
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0)
+    return null;
+  if (typeof startTime !== 'string' || !startTime.trim()) return null;
+  return { pid, startTime: startTime.trim() };
+}
 
 /**
- * Runs the restart, then waits until /health is ok and /v1/models lists the
- * alias. The caller times the first request after this returns as cold.
+ * Whether the listener now belongs to a new process instance: both the pid and
+ * the start time differ, so a reused pid or a warm server never passes.
+ * Missing evidence is never a change.
+ */
+export function instanceChange(
+  before: Instance | null,
+  after: Instance | null,
+): { changed: true } | { changed: false; reason: string } {
+  if (!before)
+    return {
+      changed: false,
+      reason: 'no instance evidence before the restart',
+    };
+  if (!after)
+    return { changed: false, reason: 'no instance evidence after the restart' };
+  if (before.pid === after.pid)
+    return {
+      changed: false,
+      reason: `same pid ${after.pid} before and after the restart`,
+    };
+  if (before.startTime === after.startTime)
+    return {
+      changed: false,
+      reason: `same start time ${after.startTime} before and after the restart`,
+    };
+  return { changed: true };
+}
+
+export type RestartResult =
+  | {
+      ready: true;
+      /** Restart command start until /health is ok and the alias is listed. */
+      ms: number;
+      instance: { before: Instance; after: Instance };
+    }
+  | { ready: false; error: string };
+
+/**
+ * Probes the listener's process instance, runs the restart, then waits until
+ * /health is ok, /v1/models lists the alias and the probe shows a new
+ * instance. Without instance evidence, or with an unchanged instance, the
+ * restart is not proven and the result is not ready. The caller times the
+ * first request after this returns as cold, separately from `ms`.
  */
 export async function restartAndWait({
   restart,
+  probe,
   api,
   alias,
   timeoutMs,
@@ -274,6 +335,8 @@ export async function restartAndWait({
   secret,
 }: {
   restart: () => Promise<void>;
+  /** The process instance that owns the exact model listener; null if unknown. */
+  probe: () => Promise<Instance | null>;
   api: LlamaApi;
   alias: string;
   timeoutMs: number;
@@ -283,6 +346,12 @@ export async function restartAndWait({
   /** Removed from every error message. */
   secret?: string;
 }): Promise<RestartResult> {
+  const before = await probe();
+  if (!before)
+    return {
+      ready: false,
+      error: 'cold restart not proven: no instance evidence before the restart',
+    };
   const started = now();
   try {
     await restart();
@@ -297,18 +366,34 @@ export async function restartAndWait({
   }
   const deadline = now() + timeoutMs;
   let healthy = false;
+  let listed = false;
+  let notNew: string | null = null;
   for (;;) {
     healthy = healthOk(await api('/health'));
-    if (healthy && listedModels(await api('/v1/models'))?.includes(alias))
-      return { ready: true, ms: Math.round(now() - started) };
+    listed =
+      healthy &&
+      Boolean(listedModels(await api('/v1/models'))?.includes(alias));
+    if (listed) {
+      const after = await probe();
+      const change = instanceChange(before, after);
+      if (change.changed && after)
+        return {
+          ready: true,
+          ms: Math.round(now() - started),
+          instance: { before, after },
+        };
+      notNew = change.changed ? null : change.reason;
+    }
     if (now() >= deadline) break;
     await sleep(pollMs);
   }
   return {
     ready: false,
-    error: healthy
-      ? 'llama-server does not list the model alias after the restart'
-      : `llama-server was not ready (/health) ${timeoutMs} ms after the restart`,
+    error: listed
+      ? `llama-server is not a new process instance after the restart: ${notNew}`
+      : healthy
+        ? 'llama-server does not list the model alias after the restart'
+        : `llama-server was not ready (/health) ${timeoutMs} ms after the restart`,
   };
 }
 
@@ -346,6 +431,28 @@ export function runRestartCommand({
   });
 }
 
+/** Runs the instance probe command; null (no evidence) on any failure. */
+export function runInstanceProbe({
+  file,
+  args,
+  timeoutMs = COLD_RESTART_COMMAND_TIMEOUT_MS,
+  execFileImpl = execFile,
+}: {
+  file: string;
+  args: readonly string[];
+  timeoutMs?: number;
+  execFileImpl?: typeof execFile;
+}) {
+  return new Promise<Instance | null>((resolve) => {
+    execFileImpl(
+      file,
+      [...args],
+      { timeout: timeoutMs, windowsHide: true },
+      (error, stdout) => resolve(error ? null : parseInstance(String(stdout))),
+    );
+  });
+}
+
 /** All values of a repeated flag, in order. */
 function flagValues(argv: readonly string[], name: string) {
   const values: string[] = [];
@@ -358,24 +465,34 @@ function flagValues(argv: readonly string[], name: string) {
   return values;
 }
 
-/** `--cold-restart-command <file> [--cold-restart-arg <arg>]...` */
-export function coldRestartCommand(argv: readonly string[]) {
-  const file = flagValue(argv, '--cold-restart-command');
-  const args = flagValues(argv, '--cold-restart-arg');
+/** `--<name>-command <file> [--<name>-arg <arg>]...` */
+function commandFromFlags(argv: readonly string[], name: string) {
+  const file = flagValue(argv, `--${name}-command`);
+  const args = flagValues(argv, `--${name}-arg`);
   if (!file) {
-    if (args.length)
-      throw new Error('--cold-restart-arg needs --cold-restart-command');
+    if (args.length) throw new Error(`--${name}-arg needs --${name}-command`);
     return undefined;
   }
   return { file, args };
 }
 
+/** `--cold-restart-command <file> [--cold-restart-arg <arg>]...` */
+export const coldRestartCommand = (argv: readonly string[]) =>
+  commandFromFlags(argv, 'cold-restart');
+
+/** `--instance-probe-command <file> [--instance-probe-arg <arg>]...` */
+export const instanceProbeCommand = (argv: readonly string[]) =>
+  commandFromFlags(argv, 'instance-probe');
+
 /** Why no cold measurement is possible, or null when one can be taken. */
 export function coldUnavailableReason(
   settings: ModelSettings,
-  hasRestartCommand: boolean,
+  commands: { restart: boolean; probe: boolean },
 ) {
-  return settings.runtime === RUNTIME_LLAMA && !hasRestartCommand
-    ? 'llama-server never unloads its model; pass --cold-restart-command (and --cold-restart-arg) to restart it'
-    : null;
+  if (settings.runtime !== RUNTIME_LLAMA) return null;
+  if (!commands.restart)
+    return 'llama-server never unloads its model; pass --cold-restart-command (and --cold-restart-arg) to restart it';
+  if (!commands.probe)
+    return 'a restart is only proven by a new process instance; pass --instance-probe-command (and --instance-probe-arg) printing {"pid": N, "startTime": "..."} of the process that owns the model listener';
+  return null;
 }

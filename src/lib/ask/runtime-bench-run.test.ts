@@ -561,22 +561,23 @@ describe(
 
     it('flags requests that differ between combinations', async () => {
       let calls = 0;
-      const { report } = await run('ok', {
-        passes: 1,
-        cases: cases.map((c) => ({ ...c })),
-        select: async (...args) => {
-          // A selector that perturbs the prompt on later runs.
-          calls += 1;
-          const { selectWithOllama } =
-            await import('../../../services/ask/ollama.ts');
-          const [question, ...rest] = args;
-          return selectWithOllama(
-            calls > 6 ? question + ' extra' : question,
-            ...rest,
-          );
-        },
-      });
-      expect(report.requestsIdentical).toBe(false);
+      await expect(
+        run('ok', {
+          passes: 1,
+          cases: cases.map((c) => ({ ...c })),
+          select: async (...args) => {
+            // A selector that perturbs the prompt on later runs.
+            calls += 1;
+            const { selectWithOllama } =
+              await import('../../../services/ask/ollama.ts');
+            const [question, ...rest] = args;
+            return selectWithOllama(
+              calls > 6 ? question + ' extra' : question,
+              ...rest,
+            );
+          },
+        }),
+      ).rejects.toThrow(/differs from/);
     });
 
     it('restores fetch and stops controllers afterwards', async () => {
@@ -627,10 +628,14 @@ describe(
     });
 
     it('applies the verdict and renders a Markdown table', async () => {
-      const { report } = await run('ok', { passes: 1 });
-      expect(report.verdict.line).toMatch(/^Verdict: /);
+      const { report } = await run('ok', {
+        passes: 1,
+        kind: 'full-local',
+      });
+      const line = report.verdict?.line ?? '';
+      expect(line).toMatch(/^Verdict: /);
       const markdown = renderMarkdown(report);
-      expect(markdown).toContain(report.verdict.line);
+      expect(markdown).toContain(line);
       expect(markdown).toContain('| ollama | qwen3-1.7b | en |');
       expect(markdown).toContain('| llama-server | qwen3-4b-2507 | all |');
       expect(markdown).toContain('threads 8');

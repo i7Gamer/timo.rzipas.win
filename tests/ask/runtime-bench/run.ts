@@ -8,6 +8,8 @@ import { corpusVersion } from '../../../src/lib/ask/version.ts';
 import {
   MODEL,
   MODEL_DIGEST,
+  OLLAMA_URL,
+  RUNTIME,
   selectWithOllama,
   setOllamaCallListener,
 } from '../../../services/ask/ollama.ts';
@@ -32,10 +34,17 @@ import {
   type Outcome,
   type Sample,
 } from './metrics.ts';
-import { GATEWAY_OLLAMA_ORIGIN, redirectFetch } from './redirect.ts';
+import { redirectFetch, resolveGatewayTransport } from './redirect.ts';
 import { decideVerdict, resultKey, type Verdict } from './verdict.ts';
 
 export type { Controller };
+
+/**
+ * What a run may claim: only a full run on the local runtimes with verified
+ * models can support a recommendation.
+ */
+export type RunKind = 'synthetic' | 'partial' | 'full-local';
+export const RECOMMENDING_KIND: RunKind = 'full-local';
 
 const BYTES_PER_GB = 1024 ** 3;
 const PRECISION_DIGITS = 3;
@@ -72,6 +81,7 @@ export interface ComboResult {
 }
 
 export interface BenchReport {
+  kind: RunKind;
   generatedAt: string;
   host: { cpu: string; logicalCpus: number; memoryGb: number; node: string };
   settings: BenchSettings;
@@ -79,14 +89,17 @@ export interface BenchReport {
   passes: number;
   caseCounts: { en: number; de: number; all: number };
   /** Every combination received byte-identical gateway requests. */
-  requestsIdentical: boolean;
+  requestsIdentical: true;
   requestSetSha256: string;
   models: ModelProvenance[];
   combos: ComboResult[];
-  verdict: Verdict;
+  /** Null unless the run is full-local. */
+  verdict: Verdict | null;
 }
 
 export interface RunOptions {
+  /** Defaults to synthetic, the one kind that can never recommend. */
+  kind?: RunKind;
   models: readonly ModelSpec[];
   runtimes: readonly Runtime[];
   settings: BenchSettings;
@@ -174,7 +187,10 @@ async function runCombo(
       if (recordFor) (hashes[recordFor] ??= []).push(hash);
     },
   });
-  const restoreFetch = redirectFetch(GATEWAY_OLLAMA_ORIGIN, adapter.origin);
+  const restoreFetch = redirectFetch(
+    resolveGatewayTransport(RUNTIME, OLLAMA_URL),
+    adapter.origin,
+  );
   try {
     await controller.prepare(model);
     const cold = {} as Record<BenchLocale, ColdResult>;
@@ -197,7 +213,7 @@ async function runCombo(
         samples.push(await runCase(benchCase, select, selectorMs));
       }
     recordFor = undefined;
-    const warm = byLocale(samples);
+    const warm = byLocale(samples, selectorMs);
     options.log?.(
       `${runtime}/${model.key}: warm p95 ${warm.all.p95Ms === null ? 'n/a' : Math.round(warm.all.p95Ms)} ms, ` +
         `${warm.all.timeouts} timeouts, accuracy ${warm.all.accuracy === null ? 'n/a' : warm.all.accuracy.toFixed(PRECISION_DIGITS)}`,
@@ -214,7 +230,7 @@ async function runCombo(
       warm,
       samples,
     };
-    return { result, hashes };
+    return { result, ledger: hashes };
   } finally {
     restoreFetch();
     await adapter.close();
@@ -222,14 +238,40 @@ async function runCombo(
   }
 }
 
+type Ledger = Record<string, string[]>;
+
+/**
+ * Every case must have reached the adapter, and every combination must have
+ * sent the same requests as the first; otherwise the comparison is void.
+ */
+function checkLedger(
+  name: string,
+  ledger: Ledger,
+  cases: readonly BenchCase[],
+  first?: { name: string; ledger: Ledger },
+) {
+  const missing = cases.filter(({ id }) => !ledger[id]?.length);
+  if (missing.length)
+    throw new Error(
+      `Request ledger incomplete for ${name}: no request recorded for ${missing.map(({ id }) => id).join(', ')} (the selector bypassed the adapter)`,
+    );
+  if (first && JSON.stringify(ledger) !== JSON.stringify(first.ledger))
+    throw new Error(
+      `Request ledger of ${name} differs from ${first.name}; the combinations did not receive the same requests`,
+    );
+}
+
 export async function runBenchmark(options: RunOptions): Promise<BenchReport> {
   const combos: ComboResult[] = [];
-  const hashSets: string[] = [];
+  const kind = options.kind ?? 'synthetic';
+  let first: { name: string; ledger: Ledger } | undefined;
   for (const runtime of options.runtimes)
     for (const model of options.models) {
-      const { result, hashes } = await runCombo(runtime, model, options);
+      const { result, ledger } = await runCombo(runtime, model, options);
+      const name = resultKey(runtime, model.key);
+      checkLedger(name, ledger, options.cases, first);
+      first ??= { name, ledger };
       combos.push(result);
-      hashSets.push(JSON.stringify(hashes));
     }
   const warm = Object.fromEntries(
     combos.map(({ runtime, model, warm: stats }) => [
@@ -237,7 +279,9 @@ export async function runBenchmark(options: RunOptions): Promise<BenchReport> {
       {
         accuracy: stats.all.accuracy,
         unsupported: stats.all.unsupported,
+        completionRate: stats.all.completionRate,
         p95Ms: stats.all.p95Ms,
+        allAttemptP95Ms: stats.all.allAttemptP95Ms,
       },
     ]),
   );
@@ -245,6 +289,7 @@ export async function runBenchmark(options: RunOptions): Promise<BenchReport> {
     options.cases.filter((benchCase) => benchCase.locale === locale).length;
   const [cpu] = cpus();
   return {
+    kind,
     generatedAt: (options.now ?? (() => new Date()))().toISOString(),
     host: {
       cpu: cpu?.model ?? 'unknown',
@@ -259,12 +304,12 @@ export async function runBenchmark(options: RunOptions): Promise<BenchReport> {
     },
     passes: options.passes,
     caseCounts: { en: count('en'), de: count('de'), all: options.cases.length },
-    requestsIdentical: hashSets.every((set) => set === hashSets[0]),
+    requestsIdentical: true,
     requestSetSha256: createHash(SHA256_ALGORITHM)
-      .update(hashSets[0] ?? '')
+      .update(JSON.stringify(first?.ledger ?? {}))
       .digest('hex'),
     models: options.provenance ?? [],
     combos,
-    verdict: decideVerdict(warm),
+    verdict: kind === RECOMMENDING_KIND ? decideVerdict(warm) : null,
   };
 }

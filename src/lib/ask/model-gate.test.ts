@@ -7,6 +7,7 @@ import {
   modelGate,
   modelResidency,
   publishedPortMatches,
+  RECOVERY_DEADLINE_MS,
   recoveryOutcome,
   type ColdMeasurement,
   type ColdProbe,
@@ -329,13 +330,18 @@ describe('recovery outcome', () => {
     ids: [...COLD_EXPECTED.ids],
     citations: [...COLD_EXPECTED.citationIds],
     ms: 3_000,
+    modelCalls: 1,
     ...overrides,
   });
+  const outcome = (
+    input: Omit<Parameters<typeof recoveryOutcome>[0], 'deadlineMs'> &
+      Partial<Pick<Parameters<typeof recoveryOutcome>[0], 'deadlineMs'>>,
+  ) => recoveryOutcome({ deadlineMs: RECOVERY_DEADLINE_MS, ...input });
   const outage: RecoverySample = { httpStatus: 503, mode: null };
 
   it('recovers on the first canonical answer after a real outage', () => {
     expect(
-      recoveryOutcome({
+      outcome({
         before: good(),
         duringOutage: outage,
         afterResume: [
@@ -352,7 +358,7 @@ describe('recovery outcome', () => {
   });
 
   it('does not count a local unknown answer without claims as recovered', () => {
-    const result = recoveryOutcome({
+    const result = outcome({
       before: good(),
       duringOutage: outage,
       afterResume: [good({ status: 'unknown', ids: [], citations: [], at: 1 })],
@@ -372,7 +378,7 @@ describe('recovery outcome', () => {
     ['partial', good({ status: 'partial', at: 1 })],
   ])('does not accept %s after the outage', (_name, sample) => {
     expect(
-      recoveryOutcome({
+      outcome({
         before: good(),
         duringOutage: outage,
         afterResume: [sample],
@@ -381,7 +387,7 @@ describe('recovery outcome', () => {
   });
 
   it('fails when the answer before the outage was not canonical', () => {
-    const result = recoveryOutcome({
+    const result = outcome({
       before: good({ ids: [] }),
       duringOutage: outage,
       afterResume: [good({ at: 1 })],
@@ -394,7 +400,7 @@ describe('recovery outcome', () => {
 
   it('fails when there is no before sample', () => {
     expect(
-      recoveryOutcome({
+      outcome({
         before: null,
         duringOutage: outage,
         afterResume: [good({ at: 1 })],
@@ -403,7 +409,7 @@ describe('recovery outcome', () => {
   });
 
   it('fails when the outage request still got a local answer', () => {
-    const result = recoveryOutcome({
+    const result = outcome({
       before: good(),
       duringOutage: good(),
       afterResume: [good({ at: 1 })],
@@ -418,7 +424,7 @@ describe('recovery outcome', () => {
     'fails when the outage request got %s instead of an outage',
     (httpStatus) => {
       expect(
-        recoveryOutcome({
+        outcome({
           before: good(),
           duringOutage: {
             httpStatus,
@@ -431,7 +437,7 @@ describe('recovery outcome', () => {
   );
 
   it('accepts a dropped connection as the outage', () => {
-    const result = recoveryOutcome({
+    const result = outcome({
       before: good(),
       duringOutage: { httpStatus: null, mode: null },
       afterResume: [good({ at: 1 })],
@@ -441,12 +447,87 @@ describe('recovery outcome', () => {
 
   it('fails with the attempt count when nothing recovers', () => {
     expect(
-      recoveryOutcome({
+      outcome({
         before: good(),
         duringOutage: outage,
         afterResume: [{ httpStatus: 200, mode: 'index', ms: 50, at: 1 }],
       }),
     ).toMatchObject({ recovered: false, attempts: 1, recoveredAfterMs: null });
+  });
+
+  it('rejects a late recovery, even with the right answer', () => {
+    const result = outcome({
+      before: good(),
+      duringOutage: outage,
+      afterResume: [good({ at: RECOVERY_DEADLINE_MS + 1 })],
+    });
+    expect(result.recovered).toBe(false);
+    expect(result.recoveredAfterMs).toBeNull();
+    expect(result.failures).toContain(
+      `the canonical answer came after the ${RECOVERY_DEADLINE_MS} ms recovery deadline`,
+    );
+  });
+
+  it('accepts a recovery exactly at the deadline', () => {
+    expect(
+      outcome({
+        before: good(),
+        duringOutage: outage,
+        afterResume: [good({ at: RECOVERY_DEADLINE_MS })],
+      }).recovered,
+    ).toBe(true);
+  });
+
+  it('rejects a sample with no timing as late', () => {
+    expect(
+      outcome({
+        before: good(),
+        duringOutage: outage,
+        afterResume: [good()],
+      }).recovered,
+    ).toBe(false);
+  });
+
+  it('takes an in-time answer over a late one', () => {
+    expect(
+      outcome({
+        before: good(),
+        duringOutage: outage,
+        afterResume: [good({ at: RECOVERY_DEADLINE_MS + 1 }), good({ at: 5 })],
+      }),
+    ).toMatchObject({ recovered: true, attempts: 2, recoveredAfterMs: 5 });
+  });
+
+  it.each([
+    ['zero', 0],
+    ['missing', undefined],
+    ['null', null],
+  ])('rejects a %s model-call count after the outage', (_n, modelCalls) => {
+    const result = outcome({
+      before: good(),
+      duringOutage: outage,
+      afterResume: [good({ at: 1, modelCalls })],
+    });
+    expect(result.recovered).toBe(false);
+    expect(result.failures).toContain(
+      'the canonical answer after the outage made no model call',
+    );
+  });
+
+  it.each([
+    ['zero', 0],
+    ['missing', undefined],
+    ['null', null],
+  ])('rejects a %s model-call count before the outage', (_n, modelCalls) => {
+    const result = outcome({
+      before: good({ modelCalls }),
+      duringOutage: outage,
+      afterResume: [good({ at: 1 })],
+    });
+    expect(result.recovered).toBe(false);
+    expect(result.failures).toContain(
+      'the answer before the outage made no model call',
+    );
   });
 });
 

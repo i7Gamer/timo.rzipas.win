@@ -5,18 +5,23 @@ import {
   coldRestartCommand,
   coldUnavailableReason,
   gatewayModelFailures,
+  instanceChange,
+  instanceProbeCommand,
   llamaApi,
   llamaIdentity,
   llamaSettings,
   modelRuntime,
   modelSettings,
   modelSettingsEnv,
+  parseInstance,
   readApiKey,
   redactSecret,
   restartAndWait,
+  runInstanceProbe,
   runRestartCommand,
   safeAskEnvironment,
   withGatewayUrl,
+  type Instance,
   type LlamaSettings,
 } from '../../../tests/ask/llama-server.ts';
 import {
@@ -440,11 +445,22 @@ describe('llamaIdentity', () => {
 });
 
 describe('restartAndWait', () => {
+  const OLD: Instance = { pid: 100, startTime: '2026-11-30T08:00:00Z' };
+  const NEW: Instance = { pid: 200, startTime: '2026-11-30T09:00:00Z' };
+  /** Reports `first` until the restart ran, then `then`. */
+  const probeFlip = (first: Instance | null, then: Instance | null) => {
+    const state = { restarted: false };
+    return {
+      state,
+      probe: async () => (state.restarted ? then : first),
+      restart: async () => void (state.restarted = true),
+    };
+  };
   const run = (
     over: Partial<Parameters<typeof restartAndWait>[0]> & { url: string },
   ) =>
     restartAndWait({
-      restart: async () => undefined,
+      ...probeFlip(OLD, NEW),
       api: llamaApi({ url: over.url, key: FAKE_KEY }),
       alias: ALIAS,
       timeoutMs: SHORT_TIMEOUT_MS,
@@ -456,13 +472,18 @@ describe('restartAndWait', () => {
 
   it('restarts, then reports ready once health is ok and the alias is listed', async () => {
     const fake = await fakeLlama({ health: 503 });
+    const flip = probeFlip(OLD, NEW);
     const restart = vi.fn(async () => {
+      await flip.restart();
       setTimeout(() => (fake.state.health = 200), 40);
     });
-    const result = await run({ url: fake.url, restart });
+    const result = await run({ url: fake.url, restart, probe: flip.probe });
     expect(restart).toHaveBeenCalledOnce();
     expect(result.ready).toBe(true);
-    if (result.ready) expect(result.ms).toBeGreaterThanOrEqual(0);
+    if (result.ready) {
+      expect(result.ms).toBeGreaterThanOrEqual(0);
+      expect(result.instance).toEqual({ before: OLD, after: NEW });
+    }
   });
 
   it('fails with a safe message when the command fails, without polling', async () => {
@@ -501,7 +522,7 @@ describe('restartAndWait', () => {
     let clock = 0;
     const sleep = vi.fn(async (ms: number) => void (clock += ms));
     const result = await restartAndWait({
-      restart: async () => undefined,
+      ...probeFlip(OLD, NEW),
       api: async () => null,
       alias: ALIAS,
       timeoutMs: 100,
@@ -511,6 +532,162 @@ describe('restartAndWait', () => {
     });
     expect(result.ready).toBe(false);
     expect(sleep).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects a no-op restart: same pid and start time is a warm server', async () => {
+    const fake = await fakeLlama();
+    const result = await run({
+      url: fake.url,
+      probe: async () => OLD,
+    });
+    expect(result.ready).toBe(false);
+    expect(!result.ready && result.error).toMatch(
+      /not a new process instance.*same pid/,
+    );
+  });
+
+  it('rejects a reused pid with an unchanged start time', async () => {
+    const fake = await fakeLlama();
+    const flip = probeFlip(OLD, { pid: 200, startTime: OLD.startTime });
+    const result = await run({ url: fake.url, ...flip });
+    expect(!result.ready && result.error).toMatch(/same start time/);
+  });
+
+  it('is not measured when there is no instance evidence before the restart', async () => {
+    const fake = await fakeLlama();
+    const restart = vi.fn(async () => undefined);
+    const result = await run({
+      url: fake.url,
+      restart,
+      probe: async () => null,
+    });
+    expect(restart).not.toHaveBeenCalled();
+    expect(!result.ready && result.error).toMatch(/before the restart/);
+  });
+
+  it('is not measured when there is no instance evidence after the restart', async () => {
+    const fake = await fakeLlama();
+    const result = await run({ url: fake.url, ...probeFlip(OLD, null) });
+    expect(!result.ready && result.error).toMatch(/after the restart/);
+  });
+
+  it('keeps polling while the old process still owns the listener', async () => {
+    const fake = await fakeLlama();
+    let polls = 0;
+    const result = await run({
+      url: fake.url,
+      restart: async () => undefined,
+      probe: async () => (polls++ < 3 ? OLD : NEW),
+    });
+    expect(result.ready).toBe(true);
+    expect(polls).toBeGreaterThan(3);
+  });
+
+  it('never probes the instance on a server that is not ready', async () => {
+    const fake = await fakeLlama({ health: 503 });
+    const probe = vi.fn(async () => OLD);
+    await run({ url: fake.url, restart: async () => undefined, probe });
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('parseInstance', () => {
+  it('reads pid and start time', () => {
+    expect(
+      parseInstance(' {"pid": 42, "startTime": "2026-11-30T10:00:00Z"}\n'),
+    ).toEqual({ pid: 42, startTime: '2026-11-30T10:00:00Z' });
+  });
+
+  it.each([
+    ['empty', ''],
+    ['not json', 'pid 42'],
+    ['array', '[]'],
+    ['no pid', '{"startTime":"t"}'],
+    ['string pid', '{"pid":"42","startTime":"t"}'],
+    ['zero pid', '{"pid":0,"startTime":"t"}'],
+    ['fractional pid', '{"pid":4.5,"startTime":"t"}'],
+    ['no start time', '{"pid":42}'],
+    ['blank start time', '{"pid":42,"startTime":"  "}'],
+    ['numeric start time', '{"pid":42,"startTime":5}'],
+  ])('refuses %s', (_name, text) => {
+    expect(parseInstance(text)).toBeNull();
+  });
+});
+
+describe('instanceChange', () => {
+  const OLD = { pid: 1, startTime: 'a' };
+  it('accepts a new pid and a new start time', () => {
+    expect(instanceChange(OLD, { pid: 2, startTime: 'b' })).toEqual({
+      changed: true,
+    });
+  });
+  it.each([
+    [null, { pid: 2, startTime: 'b' }, /before the restart/],
+    [OLD, null, /after the restart/],
+    [OLD, { pid: 1, startTime: 'b' }, /same pid/],
+    [OLD, { pid: 2, startTime: 'a' }, /same start time/],
+  ])('refuses %j -> %j', (before, after, reason) => {
+    const result = instanceChange(before, after);
+    expect(result.changed).toBe(false);
+    expect(!result.changed && result.reason).toMatch(reason);
+  });
+});
+
+describe('runInstanceProbe', () => {
+  const node = process.execPath;
+  const probe = (script: string) =>
+    runInstanceProbe({ file: node, args: ['-e', script] });
+
+  it('parses the command output', async () => {
+    await expect(
+      probe('console.log(JSON.stringify({pid: 7, startTime: "t"}))'),
+    ).resolves.toEqual({ pid: 7, startTime: 't' });
+  });
+
+  it.each([
+    ['invalid output', 'console.log("nope")'],
+    ['a failing command', 'process.exit(2)'],
+  ])('gives no evidence for %s', async (_n, script) => {
+    await expect(probe(script)).resolves.toBeNull();
+  });
+
+  it('gives no evidence for a missing command or a timeout', async () => {
+    await expect(
+      runInstanceProbe({ file: 'definitely-not-a-command-xyz', args: [] }),
+    ).resolves.toBeNull();
+    await expect(
+      runInstanceProbe({
+        file: node,
+        args: ['-e', 'setTimeout(() => {}, 10000)'],
+        timeoutMs: SHORT_TIMEOUT_MS,
+      }),
+    ).resolves.toBeNull();
+  });
+});
+
+describe('instanceProbeCommand', () => {
+  it('is undefined without the flag', () => {
+    expect(instanceProbeCommand(['--gate'])).toBeUndefined();
+  });
+  it('reads the command and repeated arguments', () => {
+    expect(
+      instanceProbeCommand([
+        '--instance-probe-command',
+        'pwsh',
+        '--instance-probe-arg',
+        '-File',
+        '--instance-probe-arg',
+        'p.ps1',
+      ]),
+    ).toEqual({ file: 'pwsh', args: ['-File', 'p.ps1'] });
+  });
+  it('rejects arguments without a command and a missing value', () => {
+    expect(() => instanceProbeCommand(['--instance-probe-arg', 'x'])).toThrow(
+      /--instance-probe-command/,
+    );
+    expect(() => instanceProbeCommand(['--instance-probe-command'])).toThrow(
+      /requires a value/,
+    );
   });
 });
 
@@ -601,11 +778,20 @@ describe('coldRestartCommand', () => {
 describe('cold gate without a measurement', () => {
   it('names the runtime without a hook "not measured", never passed', () => {
     const llama = modelSettings(llamaEnv());
-    expect(coldUnavailableReason(llama, false)).toMatch(
+    const none = { restart: false, probe: false };
+    expect(coldUnavailableReason(llama, none)).toMatch(
       /--cold-restart-command/,
     );
-    expect(coldUnavailableReason(llama, true)).toBeNull();
-    expect(coldUnavailableReason(modelSettings({}), false)).toBeNull();
+    expect(
+      coldUnavailableReason(llama, { restart: false, probe: true }),
+    ).toMatch(/--cold-restart-command/);
+    expect(
+      coldUnavailableReason(llama, { restart: true, probe: false }),
+    ).toMatch(/--instance-probe-command/);
+    expect(
+      coldUnavailableReason(llama, { restart: true, probe: true }),
+    ).toBeNull();
+    expect(coldUnavailableReason(modelSettings({}), none)).toBeNull();
   });
 
   it('turns a notMeasured measurement into one failure that blocks passing', () => {

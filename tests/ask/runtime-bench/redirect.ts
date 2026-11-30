@@ -20,3 +20,16 @@ export function redirectFetch(from: string, to: string): () => void {
     globalThis.fetch = original;
   };
 }
+
+/**
+ * The origin the gateway really calls (OLLAMA_URL, set from ASK_OLLAMA_URL at
+ * import), so an exported setting cannot bypass the adapter. Only the Ollama
+ * runtime is driven: its requests are what the adapter translates.
+ */
+export function resolveGatewayTransport(runtime: string, ollamaUrl: string) {
+  if (runtime !== 'ollama')
+    throw new Error(
+      `ASK_MODEL_RUNTIME=${runtime} is set; the benchmark drives the Ollama selector, so unset it`,
+    );
+  return ollamaUrl.replace(/\/$/, '');
+}

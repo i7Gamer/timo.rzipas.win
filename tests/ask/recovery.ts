@@ -10,8 +10,11 @@ export interface RecoveryControl {
 
 /**
  * Asks once before the outage, cuts Ollama, asks once during it (always
- * restoring afterwards), then asks every `pollMs` for up to `timeoutMs` until
- * the canonical answer returns. The gateway is never restarted.
+ * restoring afterwards), then asks every `pollMs` until the canonical answer
+ * returns. `timeoutMs` is an absolute deadline from the end of restoration:
+ * no poll starts once it has passed, a sleep never runs beyond it, and an
+ * answer that finishes after it does not count. The gateway is never
+ * restarted.
  */
 export async function runRecovery({
   ask,
@@ -38,16 +41,20 @@ export async function runRecovery({
   }
   const resumed = now();
   const afterResume: RecoverySample[] = [];
-  while (now() - resumed < timeoutMs) {
-    await sleep(pollMs);
+  const outcome = () =>
+    recoveryOutcome({
+      before,
+      duringOutage,
+      afterResume,
+      deadlineMs: timeoutMs,
+    });
+  for (;;) {
+    const remaining = timeoutMs - (now() - resumed);
+    if (remaining <= 0) break;
+    await sleep(Math.min(pollMs, remaining));
     const sample = await ask();
     afterResume.push({ ...sample, at: Math.round(now() - resumed) });
-    if (recoveryOutcome({ before, duringOutage, afterResume }).recovered) break;
+    if (outcome().recovered) break;
   }
-  return {
-    before,
-    duringOutage,
-    afterResume,
-    ...recoveryOutcome({ before, duringOutage, afterResume }),
-  };
+  return { before, duringOutage, afterResume, ...outcome() };
 }

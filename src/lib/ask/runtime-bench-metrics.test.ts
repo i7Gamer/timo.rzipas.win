@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SELECTOR_TIMEOUT_MS } from '../../../tests/ask/runtime-bench/config.ts';
 import {
   byLocale,
   classifyAnswer,
@@ -123,6 +124,8 @@ describe('summarize', () => {
       unsupported: 0,
       medianMs: null,
       p95Ms: null,
+      allAttemptP95Ms: null,
+      completionRate: null,
     });
   });
 
@@ -145,6 +148,8 @@ describe('summarize', () => {
       unsupported: 1,
       medianMs: 100,
       p95Ms: 300,
+      allAttemptP95Ms: SELECTOR_TIMEOUT_MS,
+      completionRate: 0.4,
     });
   });
 

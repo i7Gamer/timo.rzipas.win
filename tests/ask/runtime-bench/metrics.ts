@@ -1,4 +1,6 @@
 // Pure scoring: one sample per request, grouped by locale.
+import { SELECTOR_TIMEOUT_MS } from './config.ts';
+
 export type Outcome = 'validated' | 'invalid' | 'timeout' | 'error';
 export type BenchLocale = 'en' | 'de';
 
@@ -25,9 +27,16 @@ export interface GroupStats {
   correct: number;
   accuracy: number | null;
   unsupported: number;
-  /** Over validated answers only. */
+  /** Validated answers over all attempts; null without attempts. */
+  completionRate: number | null;
+  /** Over validated answers only (diagnosis; fast failures flatter it). */
   medianMs: number | null;
   p95Ms: number | null;
+  /**
+   * Over every attempt, a failed one charged at least the deadline, so a fast
+   * error never improves the latency being compared.
+   */
+  allAttemptP95Ms: number | null;
 }
 
 const MEDIAN = 0.5;
@@ -73,7 +82,10 @@ export function classifyAnswer(
   return { correct, unsupported };
 }
 
-export function summarize(samples: readonly Sample[]): GroupStats {
+export function summarize(
+  samples: readonly Sample[],
+  deadlineMs = SELECTOR_TIMEOUT_MS,
+): GroupStats {
   const count = (outcome: Outcome) =>
     samples.filter((sample) => sample.outcome === outcome).length;
   const times = samples
@@ -89,15 +101,31 @@ export function summarize(samples: readonly Sample[]): GroupStats {
     correct,
     accuracy: samples.length ? correct / samples.length : null,
     unsupported: samples.filter((sample) => sample.unsupported).length,
+    completionRate: samples.length ? count('validated') / samples.length : null,
     medianMs: percentile(times, MEDIAN),
     p95Ms: percentile(times, P95),
+    allAttemptP95Ms: percentile(
+      samples.map(({ ms, outcome }) =>
+        outcome === 'validated' ? ms : Math.max(ms, deadlineMs),
+      ),
+      P95,
+    ),
   };
 }
 
-export function byLocale(samples: readonly Sample[]) {
+export function byLocale(
+  samples: readonly Sample[],
+  deadlineMs = SELECTOR_TIMEOUT_MS,
+) {
   return {
-    en: summarize(samples.filter(({ locale }) => locale === 'en')),
-    de: summarize(samples.filter(({ locale }) => locale === 'de')),
-    all: summarize(samples),
+    en: summarize(
+      samples.filter(({ locale }) => locale === 'en'),
+      deadlineMs,
+    ),
+    de: summarize(
+      samples.filter(({ locale }) => locale === 'de'),
+      deadlineMs,
+    ),
+    all: summarize(samples, deadlineMs),
   };
 }

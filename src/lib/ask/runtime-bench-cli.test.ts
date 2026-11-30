@@ -140,6 +140,9 @@ describe('detectGpu', () => {
   });
 });
 
+const RUN_DIR_CPU = /synthetic-.*-cpu$/;
+const RUN_DIR_GPU = /synthetic-.*-gpu$/;
+
 describe('main', () => {
   let dir: string;
   beforeEach(() => {
@@ -171,11 +174,16 @@ describe('main', () => {
         exec: async () => '',
         log: (l) => lines.push(l),
       });
-      expect(written).toEqual([join(dir, 'report-cpu')]);
-      const report = JSON.parse(readFileSync(`${written[0]}.json`, 'utf8'));
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatch(RUN_DIR_CPU);
+      const report = JSON.parse(
+        readFileSync(join(written[0], 'report.json'), 'utf8'),
+      );
       expect(report.combos).toHaveLength(4);
       expect(report.requestsIdentical).toBe(true);
-      expect(readFileSync(`${written[0]}.md`, 'utf8')).toContain('Verdict:');
+      expect(readFileSync(join(written[0], 'report.md'), 'utf8')).toContain(
+        'No recommendation',
+      );
       expect(lines.join('\n')).toContain('No GPU detected');
     },
     DRY_RUN_TIMEOUT_MS,
@@ -189,7 +197,8 @@ describe('main', () => {
         exec: async () => 'GPU 0: x',
         log: (l) => lines.push(l),
       });
-      expect(written).toEqual([join(dir, 'report-gpu')]);
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatch(RUN_DIR_GPU);
       const none = await main(['--dry-run', '--gpu-only', `--out=${dir}`], {
         exec: async () => '',
         log: (l) => lines.push(l),
@@ -214,7 +223,8 @@ describe('main', () => {
           log: () => undefined,
         },
       );
-      expect(written).toEqual([join(dir, 'report-gpu')]);
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatch(RUN_DIR_GPU);
       expect(probes).toEqual([]);
     },
     DRY_RUN_TIMEOUT_MS,
@@ -227,7 +237,9 @@ describe('main', () => {
         ['--dry-run', `--max-cases=${MAX_CASES}`, `--out=${dir}`],
         { log: () => undefined },
       );
-      const report = JSON.parse(readFileSync(`${written[0]}.json`, 'utf8'));
+      const report = JSON.parse(
+        readFileSync(join(written[0], 'report.json'), 'utf8'),
+      );
       expect(report.combos[0].samples).toHaveLength(MAX_CASES);
     },
     DRY_RUN_TIMEOUT_MS,
@@ -240,12 +252,12 @@ describe('main', () => {
         exec: async () => 'GPU 0: x',
         log: () => undefined,
       });
-      expect(written).toEqual([
-        join(dir, 'report-cpu'),
-        join(dir, 'report-gpu'),
-      ]);
+      expect(written).toHaveLength(2);
+      expect(written[0]).toMatch(RUN_DIR_CPU);
+      expect(written[1]).toMatch(RUN_DIR_GPU);
       expect(
-        JSON.parse(readFileSync(`${written[1]}.json`, 'utf8')).settings.gpu,
+        JSON.parse(readFileSync(join(written[1], 'report.json'), 'utf8'))
+          .settings.gpu,
       ).toBe(true);
     },
     DRY_RUN_TIMEOUT_MS,

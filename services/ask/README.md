@@ -295,8 +295,11 @@ waits for warm-up, asks the Flask question once and requires the canonical
 `ollama` container, requires a 503 or dropped connection during the outage (a
 quota 429 or a fallback does not count), resumes it and then asks every 12
 seconds (inside the normal quota, without restarting `ask`) until the same
-canonical answer returns or two minutes pass. A 200 `local` or `unknown` answer
-without the claim is not recovered. All of them exit non-zero on failure and
+canonical answer returns. Two minutes from the end of restoration is an
+absolute deadline: no poll starts after it and an answer that finishes after it
+does not count. Both sentinels, before the outage and after resume, must have
+made a model call. A 200 `local` or `unknown` answer without the claim is not
+recovered. All of them exit non-zero on failure and
 keep their diagnostics in the report.
 
 Every HTTP report records the git commit and whether the worktree was clean,
@@ -369,18 +372,24 @@ llama-server never unloads, so the cold measurement restarts it. Pass the
 restart as an executable plus arguments (run with `execFile`, no shell):
 
 ```sh
-ASK_MODEL_RUNTIME=llama-server ASK_LLAMA_URL=http://192.0.2.55:8080 ASK_LLAMA_API_KEY_FILE=<key file> ASK_LLAMA_MODEL_ALIAS=<alias> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --gate --reset-compose-project ask-llama-check --cold-restart-command ssh --cold-restart-arg remote-pc --cold-restart-arg <restart command> --report .local-ask/gate-llama.json
+ASK_MODEL_RUNTIME=llama-server ASK_LLAMA_URL=http://192.0.2.55:8091 ASK_LLAMA_API_KEY_FILE=<key file> ASK_LLAMA_MODEL_ALIAS=<alias> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --gate --reset-compose-project ask-llama-check --cold-restart-command ssh --cold-restart-arg remote-pc --cold-restart-arg <restart command> --instance-probe-command ssh --instance-probe-arg remote-pc --instance-probe-arg <probe command> --report .local-ask/gate-llama.json
 ```
 
 The command must return once the old process is gone and the new one has
-been started. The evaluator then polls `/health` until it is ready and
-`/v1/models` until it lists the alias (two minutes at most), and times the
-first visitor request after that as cold. A failing command (only its exit
-code is reported), a server that is not ready in time or one that no longer
-lists the alias fails the cold gate. Without `--cold-restart-command` the
-cold gate prints `cold gate not measured` and the run is never a pass;
-`--cold-restart-command` is refused for Ollama, which keeps the unload and
-`/api/ps` check.
+been started. The probe command prints `{"pid": <n>, "startTime": "<text>"}`
+for the process that owns the exact `ASK_LLAMA_URL` listener. The evaluator
+probes before the restart, runs it, then polls `/health` until it is ready,
+`/v1/models` until it lists the alias and the probe until it shows a new
+instance, with a changed pid and a changed start time (two minutes at most). A
+restart that leaves the same instance running (a warm server), a probe without
+output before or after, a failing command (only its exit code is reported), a
+server that is not ready in time or one that no longer lists the alias fails
+the cold gate. The report records restart-to-ready, the first visitor request
+after that (the only number held to the 6 second limit) and restart-to-usable-
+answer separately, plus the instance before and after. Without
+`--cold-restart-command` and `--instance-probe-command` the cold gate prints
+`cold gate not measured` and the run is never a pass; both are refused for
+Ollama, which keeps the unload and `/api/ps` check.
 
 `--recovery` uses the cuttable proxy as for a remote Ollama (a llama-server
 always needs it): `--recovery-proxy <url>` is what the gateway's
@@ -480,8 +489,8 @@ any other value stops the gateway at startup. Prompt, few-shot prefix, JSON
 schema, 2,048-token context, 96-token cap, decision validation, deadline,
 quota and fallback are the same: a timeout or HTTP error is a 503 and the
 browser falls back to reviewed page excerpts. The `ASK_OLLAMA_*` settings are
-ignored, except `ASK_OLLAMA_THREADS`, which is a launch flag there
-(`--threads`).
+ignored, including `ASK_OLLAMA_THREADS`: the start script passes no `--threads`,
+so llama-server uses its own default.
 
 Settings, read once at startup:
 
@@ -499,8 +508,7 @@ Settings, read once at startup:
 the alias is the pin. The start script on the dev PC must hash the GGUF
 (SHA-256), compare it with the one in the alias, and only then start
 llama-server with `--alias <alias>`, `--api-key-file <file>`, `--jinja`,
-`--chat-template-file deploy/llama/qwen3-1.7b-ollama.jinja`, `-c 2048`, and
-the thread and GPU flags. Before every call the gateway requires `/v1/models`
+`--chat-template-file deploy/llama/qwen3-1.7b-ollama.jinja`, `-c 2048`, `-np 1`, `-ngl 99` and the fixed port 8091. Before every call the gateway requires `/v1/models`
 to list exactly that id; a different or missing id is a failure like an
 unpinned Ollama model.
 
@@ -518,10 +526,13 @@ evaluator call records carry `runtime`. llama-server serves one model, so
 `ASK_LLAMA_URL` and `ASK_LLAMA_MODEL_ALIAS`, and mounts the host file
 `ASK_LLAMA_API_KEY_FILE_HOST` read-only at `/run/secrets/llama-key`, which
 becomes `ASK_LLAMA_API_KEY_FILE`. Open the firewall rule above for the
-llama-server port instead of 11434.
+llama-server port 8091 instead of 11434. The start script uses only 8091: it
+refuses (log line, exit 1) when another program holds the port, and leaves a
+running verified instance (same exe and alias) alone. It never picks another
+port.
 
 ```sh
-export ASK_MODEL_RUNTIME=llama-server ASK_LLAMA_URL=http://REMOTE_IP:8081 ASK_LLAMA_API_KEY_FILE_HOST=/etc/ask/llama-key
+export ASK_MODEL_RUNTIME=llama-server ASK_LLAMA_URL=http://REMOTE_IP:8091 ASK_LLAMA_API_KEY_FILE_HOST=/etc/ask/llama-key
 docker compose -p ask-remote -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask-remote.yml up --build -d
 ```
 

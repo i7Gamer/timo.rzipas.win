@@ -57,6 +57,7 @@ import {
   MODEL_GATE,
   modelGate,
   publishedPortMatches,
+  RECOVERY_DEADLINE_MS,
   type ColdMeasurement,
   type ColdProbe,
   type RecoverySample,
@@ -71,12 +72,14 @@ import {
   COLD_RESTART_POLL_MS,
   COLD_RESTART_READY_TIMEOUT_MS,
   gatewayModelFailures,
+  instanceProbeCommand,
   llamaApi,
   llamaIdentity,
   modelSettingsEnv,
   modelSettings,
   readApiKey,
   restartAndWait,
+  runInstanceProbe,
   runRestartCommand,
   safeAskEnvironment,
   withGatewayUrl,
@@ -149,7 +152,6 @@ const MODEL_SENTINELS: Fixture[] = [
     requiresModelCall: true,
   },
 ];
-const RECOVERY_TIMEOUT_MS = 120_000;
 /** Spacing that keeps recovery polling inside the normal gateway quota. */
 const RECOVERY_POLL_MS = 12_000;
 const UNLOAD_TIMEOUT_MS = 15_000;
@@ -219,9 +221,10 @@ const llama = model.runtime === 'llama-server' ? model.llama : null;
 const ollama = model.runtime === 'ollama' ? model.ollama : ollamaSettings({});
 const modelServer = llama ? { ...llama, remote: true } : ollama;
 const coldRestart = coldRestartCommand(process.argv);
-if (coldRestart && !llama)
+const instanceProbe = instanceProbeCommand(process.argv);
+if ((coldRestart || instanceProbe) && !llama)
   throw new Error(
-    '--cold-restart-command is for ASK_MODEL_RUNTIME=llama-server; Ollama is unloaded through its API',
+    '--cold-restart-command and --instance-probe-command are for ASK_MODEL_RUNTIME=llama-server; Ollama is unloaded through its API',
   );
 // Read once; sent only as a bearer header and never printed or recorded.
 const llamaKey = llama ? readApiKey(llama.keyFile) : undefined;
@@ -424,6 +427,7 @@ async function hostIdentity() {
     // The pin the gateway checks before every call.
     modelDigest: llama ? llama.aliasDigest : ollama.digest,
     coldRestartCommandSet: Boolean(coldRestart),
+    instanceProbeCommandSet: Boolean(instanceProbe),
     contextTokens: SELECTOR_CONTEXT_TOKENS,
     budgets: MODEL_GATE,
     warmMethod:
@@ -612,16 +616,19 @@ const unloadModel = (): Promise<Residency> =>
   });
 
 /**
- * llama-server never unloads its model, so cold is a process restart: run the
- * hook, wait for /health and the alias, and prove nothing else. The
- * restarted process is by definition not resident before its first request.
+ * llama-server never unloads its model, so cold is a process restart: probe
+ * the listener's process instance, run the hook, wait for /health, the alias
+ * and a new instance (changed pid and start time). A restart that left the
+ * same instance running is not cold. The restarted process is not resident
+ * before its first request.
  */
 async function restartLlamaServer(
   measurement: ColdMeasurement,
 ): Promise<Residency> {
-  if (!llama || !llamaKey || !coldRestart) return 'unknown';
+  if (!llama || !llamaKey || !coldRestart || !instanceProbe) return 'unknown';
   const result = await restartAndWait({
     restart: () => runRestartCommand(coldRestart),
+    probe: () => runInstanceProbe(instanceProbe),
     api: llamaApi({ url: llama.url, key: llamaKey }),
     alias: llama.alias,
     timeoutMs: COLD_RESTART_READY_TIMEOUT_MS,
@@ -635,6 +642,7 @@ async function restartLlamaServer(
     return 'unknown';
   }
   measurement.runtimeRestartToReadyMs = result.ms;
+  measurement.instance = result.instance;
   return 'unloaded';
 }
 
@@ -650,7 +658,10 @@ async function measureCold(): Promise<ColdMeasurement> {
     postReady: null,
     cold: null,
   };
-  const unavailable = coldUnavailableReason(model, Boolean(coldRestart));
+  const unavailable = coldUnavailableReason(model, {
+    restart: Boolean(coldRestart),
+    probe: Boolean(instanceProbe),
+  });
   if (unavailable) {
     measurement.notMeasured = unavailable;
     return measurement;
@@ -666,8 +677,12 @@ async function measureCold(): Promise<ColdMeasurement> {
     measurement.residency = llama
       ? await restartLlamaServer(measurement)
       : await unloadModel();
-    if (measurement.residency === 'unloaded')
+    if (measurement.residency === 'unloaded') {
       measurement.cold = await probeVisitor();
+      if (measurement.runtimeRestartToReadyMs !== undefined)
+        measurement.restartToAnswerMs =
+          measurement.runtimeRestartToReadyMs + measurement.cold.ms;
+    }
   } catch (error) {
     measurement.error = error instanceof Error ? error.message : String(error);
   }
@@ -1031,7 +1046,7 @@ if (recoveryRoute) {
         control,
         now: () => performance.now(),
         sleep: (ms) => delay(ms),
-        timeoutMs: RECOVERY_TIMEOUT_MS,
+        timeoutMs: RECOVERY_DEADLINE_MS,
         pollMs: RECOVERY_POLL_MS,
       })),
     };

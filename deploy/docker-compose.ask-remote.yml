@@ -9,7 +9,8 @@
 #
 # `ask` needs a route to that machine, so it joins the `remote-model` network,
 # which is NOT internal. The network cannot restrict the destination: the host
-# firewall must allow only the remote Ollama port. See "Remote model" in
+# firewall must allow only the remote model port (Ollama 11434, llama-server
+# 8091, the one fixed port of start-llama-server.ps1). See "Remote model" in
 # services/ask/README.md for the DOCKER-USER rule.
 services:
   ask:

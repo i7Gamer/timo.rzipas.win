@@ -48,6 +48,7 @@ export type GpuDevice = (typeof GPU_DEVICES)[number];
 const GPU_PROBE = ['nvidia-smi', ['-L']] as const;
 const DRY_RUN_GGUF = 'dry-run.gguf';
 const DECIMAL = 10;
+const FIRST_DUPLICATE = 2;
 
 export const USAGE = `Usage: node tests/ask/runtime-bench/cli.ts [options]
   --llama-server-bin <path>  llama-server executable (required)
@@ -214,6 +215,7 @@ export async function gatherProvenance(
 }
 
 export interface MainDeps {
+  now?: () => Date;
   exec?: Exec;
   log?: (line: string) => void;
 }
@@ -233,12 +235,55 @@ function requireFiles(options: CliOptions) {
   if (missing.length) throw new Error(missing.join('\n'));
 }
 
-function writeReport(dir: string, suffix: string, report: BenchReport) {
+/**
+ * What this invocation may claim: a dry run is synthetic; a run that replays
+ * only some cases, or whose models are not identified by Ollama digest and
+ * GGUF hash, is partial; only the rest is full-local.
+ */
+export function runKind({
+  dryRun,
+  maxCases,
+  provenance,
+}: {
+  dryRun: boolean;
+  maxCases: number | undefined;
+  provenance: readonly Pick<ModelProvenance, 'ollamaDigest' | 'ggufSha256'>[];
+}): RunKind {
+  if (dryRun) return 'synthetic';
+  const verified =
+    provenance.length > 0 &&
+    provenance.every(({ ollamaDigest, ggufSha256 }) =>
+      Boolean(ollamaDigest && ggufSha256),
+    );
+  return maxCases !== undefined || !verified ? 'partial' : 'full-local';
+}
+
+/** A directory name no earlier run used: `<kind>-<time>-<mode>[-n]`. */
+export function uniqueRunDir(
+  out: string,
+  kind: RunKind,
+  mode: string,
+  when: Date,
+) {
+  const base = join(
+    out,
+    `${kind}-${when.toISOString().replace(/[:.]/g, '-')}-${mode}`,
+  );
+  let candidate = base;
+  for (let n = FIRST_DUPLICATE; existsSync(candidate); n++)
+    candidate = `${base}-${n}`;
+  return candidate;
+}
+
+/** Writes one run into a new directory; never touches an earlier run. */
+function writeReport(dir: string, report: BenchReport) {
   mkdirSync(dir, { recursive: true });
-  const base = join(dir, `report-${suffix}`);
-  writeFileSync(`${base}.json`, JSON.stringify(report, null, 2) + '\n');
-  writeFileSync(`${base}.md`, renderMarkdown(report));
-  return base;
+  writeFileSync(
+    join(dir, 'report.json'),
+    JSON.stringify(report, null, 2) + '\n',
+  );
+  writeFileSync(join(dir, 'report.md'), renderMarkdown(report));
+  return dir;
 }
 
 /** Runs the benchmark and returns the paths of the files it wrote. */
@@ -293,6 +338,11 @@ export async function main(
   const provenance = options.dryRun
     ? []
     : await gatherProvenance(models, options.ollamaUrl);
+  const kind = runKind({
+    dryRun: options.dryRun,
+    maxCases: options.maxCases,
+    provenance,
+  });
   const written: string[] = [];
   try {
     for (const mode of modes) {
@@ -329,10 +379,24 @@ export async function main(
         controllers,
         upstreams,
         provenance,
+        kind,
         log,
       });
-      written.push(writeReport(resolve(options.out), mode.suffix, report));
-      log(report.verdict.line);
+      written.push(
+        writeReport(
+          uniqueRunDir(
+            resolve(options.out),
+            kind,
+            mode.suffix,
+            (deps.now ?? (() => new Date()))(),
+          ),
+          report,
+        ),
+      );
+      log(
+        report.verdict?.line ??
+          `${kind} run: no recommendation (not evidence). See ${written.at(-1)}.`,
+      );
     }
   } finally {
     await Promise.all(fakes.map((fake) => fake.close()));

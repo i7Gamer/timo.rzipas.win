@@ -84,18 +84,20 @@ node tests/ask/runtime-bench/cli.ts `
 - `--threads` is the CPU thread budget for both runtimes and is recorded in the report (default 16, the 5950X's physical cores; try 32 as a second run if wanted).
 - `--passes 3` repeats the warm cases for steadier p95.
 - `--gpu` adds a separate GPU-offload run (`-ngl 99`, Ollama default GPU use) only if `nvidia-smi -L` lists a GPU; the CPU run always happens, so the two never mix. For the GPU run use a CUDA or Vulkan llama.cpp build.
-- Output: `.local-ask/runtime-bench/report-cpu.{json,md}` (and `report-gpu.*`). That folder is gitignored.
+- Output: one new folder per run, `.local-ask/runtime-bench/<kind>-<timestamp>-<cpu|gpu>/report.{json,md}`; nothing is overwritten. That folder is gitignored.
+- Run kind (in the folder name, the report and the log): `synthetic` (`--dry-run`, fake servers), `partial` (`--max-cases`, or a model without a recorded Ollama digest or GGUF SHA-256), `full-local` (everything measured and verified). Only `full-local` prints a recommendation; the others say "No recommendation".
 - `--dry-run` exercises everything against fake servers without any runtime or file.
+- Do not export `ASK_MODEL_RUNTIME` (the run aborts); `ASK_OLLAMA_URL` is honoured, so the gateway's requests still go through the benchmark adapter.
 
 Order: Ollama 1.7B, Ollama 4B, llama-server 1.7B, llama-server 4B, one model loaded at a time. The first lines show each combination's warm p95 as it finishes. The run takes a few minutes per combination on CPU.
 
 ## 4. Reading the result
 
-- Every combination gets byte-identical gateway requests (prompt, few-shot prefix, schema); the report says `Identical requests: yes`. If it says NO, stop: the comparison is invalid.
+- Every combination gets byte-identical gateway requests (prompt, few-shot prefix, schema); the run aborts if any combination lacks a recorded request for any case, or its requests differ from the first combination's (the selector bypassed the adapter). A finished report therefore always says `Identical, matched requests for every combination: yes`.
 - Context 2048, output cap 96 tokens, thinking off, same thread budget.
 - Warm: median and p95 of validated answers over all cases; timeouts counted at the 6 s selector deadline. Cold: model unloaded (Ollama: unload; llama-server: process restarted, its load time included), then the first request.
 - Correct and Unsupported use the gateway's own validation and the expected ids from the question sets. Unsupported = a selected fact that is not acceptable, or an answer where unknown was expected.
-- Verdict rules (named constants in `config.ts`): prefer 4B only if accuracy rises by at least 5 points, unsupported answers do not increase, and warm p95 stays under 2 s; keep Ollama unless llama-server cuts warm p95 by at least 25% with no loss of correct answers.
+- Verdict rules (named constants in `config.ts`): prefer 4B only if accuracy rises by at least 5 points, unsupported answers do not increase, completion rate does not drop, and the all-attempt warm p95 stays under 2 s; keep Ollama unless llama-server cuts the all-attempt warm p95 by at least 25% with no loss of correct answers or completion rate. All-attempt p95 charges every failed attempt at least the selector deadline; the success-only p95 is shown for diagnosis only.
 
 ## 5. Caveats
 

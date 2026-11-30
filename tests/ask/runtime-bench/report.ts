@@ -21,6 +21,7 @@ export function renderMarkdown(report: BenchReport) {
       return (
         `| ${combo.runtime} | ${combo.model} | ${group} | ${stats.n} ` +
         `| ${coldCell} | ${ms(stats.medianMs)} | ${ms(stats.p95Ms)} ` +
+        `| ${ms(stats.allAttemptP95Ms)} | ${pct(stats.completionRate)} ` +
         `| ${stats.timeouts} | ${stats.invalid + stats.errors} ` +
         `| ${pct(stats.accuracy)} | ${stats.unsupported} |`
       );
@@ -29,6 +30,7 @@ export function renderMarkdown(report: BenchReport) {
   return [
     '# Ask selector runtime benchmark',
     '',
+    `Run kind: ${report.kind}.`,
     `Generated ${report.generatedAt} on ${report.host.cpu} ` +
       `(${report.host.logicalCpus} logical CPUs, ${report.host.memoryGb} GB).`,
     `Settings: threads ${settings.threads}, context ${settings.contextTokens}, ` +
@@ -36,7 +38,7 @@ export function renderMarkdown(report: BenchReport) {
       `${settings.gpu ? 'GPU offload' : 'CPU only'}, ` +
       `selector deadline ${deadlines.selectorMs} ms, ${report.passes} warm pass(es), ` +
       `${report.caseCounts.all} cases (${report.caseCounts.en} EN, ${report.caseCounts.de} DE).`,
-    `Identical requests for every combination: ${report.requestsIdentical ? 'yes' : 'NO'} ` +
+    `Identical, matched requests for every combination: yes ` +
       `(set ${report.requestSetSha256.slice(0, 12)}).`,
     ...report.models.map(
       (model) =>
@@ -44,13 +46,15 @@ export function renderMarkdown(report: BenchReport) {
         `GGUF SHA-256 ${model.ggufSha256 ?? 'n/a'}.`,
     ),
     '',
-    '| Runtime | Model | Lang | n | Cold ms | Warm median ms | Warm p95 ms | Timeouts | Invalid/errors | Correct | Unsupported |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Runtime | Model | Lang | n | Cold ms | Warm median ms | Warm p95 ms (success only) | Warm p95 ms (all attempts) | Completed | Timeouts | Invalid/errors | Correct | Unsupported |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...rows,
     '',
     'Times are for validated answers; cold is model unloaded, then the first request (llama-server includes its launch and load); cold "all" is the worse language.',
     '',
-    report.verdict.line,
+    report.verdict
+      ? report.verdict.line
+      : `No recommendation: this ${report.kind} run is not evidence. Only a full-local run with verified models can recommend.`,
     '',
   ].join('\n');
 }

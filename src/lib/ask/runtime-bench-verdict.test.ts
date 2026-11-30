@@ -9,12 +9,18 @@ import {
   type WarmStats,
 } from '../../../tests/ask/runtime-bench/verdict.ts';
 
-const stats = (overrides: Partial<WarmStats> = {}): WarmStats => ({
-  accuracy: 0.8,
-  unsupported: 2,
-  p95Ms: 1_000,
-  ...overrides,
-});
+// With no explicit all-attempt p95, every attempt completed: it equals p95Ms.
+const stats = (overrides: Partial<WarmStats> = {}): WarmStats => {
+  const p95Ms = 'p95Ms' in overrides ? (overrides.p95Ms ?? null) : 1_000;
+  return {
+    accuracy: 0.8,
+    unsupported: 2,
+    p95Ms,
+    allAttemptP95Ms: p95Ms,
+    completionRate: 1,
+    ...overrides,
+  };
+};
 const SMALL = 'ollama/qwen3-1.7b';
 const BIG = 'ollama/qwen3-4b-2507';
 const LL_SMALL = 'llama-server/qwen3-1.7b';

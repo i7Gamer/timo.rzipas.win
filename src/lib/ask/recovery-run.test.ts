@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { COLD_EXPECTED, type RecoverySample } from '../../../tests/ask/gate.ts';
+import {
+  COLD_EXPECTED,
+  RECOVERY_DEADLINE_MS,
+  type RecoverySample,
+} from '../../../tests/ask/gate.ts';
 import {
   runRecovery,
   type RecoveryControl,
@@ -16,12 +20,16 @@ const canonical = (
   ids: [...COLD_EXPECTED.ids],
   citations: [...COLD_EXPECTED.citationIds],
   ms: 2_000,
+  modelCalls: 1,
   ...overrides,
 });
 const outage: RecoverySample = { httpStatus: 503, mode: null };
 const fallback = canonical({ mode: 'index' });
 
-function harness(samples: (RecoverySample | Error)[]) {
+function harness(
+  samples: (RecoverySample | Error)[],
+  { askMs = 0 }: { askMs?: number } = {},
+) {
   const events: string[] = [];
   let clock = 0;
   const queue = [...samples];
@@ -33,6 +41,7 @@ function harness(samples: (RecoverySample | Error)[]) {
     runRecovery({
       ask: async () => {
         events.push('ask');
+        clock += askMs;
         const next = queue.shift() ?? outage;
         if (next instanceof Error) throw next;
         return { ...next };
@@ -86,6 +95,48 @@ describe('runRecovery', () => {
       'no canonical answer after the outage ended',
     );
     expect(events.at(-1)).toBe('ask');
+  });
+
+  it('stops polling once the absolute deadline has passed', async () => {
+    const { run } = harness([canonical(), outage], { askMs: 400 });
+    const report = await run();
+    // each poll takes 100 ms sleep + 400 ms ask: at 500, then at 1000 = deadline
+    expect(report.afterResume.map(({ at }) => at)).toEqual([500, 1_000]);
+    expect(report.recovered).toBe(false);
+  });
+
+  it('rejects a canonical answer that finishes after the absolute deadline', async () => {
+    // the ask itself takes longer than the whole window
+    const { run } = harness([canonical(), outage, canonical()], {
+      askMs: 0,
+    });
+    const slow = harness([canonical(), outage, canonical()], {
+      askMs: TIMEOUT_MS,
+    });
+    expect((await run()).recovered).toBe(true);
+    const report = await slow.run();
+    expect(report.recovered).toBe(false);
+    expect(report.recoveredAfterMs).toBeNull();
+    expect(report.failures.join(' ')).toContain('recovery deadline');
+  });
+
+  it('requires a model call on the sentinels before and after', async () => {
+    const after = await harness([
+      canonical(),
+      outage,
+      canonical({ modelCalls: 0 }),
+    ]).run();
+    expect(after.recovered).toBe(false);
+    const before = await harness([
+      canonical({ modelCalls: 0 }),
+      outage,
+      canonical(),
+    ]).run();
+    expect(before.recovered).toBe(false);
+  });
+
+  it('exports the 120 s recovery window', () => {
+    expect(RECOVERY_DEADLINE_MS).toBe(120_000);
   });
 
   it('does not count an outage that was a fallback answer', async () => {

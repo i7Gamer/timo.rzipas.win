@@ -159,6 +159,9 @@ function send(response: ServerResponse, status: number, body: unknown) {
 export async function createAdapter(options: AdapterOptions): Promise<Adapter> {
   const { runtime, upstream, model, settings, advertise, onRequest } = options;
   const target = { model, settings };
+  // Taken before the harness redirects fetch, so an upstream on the same origin
+  // the gateway calls (a real Ollama) is not looped back into this adapter.
+  const upstreamFetch = globalThis.fetch;
   const server = createServer(async (request, response) => {
     if (request.method === 'GET' && request.url === '/api/tags')
       return send(response, 200, { models: [advertise] });
@@ -179,7 +182,7 @@ export async function createAdapter(options: AdapterOptions): Promise<Adapter> {
     response.on('close', () => abort.abort());
     try {
       const llama = runtime === 'llama-server';
-      const upstreamResponse = await fetch(
+      const upstreamResponse = await upstreamFetch(
         upstream + (llama ? '/v1/chat/completions' : '/api/chat'),
         {
           method: 'POST',

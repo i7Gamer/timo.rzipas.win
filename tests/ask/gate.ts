@@ -70,8 +70,15 @@ export interface ColdMeasurement {
    * restart command). Such a run is never a pass.
    */
   notMeasured?: string;
-  /** Milliseconds for the model server's restart to become ready again. */
+  /** Milliseconds from the restart command until the server is ready again. */
   runtimeRestartToReadyMs?: number;
+  /** Restart-to-ready plus the cold request: the first usable answer. */
+  restartToAnswerMs?: number;
+  /** The process instance that owned the model listener before and after. */
+  instance?: {
+    before: { pid: number; startTime: string };
+    after: { pid: number; startTime: string };
+  };
 }
 
 const sameSet = (actual: readonly string[], expected: readonly string[]) =>
@@ -265,6 +272,8 @@ export interface RecoverySample {
 }
 
 const OUTAGE_STATUS = 503;
+/** The canonical answer must be back within this long of starting restoration. */
+export const RECOVERY_DEADLINE_MS = 120_000;
 
 const isCanonical = (sample: RecoverySample) =>
   isReviewedAnswer({
@@ -276,26 +285,35 @@ const isCanonical = (sample: RecoverySample) =>
     citations: sample.citations?.map((id) => ({ id })),
   });
 
+const hasModelCall = (sample: RecoverySample) => (sample.modelCalls ?? 0) > 0;
+
 /**
  * Recovery without restarting the gateway: the same canonical claim and
- * citation before the outage and after resume, with a real outage (503 or a
- * dropped connection, not a quota 429 or a fallback) in between. A local
- * answer without that claim does not count as recovered.
+ * citation, produced by a real model call, before the outage and after
+ * resume, with a real outage (503 or a dropped connection, not a quota 429
+ * or a fallback) in between. The answer after must arrive within
+ * `deadlineMs` of starting restoration; a sample without timing is late. A
+ * local answer without that claim, or a canonical one that made no model
+ * call, does not count as recovered.
  */
 export function recoveryOutcome({
   before,
   duringOutage,
   afterResume,
+  deadlineMs,
 }: {
   before: RecoverySample | null;
   duringOutage: RecoverySample;
   afterResume: readonly RecoverySample[];
+  deadlineMs: number;
 }) {
   const failures: string[] = [];
   if (!before || !isCanonical(before))
     failures.push(
       'the answer before the outage was not the canonical claim and citation',
     );
+  else if (!hasModelCall(before))
+    failures.push('the answer before the outage made no model call');
   const sawOutage =
     duringOutage.httpStatus === null ||
     duringOutage.httpStatus === OUTAGE_STATUS;
@@ -303,8 +321,21 @@ export function recoveryOutcome({
     failures.push(
       `the outage request did not see an outage (HTTP ${duringOutage.httpStatus})`,
     );
-  const index = afterResume.findIndex(isCanonical);
-  if (index < 0) failures.push('no canonical answer after the outage ended');
+  const inTime = (sample: RecoverySample) =>
+    sample.at !== undefined && sample.at <= deadlineMs;
+  const index = afterResume.findIndex(
+    (sample) => isCanonical(sample) && hasModelCall(sample) && inTime(sample),
+  );
+  if (index < 0) {
+    const canonical = afterResume.filter(isCanonical);
+    if (canonical.some((sample) => !inTime(sample) && hasModelCall(sample)))
+      failures.push(
+        `the canonical answer came after the ${deadlineMs} ms recovery deadline`,
+      );
+    else if (canonical.length)
+      failures.push('the canonical answer after the outage made no model call');
+    else failures.push('no canonical answer after the outage ended');
+  }
   const recovered = !failures.length;
   return {
     recovered,
