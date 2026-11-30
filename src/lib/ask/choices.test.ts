@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { documentAnswer, expandedSummaries, facts, normalize } from './catalog';
 import { resolveChoice, unknownReply } from './conversation';
 import { setupAskWork } from './browser';
+import type { Locale } from '../../i18n';
 import { profileQuestionChoices } from './reviewed-questions';
 import { TOPIC_PROMPTS } from './topics';
 
@@ -93,7 +94,7 @@ describe('fallback copy', () => {
 function chatPanel(window: Window, mode: 'local' | 'index' = 'local') {
   vi.stubGlobal('document', window.document);
   window.document.documentElement.lang = 'en';
-  window.document.body.innerHTML = `<section data-mode="${mode}" data-version="fixture"><div data-ask-result></div><div data-ask-actions></div><form><textarea></textarea><button type="submit">Ask</button></form></section>`;
+  window.document.body.innerHTML = `<section data-mode="${mode}" data-version="fixture"><div data-ask-result></div><div data-ask-actions></div><form><textarea></textarea><button type="submit">Ask</button></form><button type="button" data-ask-reset>New</button></section>`;
   const panel = window.document.querySelector('section')!;
   panel.dataset.messages = JSON.stringify({
     wait: 'Looking…',
@@ -198,10 +199,136 @@ describe('choices in the chat', () => {
         Response.json(documentAnswer([], 'unknown', 'local', 'en', 'fixture')),
       );
       const panel = chatPanel(window) as unknown as HTMLElement;
-      await submit(window, panel, 'Who won the World Cup?');
+      const other = await submit(window, panel, 'Who won the World Cup?');
+      await vi.waitFor(() => expect(other.textContent).not.toBe('Looking…'));
       expect(actionLabels(panel)).toEqual([...TOPIC_PROMPTS.en]);
       await submit(window, panel, 'cv');
       expect(actionLabels(panel)).toEqual([]);
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+});
+
+describe('choices across acknowledgements', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Gateway calls, answered with an unknown result. */
+  function stubGateway() {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const path = String(input);
+      if (/^\/ask-content-(?:en|de)\.json$/.test(path))
+        return Response.json({
+          locale: path.includes('-de') ? 'de' : 'en',
+          pages: [],
+        });
+      if (path === '/api/ask')
+        return Response.json(
+          documentAnswer([], 'unknown', 'local', 'en', 'fixture'),
+        );
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return () =>
+      fetchMock.mock.calls.filter(([path]) => path === '/api/ask').length;
+  }
+
+  const choiceText = (question: string, locale: Locale, index: number) =>
+    profileQuestionChoices(normalize(question), locale)![index].ids.map(
+      (id) => facts.find((fact) => fact.id === id)!.answer[locale],
+    );
+
+  it.each([
+    ['en', 'longer summary please', 'thanks', 'the second one', [1]],
+    ['de', 'längere Zusammenfassung', 'danke', 'das zweite', [1]],
+    ['en', 'motivation', 'thanks', 'both', [0, 1]],
+    ['de', 'motivation', 'hallo', 'beide', [0, 1]],
+  ] as const)(
+    '%s: %j → %j keeps the choices for %j',
+    async (locale, question, social, pick, picked) => {
+      const window = new Window({ url: 'http://127.0.0.1:4511/' });
+      try {
+        const gatewayCalls = stubGateway();
+        const panel = chatPanel(window) as unknown as HTMLElement;
+        await submit(window, panel, question);
+        const offered = actionLabels(panel);
+        expect(offered.length).toBeGreaterThan(1);
+        const calls = gatewayCalls();
+
+        await submit(window, panel, social);
+        expect(actionLabels(panel)).toEqual(offered);
+
+        const reply = await submit(window, panel, pick);
+        for (const index of picked)
+          for (const text of choiceText(question, locale, index))
+            expect(reply.textContent).toContain(text);
+        expect(gatewayCalls()).toBe(calls);
+        expect(actionLabels(panel)).not.toContain(offered[0]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it('drops the choices for a new question', async () => {
+    const window = new Window({ url: 'http://127.0.0.1:4511/' });
+    try {
+      stubGateway();
+      const panel = chatPanel(window) as unknown as HTMLElement;
+      await submit(window, panel, 'motivation');
+      const other = await submit(window, panel, 'Who won the World Cup?');
+      await vi.waitFor(() => expect(other.textContent).not.toBe('Looking…'));
+      expect(actionLabels(panel)).not.toContain('Homelab');
+      const reply = await submit(window, panel, 'both');
+      await vi.waitFor(() => expect(reply.textContent).not.toBe('Looking…'));
+      expect(reply.textContent).not.toContain(factText('homelab-motivation'));
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+
+  it('drops the choices when an acknowledgement goes to the gateway', async () => {
+    const window = new Window({ url: 'http://127.0.0.1:4511/' });
+    try {
+      stubGateway();
+      const panel = chatPanel(window) as unknown as HTMLElement;
+      await submit(window, panel, 'motivation');
+      // "okay" has no social reply, so it is looked up like a question.
+      const reply = await submit(window, panel, 'okay');
+      await vi.waitFor(() => expect(reply.textContent).not.toBe('Looking…'));
+      expect(actionLabels(panel)).not.toContain('Homelab');
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+
+  it('drops the choices for a social question that replaces them', async () => {
+    const window = new Window({ url: 'http://127.0.0.1:4511/' });
+    try {
+      stubGateway();
+      const panel = chatPanel(window) as unknown as HTMLElement;
+      await submit(window, panel, 'motivation');
+      await submit(window, panel, 'What can you do?');
+      expect(actionLabels(panel)).toEqual([]);
+      const reply = await submit(window, panel, 'both');
+      await vi.waitFor(() => expect(reply.textContent).not.toBe('Looking…'));
+      expect(reply.textContent).not.toContain(factText('homelab-motivation'));
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+
+  it('drops the choices on reset', async () => {
+    const window = new Window({ url: 'http://127.0.0.1:4511/' });
+    try {
+      stubGateway();
+      const panel = chatPanel(window) as unknown as HTMLElement;
+      await submit(window, panel, 'motivation');
+      panel.querySelector<HTMLButtonElement>('[data-ask-reset]')!.click();
+      expect(actionLabels(panel)).toEqual([]);
+      const reply = await submit(window, panel, 'both');
+      await vi.waitFor(() => expect(reply.textContent).not.toBe('Looking…'));
+      expect(reply.textContent).not.toContain(factText('homelab-motivation'));
     } finally {
       await window.happyDOM.close();
     }

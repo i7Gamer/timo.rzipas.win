@@ -43,9 +43,11 @@ import {
   type ChatTurn,
 } from '../../src/lib/ask/history.ts';
 import {
+  asksDetail,
   statesAskedDetail,
   unrecordedDetail,
 } from '../../src/lib/ask/recorded-details.ts';
+import { namesEvent } from '../../src/lib/ask/requested-attribute.ts';
 import {
   projectCandidates,
   projectFollowUp,
@@ -806,7 +808,19 @@ function factAnswersClause(fact: Fact, clause: string, scope: string) {
     (matchingLength(terms, fact.aliases) ||
       statesAskedDetail(terms, [fact.id])) &&
     matchingLength(scope, sources[fact.sourceId].topics) &&
-    !unrecordedDetail(terms, [fact.id]),
+    factFitsClause(fact, terms),
+  );
+}
+
+/**
+ * Whether a fact can answer a part's detail: it states the detail kind the
+ * part asks for and, for a detail question, names the part's event, so the
+ * internship dates never answer when the document viewer was deployed.
+ */
+function factFitsClause(fact: Fact, terms: string) {
+  return (
+    !unrecordedDetail(terms, [fact.id]) &&
+    (!asksDetail(terms) || namesEvent(terms, [fact.id]))
   );
 }
 
@@ -854,7 +868,7 @@ function fillClausesByTopic(
       ({ question: clause }, at) =>
         !covered[at].size &&
         matchingLength(normalize(clause), sources[fact.sourceId].topics) &&
-        !unrecordedDetail(normalize(clause), [fact.id]),
+        factFitsClause(fact, normalize(clause)),
     );
     if (index >= 0) covered[index].add(fact.id);
   }

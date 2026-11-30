@@ -195,6 +195,11 @@ function askedDetails(terms: string) {
   return { kinds, words };
 }
 
+/** Whether the terms ask for a detail of a recognisable kind (a date, place …). */
+export function asksDetail(terms: string) {
+  return askedDetails(terms).kinds.size > 0;
+}
+
 /** Answer texts and their vocabulary, with aliases, for the given facts. */
 function recorded(ids: readonly string[]) {
   const entries = ids.flatMap((id) => {

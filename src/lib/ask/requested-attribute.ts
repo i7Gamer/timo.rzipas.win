@@ -9,12 +9,16 @@ import { facts, normalize, sources } from './catalog.ts';
 
 /** A request for an amount, which only a stated number answers. */
 const asksAmount =
-  /\b(?:how (?:much|many)|wie (?:viel\w*|hoch)|was kostet|cost\w*|price\w*|preis\w*|kosten\w*)\b/;
+  /\b(?:how (?:much|many)|wie (?:viel\w*|hoch)|was kostet\w*|cost\w*|price\w*|preis\w*|\w*kost(?:et|ete|en)\w*)\b/;
 const statesNumber = /\d/;
+/** Words naming a price, which the facts must state like any other noun. */
+const priceWord = /^(?:cost\w*|price\w*|preis\w*|\w*kost(?:et|ete|en)\w*)$/;
 
 /** Opening words before the requested noun: "what is the", "wie lautet der". */
 const opening =
   /^(?:what|which|welche[rsnm]?|wie (?:lautete|lautet|hiess|heisst)|was (?:ist|war))(?: (?:is|was|are|were|s|ist|war|waren|sind))?(?: (?:the|a|an|der|die|das|den|dem|des|ein|eine|einen))? /;
+/** A "how" question, which requests a manner, relation or amount. */
+const howOpening = /^(?:how|wie) /;
 /** Words that link the requested noun to the noun it belongs to. */
 const link = new Set('of von des der'.split(' '));
 /** Qualifiers that narrow the requested noun without changing it. */
@@ -32,19 +36,45 @@ const stop = new Set(
     'seine seiner seinem seinen seines bei an mit fuer im am und oder zu'
   ).split(' '),
 );
+/**
+ * Function words a "how" question carries besides what it requests:
+ * auxiliaries, pronouns, prepositions, amounts, and light or linking verbs
+ * ("get … working", "zum Laufen bringen", "stay compatible").
+ */
+const functionWords = new Set([
+  ...stop,
+  ...articles,
+  ...(
+    'how wie much many viel viele vielen hoch be been being werden worden ' +
+    'this these that those there them diese dieser dieses diesem diesen dort ' +
+    'of about after before during once when while into via then than me him ' +
+    'von ueber nach vor waehrend beim vom zum zur aus um als dann wenn nachdem ' +
+    'ihn ihm ihr ihre ihren man gab gibt get got gets make made bekommen gemacht ' +
+    'bring brought bringen gebracht stay stays remain remains bleibt bleiben blieb'
+  ).split(' '),
+]);
+/**
+ * Words a detail question ("When was …?") carries besides the event it asks
+ * about: question and detail words, and verbs that only say an event
+ * happened ("take place", "stattfinden").
+ */
+const eventFunctionWords = new Set([
+  ...functionWords,
+  ...(
+    'what which who when where why wann wo warum wer was welche welcher ' +
+    'welches welchen year month date day jahr monat datum tag long lange ' +
+    'since until seit bis take took taken place happen happened happens ' +
+    'fand finden statt stattfinden stattgefunden'
+  ).split(' '),
+]);
 /** At most this many nouns form one requested phrase. */
 const MAX_PHRASE_WORDS = 2;
 
-/**
- * The nouns the question requests: the phrase after an opening question word
- * and each phrase it belongs to ("the title of the introduction").
- */
-function requestedWords(terms: string) {
-  const match = opening.exec(terms);
-  if (!match) return [];
+/** The nouns of a "what/which" request and each phrase it belongs to. */
+function phraseWords(rest: string) {
   const words: string[] = [];
   let phrase = 0;
-  for (const word of terms.slice(match[0].length).split(' ')) {
+  for (const word of rest.split(' ')) {
     if (link.has(word) && phrase) {
       phrase = 0;
       continue;
@@ -57,10 +87,54 @@ function requestedWords(terms: string) {
   return words;
 }
 
-const PLURAL_ENDINGS = ['s', 'e', 'en', 'n', 'es'];
-const sameWord = (a: string, b: string) =>
-  a === b ||
-  PLURAL_ENDINGS.some((ending) => a === b + ending || b === a + ending);
+const contentWords = (terms: string, skip: ReadonlySet<string>) =>
+  terms.split(' ').filter((word) => word && !skip.has(word));
+
+/**
+ * The words the question requests: the noun phrase after "what/which" ("the
+ * title of the introduction"), every content word of a "how" question ("how
+ * were the notifications encrypted"), and any price it names.
+ */
+function requestedWords(terms: string) {
+  const what = opening.exec(terms);
+  const words = what
+    ? phraseWords(terms.slice(what[0].length))
+    : howOpening.test(terms)
+      ? contentWords(terms, functionWords)
+      : [];
+  const prices = terms.split(' ').filter((word) => priceWord.test(word));
+  return [...new Set([...words, ...prices])];
+}
+
+/** Inflection endings, longest first, that `stem` removes. */
+const ENDINGS = ['ing', 'ed', 'es', 'en', 'et', 's', 'e', 'n'];
+/** A stem keeps at least this many letters. */
+const MIN_STEM = 3;
+/** A shorter stem matches a longer word by prefix from this length on. */
+const MIN_PREFIX = 5;
+/** German participles ("gehostet", "gebaut") drop their "ge" prefix. */
+const participle = /^ge\w{4,}(?:t|en)$/;
+
+function stem(word: string) {
+  const base = participle.test(word) ? word.slice(2) : word;
+  const ending = ENDINGS.find(
+    (end) => base.endsWith(end) && base.length - end.length >= MIN_STEM,
+  );
+  return ending ? base.slice(0, -ending.length) : base;
+}
+
+/**
+ * Whether two words are forms of one word: the same stem ("hosted",
+ * "hostet"), or a long stem that begins the other ("sortieren",
+ * "Sortierung").
+ */
+function sameWord(a: string, b: string) {
+  const [short, long] = [stem(a), stem(b)].sort((x, y) => x.length - y.length);
+  return (
+    long.startsWith(short) &&
+    (short.length === long.length || short.length >= MIN_PREFIX)
+  );
+}
 
 /** Words the facts record, with their aliases, facets and source topics. */
 function supportedVocabulary(ids: readonly string[]) {
@@ -100,6 +174,19 @@ export function supportsRequest(
     return false;
   const vocabulary = [...supportedVocabulary(ids), ...requests];
   return requestedWords(terms).every((word) =>
+    vocabulary.some((known) => sameWord(word, known)),
+  );
+}
+
+/**
+ * Whether the facts name the event a detail question asks about ("when was
+ * the document viewer deployed?"): every content word is in their wording.
+ * A question that names no event ("When was that?") refers to the subject
+ * already in scope.
+ */
+export function namesEvent(terms: string, ids: readonly string[]) {
+  const vocabulary = [...supportedVocabulary(ids)];
+  return contentWords(terms, eventFunctionWords).every((word) =>
     vocabulary.some((known) => sameWord(word, known)),
   );
 }

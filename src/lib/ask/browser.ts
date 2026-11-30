@@ -567,7 +567,6 @@ export function setupAskWork(panel: HTMLElement) {
     setOpen(true);
     followLatest = true;
     const offeredChoices = pendingChoices;
-    pendingChoices = undefined;
     suggestTopics = false;
     locale = questionLocale(line, locale);
     messages = locale === siteLocale ? siteMessages : otherMessages;
@@ -596,9 +595,12 @@ export function setupAskWork(panel: HTMLElement) {
     const social = socialReply(line, locale);
     if (social) {
       reply.textContent = social;
+      // A greeting or thank-you leaves offered choices open for the next turn.
+      if (!acknowledgement.test(normalize(line))) pendingChoices = undefined;
       rememberReply(line, reply);
       return;
     }
+    pendingChoices = undefined;
 
     const rawQuestion = removeChatPrefix(line);
     const clicked = offeredChoices?.find(

@@ -1096,7 +1096,10 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
       terms,
     )
   )
-    return keywordRoute('tutto-online-compatibility');
+    return keywordRoute(
+      'tutto-online-compatibility',
+      'compatible compatibility kompatibel kompatibilitaet'.split(' '),
+    );
 
   if (
     /^(?:(?:does|can) ask otto (?:use|run on) (?:an? )?(?:llm|language model|ai)|is ask otto (?:an? )?(?:llm|language model|ai)|(?:nutzt|verwendet) ask otto (?:ein )?(?:llm|sprachmodell|ki)|ist ask otto (?:ein )?(?:llm|sprachmodell|ki))$/.test(
@@ -1121,7 +1124,13 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
       terms,
     )
   )
-    return keywordRoute('coilwatch-push-notifications');
+    return keywordRoute(
+      'coilwatch-push-notifications',
+      // The relations this route was reviewed for, as its matcher names them.
+      'working enable enabled activate blocked blockiert laufen aktivieren aktiviert funktionieren'.split(
+        ' ',
+      ),
+    );
 
   if (
     /\b(?:spotifystatstracker|spotify stats tracker|spotifytracker)\b/.test(

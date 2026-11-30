@@ -40,6 +40,8 @@ const tutoringTurn: ChatTurn = {
 const ABACUS = ['abacus-workflow', 'abacus-missing-data', 'abacus-jenkins'];
 const PORTFOLIO = 'portfolio-website-architecture';
 const HTL = 'htl-dornbirn-class-website';
+const CARINI_DATES = 'carini-dates';
+const CARINI_VIEW = 'carini-document-view';
 const ids = (result: Awaited<ReturnType<typeof ask>>) =>
   result?.claims.map(({ id }) => id);
 
@@ -186,6 +188,79 @@ describe('coverage of questions with several parts', () => {
       );
       expect(both?.status).toBe('partial');
       expect(both?.missing).toBe('additional-question');
+    },
+  );
+
+  it.each([
+    [
+      'When did the CARINI internship take place, and when was the document viewer deployed?',
+      'en',
+    ],
+    [
+      'Wann fand das CARINI-Praktikum statt, und wann wurde die Dokumentenansicht bereitgestellt?',
+      'de',
+    ],
+  ] as const)(
+    'does not let a date of one event answer another event of the same project: %s',
+    async (question, locale) => {
+      const onlyDates = await ask(
+        question,
+        locale,
+        [CARINI_DATES, CARINI_VIEW],
+        [CARINI_DATES],
+      );
+      expect(onlyDates?.status).toBe('partial');
+      expect(onlyDates?.missing).toBe('additional-question');
+      expect(ids(onlyDates)).toEqual([CARINI_DATES]);
+      // The document-view fact names the event but records no date for it.
+      const both = await ask(
+        question,
+        locale,
+        [CARINI_DATES, CARINI_VIEW],
+        [CARINI_DATES, CARINI_VIEW],
+      );
+      expect(both?.status).toBe('partial');
+      expect(both?.missing).toBe('additional-question');
+    },
+  );
+
+  it.each([
+    [
+      'When did the CARINI internship take place, and which technology did the document viewer use?',
+      'en',
+    ],
+    [
+      'Wann fand das CARINI-Praktikum statt, und welche Technologie nutzte die Dokumentenansicht?',
+      'de',
+    ],
+  ] as const)(
+    'keeps both events when each has its own fact: %s',
+    async (question, locale) => {
+      const result = await ask(
+        question,
+        locale,
+        [CARINI_DATES, CARINI_VIEW],
+        [CARINI_DATES, CARINI_VIEW],
+      );
+      expect(result?.status).toBe('answer');
+      expect(ids(result)).toEqual([CARINI_DATES, CARINI_VIEW]);
+    },
+  );
+
+  it.each([
+    ['When did the CARINI internship take place, and when was that?', 'en'],
+    ['Wann fand das CARINI-Praktikum statt, und wann war das?', 'de'],
+  ] as const)(
+    'lets a referential date part follow the event it refers to: %s',
+    async (question, locale) => {
+      const result = await ask(
+        question,
+        locale,
+        [CARINI_DATES],
+        [CARINI_DATES],
+      );
+      expect(result?.status).toBe('answer');
+      expect(ids(result)).toEqual([CARINI_DATES]);
     },
   );
 
