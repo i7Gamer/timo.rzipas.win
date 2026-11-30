@@ -277,6 +277,29 @@ describe('llama-server controller', () => {
     ]);
   });
 
+  it('adds a chat template file only when one is given', () => {
+    const args = llamaServerArgs({
+      gguf: 'a.gguf',
+      port: 1,
+      settings,
+      alias: 'm',
+      chatTemplateFile: 't.jinja',
+    });
+    expect(args.slice(-2)).toEqual(['--chat-template-file', 't.jinja']);
+    expect(
+      llamaServerArgs({ gguf: 'a.gguf', port: 1, settings, alias: 'm' }),
+    ).not.toContain('--chat-template-file');
+  });
+
+  it('launches a model with its own chat template', async () => {
+    const { controller, spawnProcess } = await setup();
+    await controller.prepare({ ...small, chatTemplatePath: 'own.jinja' });
+    expect(spawnProcess).toHaveBeenCalledWith(
+      'llama-server',
+      expect.arrayContaining(['--chat-template-file', 'own.jinja']),
+    );
+  });
+
   it('offloads all layers for the GPU run', () => {
     const args = llamaServerArgs({
       gguf: 'a.gguf',

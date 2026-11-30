@@ -7,6 +7,7 @@ import {
   DEFAULT_OUT_DIR,
   DEFAULT_TAG_BIG,
   DEFAULT_TAG_SMALL,
+  OLLAMA_1_7B_TEMPLATE,
   USAGE,
   detectGpu,
   gatherProvenance,
@@ -24,6 +25,19 @@ const DRY_RUN_TIMEOUT_MS = 120_000;
 const THREADS = 8;
 const PASSES = 2;
 const PORT = 19_000;
+const MAX_CASES = 1;
+
+describe('runtime parity', () => {
+  it('pins the 4B Ollama library tag', () => {
+    expect(DEFAULT_TAG_BIG).toBe('qwen3:4b-instruct-2507-q4_K_M');
+  });
+
+  it('ships the Ollama 1.7B prompt template for llama-server', () => {
+    const template = readFileSync(OLLAMA_1_7B_TEMPLATE, 'utf8');
+    expect(template).toContain(' /no_think');
+    expect(template).toContain(String.raw`<think>\n\n</think>\n\n`);
+  });
+});
 
 describe('parseCli', () => {
   it('uses defaults', () => {
@@ -62,6 +76,9 @@ describe('parseCli', () => {
       help: true,
       dryRun: true,
       gpu: true,
+      gpuOnly: false,
+      gpuDevice: 'nvidia',
+      maxCases: undefined,
       threads: THREADS,
       passes: PASSES,
       llamaPort: PORT,
@@ -72,6 +89,30 @@ describe('parseCli', () => {
       questions: ['q1.json', 'q2.json'],
       out: 'o',
     });
+  });
+
+  it('--gpu-only implies --gpu', () => {
+    expect(parseCli(['--gpu-only'])).toMatchObject({
+      gpu: true,
+      gpuOnly: true,
+    });
+    expect(parseCli(['--gpu'])).toMatchObject({ gpu: true, gpuOnly: false });
+    expect(parseCli([])).toMatchObject({ gpu: false, gpuOnly: false });
+  });
+
+  it('--gpu-device implies --gpu and rejects unknown devices', () => {
+    expect(parseCli(['--gpu-device=vulkan'])).toMatchObject({
+      gpu: true,
+      gpuDevice: 'vulkan',
+    });
+    expect(parseCli(['--gpu'])).toMatchObject({ gpuDevice: 'nvidia' });
+    expect(() => parseCli(['--gpu-device=rocm'])).toThrow(/--gpu-device/);
+  });
+
+  it('reads the case limit and leaves it unset by default', () => {
+    expect(parseCli([`--max-cases=${MAX_CASES}`]).maxCases).toBe(MAX_CASES);
+    expect(parseCli([]).maxCases).toBeUndefined();
+    expect(() => parseCli(['--max-cases=0'])).toThrow(/--max-cases/);
   });
 
   it.each(['0', '-1', 'abc', '1.5', '257'])('rejects threads %s', (value) => {
@@ -136,6 +177,58 @@ describe('main', () => {
       expect(report.requestsIdentical).toBe(true);
       expect(readFileSync(`${written[0]}.md`, 'utf8')).toContain('Verdict:');
       expect(lines.join('\n')).toContain('No GPU detected');
+    },
+    DRY_RUN_TIMEOUT_MS,
+  );
+
+  it(
+    '--gpu-only writes just the GPU report, and nothing without a GPU',
+    async () => {
+      const lines: string[] = [];
+      const written = await main(['--dry-run', '--gpu-only', `--out=${dir}`], {
+        exec: async () => 'GPU 0: x',
+        log: (l) => lines.push(l),
+      });
+      expect(written).toEqual([join(dir, 'report-gpu')]);
+      const none = await main(['--dry-run', '--gpu-only', `--out=${dir}`], {
+        exec: async () => '',
+        log: (l) => lines.push(l),
+      });
+      expect(none).toEqual([]);
+      expect(lines.join(' ')).toContain('No GPU detected');
+    },
+    DRY_RUN_TIMEOUT_MS,
+  );
+
+  it(
+    '--gpu-device vulkan runs the GPU report without calling nvidia-smi',
+    async () => {
+      const probes: string[] = [];
+      const written = await main(
+        ['--dry-run', '--gpu-only', '--gpu-device=vulkan', `--out=${dir}`],
+        {
+          exec: async (command) => {
+            probes.push(command);
+            return '';
+          },
+          log: () => undefined,
+        },
+      );
+      expect(written).toEqual([join(dir, 'report-gpu')]);
+      expect(probes).toEqual([]);
+    },
+    DRY_RUN_TIMEOUT_MS,
+  );
+
+  it(
+    'dry run replays only the first --max-cases warm cases',
+    async () => {
+      const written = await main(
+        ['--dry-run', `--max-cases=${MAX_CASES}`, `--out=${dir}`],
+        { log: () => undefined },
+      );
+      const report = JSON.parse(readFileSync(`${written[0]}.json`, 'utf8'));
+      expect(report.combos[0].samples).toHaveLength(MAX_CASES);
     },
     DRY_RUN_TIMEOUT_MS,
   );

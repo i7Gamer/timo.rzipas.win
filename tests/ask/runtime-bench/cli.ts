@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { LOOPBACK } from '../../../services/ask/local-profile.ts';
 import { loadFixtures, prepareCases, COLD_FIXTURES } from './cases.ts';
@@ -36,7 +37,14 @@ export const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434';
 export const DEFAULT_LLAMA_PORT = 18_081;
 export const DEFAULT_OUT_DIR = '.local-ask/runtime-bench';
 export const DEFAULT_TAG_SMALL = 'qwen3:1.7b';
-export const DEFAULT_TAG_BIG = 'qwen3-4b-2507-bench';
+/** The Ollama library tag; its blob is the GGUF llama-server loads. */
+export const DEFAULT_TAG_BIG = 'qwen3:4b-instruct-2507-q4_K_M';
+/** Jinja copy of Ollama's qwen3:1.7b template (the 4B tag uses its GGUF's own). */
+export const OLLAMA_1_7B_TEMPLATE = fileURLToPath(
+  new URL('./templates/qwen3-1.7b-ollama.jinja', import.meta.url),
+);
+export const GPU_DEVICES = ['nvidia', 'vulkan'] as const;
+export type GpuDevice = (typeof GPU_DEVICES)[number];
 const GPU_PROBE = ['nvidia-smi', ['-L']] as const;
 const DRY_RUN_GGUF = 'dry-run.gguf';
 const DECIMAL = 10;
@@ -51,8 +59,11 @@ export const USAGE = `Usage: node tests/ask/runtime-bench/cli.ts [options]
   --llama-port <port>        default ${DEFAULT_LLAMA_PORT}
   --threads <n>              CPU threads for both runtimes, default ${DEFAULT_BENCH_THREADS}
   --passes <n>               warm passes over all cases, default ${DEFAULT_WARM_PASSES}
+  --max-cases <n>            replay only the first n warm cases (smoke run)
   --questions <file>         extra question set (repeatable)
   --gpu                      also run with GPU offload, if a GPU is detected
+  --gpu-device <nvidia|vulkan>  GPU kind, default nvidia; vulkan skips nvidia-smi and implies --gpu
+  --gpu-only                 run only the GPU-offload run (use a CUDA/Vulkan llama-server)
   --out <dir>                default ${DEFAULT_OUT_DIR}
   --dry-run                  use fake servers; needs no runtimes or files
   --help`;
@@ -61,8 +72,11 @@ export interface CliOptions {
   help: boolean;
   dryRun: boolean;
   gpu: boolean;
+  gpuOnly: boolean;
+  gpuDevice: GpuDevice;
   threads: number;
   passes: number;
+  maxCases?: number;
   llamaPort: number;
   ollamaUrl: string;
   llamaServerBin?: string;
@@ -88,8 +102,11 @@ export function parseCli(argv: readonly string[]): CliOptions {
       help: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       gpu: { type: 'boolean' },
+      'gpu-only': { type: 'boolean' },
+      'gpu-device': { type: 'string' },
       threads: { type: 'string' },
       passes: { type: 'string' },
+      'max-cases': { type: 'string' },
       'llama-port': { type: 'string' },
       'ollama-url': { type: 'string' },
       'llama-server-bin': { type: 'string' },
@@ -102,16 +119,27 @@ export function parseCli(argv: readonly string[]): CliOptions {
     },
     strict: true,
   });
+  const gpuDevice = values['gpu-device'] ?? 'nvidia';
+  if (!(GPU_DEVICES as readonly string[]).includes(gpuDevice))
+    throw new Error(`--gpu-device must be one of ${GPU_DEVICES.join(', ')}`);
   return {
     help: values.help ?? false,
     dryRun: values['dry-run'] ?? false,
-    gpu: values.gpu ?? false,
+    gpu:
+      (values.gpu ?? false) ||
+      (values['gpu-only'] ?? false) ||
+      values['gpu-device'] !== undefined,
+    gpuOnly: values['gpu-only'] ?? false,
+    gpuDevice: gpuDevice as GpuDevice,
     threads: values.threads
       ? positiveInt('threads', values.threads, MAX_BENCH_THREADS)
       : DEFAULT_BENCH_THREADS,
     passes: values.passes
       ? positiveInt('passes', values.passes)
       : DEFAULT_WARM_PASSES,
+    maxCases: values['max-cases']
+      ? positiveInt('max-cases', values['max-cases'])
+      : undefined,
     llamaPort: values['llama-port']
       ? positiveInt('llama-port', values['llama-port'])
       : DEFAULT_LLAMA_PORT,
@@ -230,6 +258,7 @@ export async function main(
       key: 'qwen3-1.7b',
       ollamaTag: options.tags.small,
       ggufPath: options.gguf.small ?? DRY_RUN_GGUF,
+      chatTemplatePath: OLLAMA_1_7B_TEMPLATE,
     },
     {
       key: 'qwen3-4b-2507',
@@ -238,7 +267,7 @@ export async function main(
     },
   ];
   const fixtures = loadFixtures(options.questions?.map((p) => resolve(p)));
-  const cases = prepareCases(fixtures);
+  const cases = prepareCases(fixtures).slice(0, options.maxCases);
   const coldCases = {
     en: prepareCases([COLD_FIXTURES.en])[0],
     de: prepareCases([COLD_FIXTURES.de])[0],
@@ -252,13 +281,14 @@ export async function main(
         ollama: options.ollamaUrl,
         'llama-server': `http://${LOOPBACK}:${options.llamaPort}`,
       };
-  const modes = options.gpu
-    ? [
-        { gpu: false, suffix: 'cpu' },
-        ...((await detectGpu(deps.exec)) ? [{ gpu: true, suffix: 'gpu' }] : []),
-      ]
-    : [{ gpu: false, suffix: 'cpu' }];
-  if (options.gpu && modes.length === 1)
+  const cpuMode = { gpu: false, suffix: 'cpu' };
+  const gpuModes =
+    options.gpu &&
+    (options.gpuDevice === 'vulkan' || (await detectGpu(deps.exec)))
+      ? [{ gpu: true, suffix: 'gpu' }]
+      : [];
+  const modes = options.gpuOnly ? gpuModes : [cpuMode, ...gpuModes];
+  if (options.gpu && gpuModes.length === 0)
     log('No GPU detected (nvidia-smi); skipping the GPU run.');
   const provenance = options.dryRun
     ? []

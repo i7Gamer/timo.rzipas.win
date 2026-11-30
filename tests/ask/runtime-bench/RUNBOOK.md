@@ -4,22 +4,23 @@ Compares Ollama and llama-server, each with qwen3:1.7b and Qwen3-4B-Instruct-250
 
 ## 1. Files (official sources only)
 
-Size and SHA-256 were **not verifiable when this was written** (no network access to them from the build box). Fill the expected values from the official page before the first run, then verify every file; a mismatch means do not use the file.
+Verify every file before use; a mismatch means do not use the file. The Qwen organisation publishes no GGUF of Qwen3-4B-Instruct-2507 (the repository `Qwen/Qwen3-4B-Instruct-2507-GGUF` does not exist), so the 4B model comes from the Ollama library tag `qwen3:4b-instruct-2507-q4_K_M` instead, the same registry as the pinned 1.7B. llama-server loads that tag's blob directly.
 
-| File                                                                                                    | Source                                                                                                       | Expected size                | Expected SHA-256                                                     |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------- | -------------------------------------------------------------------- |
-| llama.cpp Windows CPU build, `llama-<tag>-bin-win-cpu-x64.zip` (CUDA/Vulkan build only for the GPU run) | https://github.com/ggml-org/llama.cpp/releases (latest release, Assets)                                      | _fill from the release page_ | _the release page shows `sha256:` beside each asset_                 |
-| `Qwen3-4B-Instruct-2507-Q4_K_M.gguf`                                                                    | https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507-GGUF (Files, then the file's "Copy SHA256" / LFS details) | _fill from the file page_    | _fill from the file page_                                            |
-| qwen3:1.7b GGUF                                                                                         | already in Ollama: `ollama pull qwen3:1.7b` (no separate download)                                           | n/a                          | its blob filename is `sha256-<hash>`; the hash is the file's SHA-256 |
+| File                                                                                       | Source                                                                                                                                                      | Expected size                         | Expected SHA-256                                                                                                                                  |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `llama-<tag>-bin-win-cpu-x64.zip` (Vulkan build `...-vulkan-x64.zip` only for the GPU run) | https://github.com/ggml-org/llama.cpp/releases (Assets; the tag used in the report is b12867, a pre-release: the release marked "latest" holds no binaries) | cpu 25,420,652 B; vulkan 39,438,523 B | cpu `50d77f0d1e0f0da66d9e33b932eb9302683ccd96a55140ed9721e8061d1d1324`; vulkan `509ce0b050be2ff70b8b119596609f2a537a3e3a0c60b5a2a34929443c55c37f` |
+| Qwen3 4B Instruct 2507 Q4_K_M GGUF                                                         | `ollama pull qwen3:4b-instruct-2507-q4_K_M` (blob in `~\.ollama\models\blobs`)                                                                              | 2,497,280,480 B                       | `85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9` (the blob filename is `sha256-<hash>`)                                         |
+| qwen3:1.7b GGUF                                                                            | `ollama pull qwen3:1.7b` (no separate download)                                                                                                             | 1,359,279,776 B                       | `3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6`                                                                                |
+| Node 24 (portable zip, only if the dev PC has no Node 24+)                                 | https://nodejs.org/dist/latest-v24.x (`SHASUMS256.txt`)                                                                                                     | v24.22.3: 37,762,649 B                | `e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f`                                                                                |
 
-Verify (PowerShell):
+Verify (PowerShell; `certutil -hashfile <file> SHA256` also works):
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\llama-bin-win-cpu-x64.zip
 ```
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+Get-FileHash -Algorithm SHA256 "$env:USERPROFILE\.ollama\models\blobs\sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9"
 ```
 
 Unzip llama.cpp into an empty folder, e.g. `C:\bench\llama.cpp`. `llama-server.exe` must be in it.
@@ -46,20 +47,22 @@ ollama show qwen3:1.7b --modelfile
 
 The `FROM` line is the blob path (`...\blobs\sha256-<hash>`). Use that path as `--gguf-1.7b`.
 
-3. Import the 4B GGUF into Ollama from the same file llama-server will load:
+3. Pull the 4B model (no import step; the Ollama tag is the model, and its blob is the file for `--gguf-4b`):
 
 ```powershell
-Set-Content Modelfile "FROM C:\bench\Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+ollama pull qwen3:4b-instruct-2507-q4_K_M
 ```
 
 ```powershell
-ollama create qwen3-4b-2507-bench -f Modelfile
+ollama show qwen3:4b-instruct-2507-q4_K_M --modelfile
 ```
+
+The `FROM` line is the blob path; use it as `--gguf-4b`.
 
 4. Read the 4B model's digest as Ollama reports it (the gateway needs this pin, `ASK_OLLAMA_MODEL_DIGEST`, 64 lowercase hex digits, for any model other than its default qwen3:1.7b):
 
 ```powershell
-(Invoke-RestMethod http://127.0.0.1:11434/api/tags).models | Where-Object name -like 'qwen3-4b-2507-bench*' | Select-Object name, digest
+(Invoke-RestMethod http://127.0.0.1:11434/api/tags).models | Where-Object name -like 'qwen3:4b-instruct-2507*' | Select-Object name, digest
 ```
 
 The benchmark itself always presents the reviewed default model to the gateway, so it needs no pin; it records each Ollama digest and each GGUF's SHA-256 in the report (`models`). Keep the 4B digest for the follow-up gateway change.
@@ -98,4 +101,4 @@ Order: Ollama 1.7B, Ollama 4B, llama-server 1.7B, llama-server 4B, one model loa
 
 - "Cold" means the model is unloaded from the runtime, not evicted from the OS page cache, so the file read is usually fast on the second and later models. A truly cold disk read needs a reboot; note it if you do one.
 - Do not run it while the Ask stack or another model server competes for the CPU.
-- The Ollama import of the 4B GGUF uses Ollama's default chat template. llama-server uses the GGUF's own template (`--jinja`). Small wording differences between runtimes come from that and are part of what is measured.
+- Prompt parity. Ollama 0.40.19 renders the 4B tag with the GGUF's own chat template (it logs `selected=gguf_chat_template`), so llama-server `--jinja` renders the identical prompt (checked: 843 tokens in both for a real gateway request). For qwen3:1.7b Ollama uses its own Go template, which differs from the GGUF's (a blank line after `system`, ` /no_think` on the last user turn, the empty think block); the harness therefore starts llama-server with `--chat-template-file templates/qwen3-1.7b-ollama.jinja` for that model (checked: 3,834 bytes and 851 tokens in both).

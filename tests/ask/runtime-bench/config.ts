@@ -63,4 +63,9 @@ export interface ModelSpec {
   ollamaTag: string;
   /** The one GGUF both runtimes load. */
   ggufPath: string;
+  /**
+   * Chat template for llama-server when Ollama renders this model with its own
+   * Go template instead of the GGUF's, so both runtimes see the same prompt.
+   */
+  chatTemplatePath?: string;
 }

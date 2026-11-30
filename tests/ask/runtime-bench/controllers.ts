@@ -107,11 +107,14 @@ export function llamaServerArgs({
   port,
   settings,
   alias,
+  chatTemplateFile,
 }: {
   gguf: string;
   port: number;
   settings: BenchSettings;
   alias: string;
+  /** Overrides the GGUF's own chat template (see ModelSpec). */
+  chatTemplateFile?: string;
 }) {
   return [
     '-m',
@@ -132,6 +135,7 @@ export function llamaServerArgs({
     SINGLE_SLOT,
     '--jinja',
     '--no-webui',
+    ...(chatTemplateFile ? ['--chat-template-file', chatTemplateFile] : []),
   ];
 }
 
@@ -184,6 +188,7 @@ export function createLlamaController(
         port,
         settings,
         alias: model.key,
+        chatTemplateFile: model.chatTemplatePath,
       }),
     );
     let exitCode: number | null | undefined;
