@@ -10,6 +10,7 @@ import {
   llamaSettings,
   modelRuntime,
   modelSettings,
+  modelSettingsEnv,
   readApiKey,
   redactSecret,
   restartAndWait,
@@ -18,6 +19,10 @@ import {
   withGatewayUrl,
   type LlamaSettings,
 } from '../../../tests/ask/llama-server.ts';
+import {
+  DEFAULT_LLAMA_ALIAS,
+  DEFAULT_LLAMA_MODEL_SHA256,
+} from '../../../services/ask/llama.ts';
 import { recoveryPlan } from '../../../tests/ask/remote-ollama.ts';
 import { startCuttableProxy } from '../../../tests/ask/ollama-proxy.ts';
 import { coldGate, modelGate } from '../../../tests/ask/gate.ts';
@@ -41,35 +46,27 @@ const llamaEnv = (extra: Record<string, string | undefined> = {}) => ({
 const settings = (extra?: Record<string, string | undefined>) =>
   llamaSettings(llamaEnv(extra));
 
+// The evaluator uses the gateway's own parsers, so these pin the shared rules.
 describe('modelRuntime', () => {
   it('defaults to ollama and accepts both names', () => {
     expect(modelRuntime({})).toBe('ollama');
-    expect(modelRuntime({ ASK_MODEL_RUNTIME: '  ' })).toBe('ollama');
+    expect(modelRuntime({ ASK_MODEL_RUNTIME: '' })).toBe('ollama');
     expect(modelRuntime({ ASK_MODEL_RUNTIME: 'ollama' })).toBe('ollama');
-    expect(modelRuntime({ ASK_MODEL_RUNTIME: ' llama-server ' })).toBe(
+    expect(modelRuntime({ ASK_MODEL_RUNTIME: 'llama-server' })).toBe(
       'llama-server',
     );
   });
 
-  it('refuses any other value', () => {
-    expect(() => modelRuntime({ ASK_MODEL_RUNTIME: 'vllm' })).toThrow(
-      /ASK_MODEL_RUNTIME/,
-    );
-    expect(() => modelRuntime({ ASK_MODEL_RUNTIME: 'Ollama' })).toThrow(
+  it.each(['vllm', 'Ollama', ' llama-server ', '  '])('refuses %j', (value) => {
+    expect(() => modelRuntime({ ASK_MODEL_RUNTIME: value })).toThrow(
       /ASK_MODEL_RUNTIME/,
     );
   });
 });
 
 describe('llamaSettings', () => {
-  it('reads url, alias and key file; trims and drops the trailing slash', () => {
-    expect(
-      settings({
-        ASK_LLAMA_URL: ` ${LAN_URL}/ `,
-        ASK_LLAMA_MODEL_ALIAS: ` ${ALIAS} `,
-        ASK_LLAMA_API_KEY_FILE: ` ${KEY_FILE} `,
-      }),
-    ).toEqual({
+  it('reads url, alias and key file and drops the trailing slash', () => {
+    expect(settings({ ASK_LLAMA_URL: `${LAN_URL}/` })).toEqual({
       runtime: 'llama-server',
       url: LAN_URL,
       host: '192.0.2.55:8080',
@@ -79,6 +76,15 @@ describe('llamaSettings', () => {
       keyFile: KEY_FILE,
     });
   });
+
+  it.each([undefined, ''])(
+    'uses the gateway’s reviewed alias when none is set (%j)',
+    (alias) => {
+      const result = settings({ ASK_LLAMA_MODEL_ALIAS: alias });
+      expect(result.alias).toBe(DEFAULT_LLAMA_ALIAS);
+      expect(result.aliasDigest).toBe(DEFAULT_LLAMA_MODEL_SHA256);
+    },
+  );
 
   it('marks loopback as not remote and an alias without a digest as unpinned', () => {
     const local = settings({
@@ -91,9 +97,8 @@ describe('llamaSettings', () => {
 
   it.each([
     ['ASK_LLAMA_URL', undefined],
-    ['ASK_LLAMA_URL', '  '],
     ['ASK_LLAMA_API_KEY_FILE', undefined],
-    ['ASK_LLAMA_MODEL_ALIAS', ' '],
+    ['ASK_LLAMA_API_KEY_FILE', ''],
   ])('requires %s (value %j)', (name, value) => {
     expect(() => settings({ [name]: value })).toThrow(new RegExp(name));
   });
@@ -102,20 +107,23 @@ describe('llamaSettings', () => {
     'ftp://192.0.2.55:8080',
     'http://user:pw@192.0.2.55:8080',
     'http://192.0.2.55:8080/v1',
+    ` ${LAN_URL}`,
+    '  ',
     'not a url',
-  ])('rejects the URL %s', (url) => {
+  ])('rejects the URL %j', (url) => {
     expect(() => settings({ ASK_LLAMA_URL: url })).toThrow(/ASK_LLAMA_URL/);
   });
 
   it.each([
     ['whitespace', 'two words'],
+    ['surrounding whitespace', ` ${ALIAS}`],
     ['a full-width at sign', 'qwen3-1.7b＠sha256-' + DIGEST],
     ['a Cyrillic look-alike', 'qwen3-1.7b@sha256-а' + DIGEST.slice(1)],
     ['a control character', 'qwen3'],
     ['a non-ASCII letter', 'qwén3'],
   ])('rejects an alias with %s', (_name, alias) => {
     expect(() => settings({ ASK_LLAMA_MODEL_ALIAS: alias })).toThrow(
-      /ASK_LLAMA_MODEL_ALIAS must be printable ASCII/,
+      /ASK_LLAMA_MODEL_ALIAS/,
     );
   });
 });
@@ -635,5 +643,20 @@ describe('the recovery forwarder in front of llama-server', () => {
     expect(await api('/health')).toBeNull();
     proxy.restore();
     expect(await api('/v1/models')).toEqual({ data: [{ id: ALIAS }] });
+  });
+});
+
+describe('modelSettingsEnv', () => {
+  const env = { ASK_MODEL_RUNTIME: 'llama-server' };
+
+  it.each(['http', 'gateway', 'lexical'] as const)(
+    'reads the model settings in %s mode, which calls the model',
+    (mode) => {
+      expect(modelSettingsEnv(mode, env)).toBe(env);
+    },
+  );
+
+  it('uses the defaults in index mode, which calls no model', () => {
+    expect(modelSettingsEnv('index', env)).toEqual({});
   });
 });

@@ -73,7 +73,7 @@ import {
   gatewayModelFailures,
   llamaApi,
   llamaIdentity,
-  modelRuntime,
+  modelSettingsEnv,
   modelSettings,
   readApiKey,
   restartAndWait,
@@ -214,9 +214,7 @@ const usesHttp = mode === 'http' || mode === 'gateway';
 // The same settings the gateway reads. A local (loopback) Ollama runs in the
 // Compose project's ollama container; a remote Ollama or a llama-server is
 // called directly (llama-server only ever runs outside Compose).
-if (mode !== 'http' && modelRuntime(process.env) !== 'ollama')
-  throw new Error('ASK_MODEL_RUNTIME other than ollama needs --http');
-const model = modelSettings(mode === 'http' ? process.env : {});
+const model = modelSettings(modelSettingsEnv(mode, process.env));
 const llama = model.runtime === 'llama-server' ? model.llama : null;
 const ollama = model.runtime === 'ollama' ? model.ollama : ollamaSettings({});
 const modelServer = llama ? { ...llama, remote: true } : ollama;
@@ -226,8 +224,7 @@ if (coldRestart && !llama)
     '--cold-restart-command is for ASK_MODEL_RUNTIME=llama-server; Ollama is unloaded through its API',
   );
 // Read once; sent only as a bearer header and never printed or recorded.
-const llamaKey =
-  llama && mode === 'http' ? readApiKey(llama.keyFile) : undefined;
+const llamaKey = llama ? readApiKey(llama.keyFile) : undefined;
 const recoveryRoute = recovery
   ? recoveryPlan({
       settings: modelServer,

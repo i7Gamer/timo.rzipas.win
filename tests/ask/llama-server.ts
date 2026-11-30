@@ -4,16 +4,20 @@
 // llama-server never unloads its model, so "cold" is a process restart.
 // The bearer key is read once from its file and only ever sent as an
 // Authorization header: it is never logged, compared or put in a report.
-// The parsers mirror the gateway's rules; they should be shared with
-// services/ask once the gateway exports them.
+// Settings are parsed by the gateway's own functions, so the evaluator can
+// never accept or default differently from the gateway it measures.
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import {
+  llamaBaseUrl,
+  llamaModelAlias,
+  modelRuntime as gatewayModelRuntime,
+} from '../../services/ask/llama.ts';
 import {
   callOllama,
   flagValue,
   gatewayOllamaFailures,
   ollamaSettings,
-  parseBaseUrl,
   type OllamaSettings,
 } from './remote-ollama.ts';
 
@@ -26,13 +30,10 @@ export const COLD_RESTART_COMMAND_TIMEOUT_MS = 120_000;
 export const COLD_RESTART_READY_TIMEOUT_MS = 120_000;
 export const COLD_RESTART_POLL_MS = 500;
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
-/** Printable ASCII without space: look-alike Unicode is rejected. */
-const ALIAS_PATTERN = /^[!-~]+$/;
 const ALIAS_DIGEST_PATTERN = /sha256-([0-9a-f]{64})$/;
 const REDACTED = '<redacted>';
 const SECRET_NAME_PATTERN = /KEY|TOKEN|SECRET|PASSWORD/;
 const FILE_SETTING_SUFFIX = '_FILE';
-const URL_SETTING = 'ASK_LLAMA_URL';
 
 export type ModelRuntime = typeof RUNTIME_OLLAMA | typeof RUNTIME_LLAMA;
 type Env = Record<string, string | undefined>;
@@ -56,31 +57,19 @@ export type ModelSettings =
   | { runtime: typeof RUNTIME_LLAMA; llama: LlamaSettings };
 
 export function modelRuntime(env: Env): ModelRuntime {
-  const value = env.ASK_MODEL_RUNTIME?.trim();
-  if (!value) return RUNTIME_OLLAMA;
-  if (value === RUNTIME_OLLAMA || value === RUNTIME_LLAMA) return value;
-  throw new Error(
-    `ASK_MODEL_RUNTIME must be ${RUNTIME_OLLAMA} or ${RUNTIME_LLAMA}`,
-  );
+  return gatewayModelRuntime(env);
 }
 
-const required = (env: Env, name: string) => {
-  const value = env[name]?.trim();
-  if (!value)
-    throw new Error(
-      `${name} is required when ASK_MODEL_RUNTIME=${RUNTIME_LLAMA}`,
-    );
-  return value;
-};
+const KEY_FILE_SETTING = 'ASK_LLAMA_API_KEY_FILE';
 
 export function llamaSettings(env: Env): LlamaSettings {
-  const url = parseBaseUrl(required(env, URL_SETTING), URL_SETTING);
-  const keyFile = required(env, 'ASK_LLAMA_API_KEY_FILE');
-  const alias = required(env, 'ASK_LLAMA_MODEL_ALIAS');
-  if (!ALIAS_PATTERN.test(alias))
+  const url = new URL(llamaBaseUrl(env));
+  const keyFile = env[KEY_FILE_SETTING];
+  if (!keyFile)
     throw new Error(
-      'ASK_LLAMA_MODEL_ALIAS must be printable ASCII without spaces',
+      `${KEY_FILE_SETTING} is required when ASK_MODEL_RUNTIME=${RUNTIME_LLAMA}`,
     );
+  const alias = llamaModelAlias(env);
   return {
     runtime: RUNTIME_LLAMA,
     url: url.origin,
@@ -90,6 +79,18 @@ export function llamaSettings(env: Env): LlamaSettings {
     aliasDigest: ALIAS_DIGEST_PATTERN.exec(alias)?.[1] ?? null,
     keyFile,
   };
+}
+
+/** Evaluator modes; only `index` answers without calling the model. */
+export type EvaluatorMode = 'http' | 'gateway' | 'lexical' | 'index';
+
+/**
+ * The environment the model settings come from. Every mode that calls the
+ * model reads the same settings as the gateway: over HTTP they describe the
+ * stack, in process (gateway, lexical) the gateway code reads them itself.
+ */
+export function modelSettingsEnv(mode: EvaluatorMode, env: Env): Env {
+  return mode === 'index' ? {} : env;
 }
 
 /** The runtime the gateway is told to use, with its settings. */

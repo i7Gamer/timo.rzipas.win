@@ -13,6 +13,11 @@ $ParallelSlots = 1
 $GpuLayersAll = 99
 $ListenHost = '0.0.0.0'
 $LogKeepCount = 10
+# Task Scheduler starts tasks at BelowNormal priority and llama-server inherits
+# it. With the CPU busy, token generation then stalls for seconds even though
+# the model runs on the GPU (measured 30 Nov 2026: 0.5-8.8 s at BelowNormal,
+# 0.22-0.30 s at High, CPU at 100%).
+$ServerPriority = 'High'
 
 $Root = $PSScriptRoot
 $Exe = Join-Path $Root 'bin\llama-server.exe'
@@ -72,7 +77,8 @@ Write-Log "starting $Exe on port $Port (alias $ModelAlias)"
 $process = Start-Process -FilePath $Exe -ArgumentList $serverArgs -NoNewWindow -PassThru `
   -RedirectStandardOutput (Join-Path $LogDir "server-$Stamp.out.log") `
   -RedirectStandardError (Join-Path $LogDir "server-$Stamp.err.log")
-Write-Log "llama-server PID $($process.Id)"
+$process.PriorityClass = $ServerPriority
+Write-Log "llama-server PID $($process.Id), priority $($process.PriorityClass)"
 $process.WaitForExit()
 Write-Log "llama-server exited with code $($process.ExitCode)"
 exit ([int]($process.ExitCode -ne 0))
