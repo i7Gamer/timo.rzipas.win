@@ -53,6 +53,7 @@ import {
   namesEvent,
   namesUnsupportedMeasure,
   establishesRelation,
+  statesReason,
   supportsRequest,
 } from '../../src/lib/ask/requested-attribute.ts';
 import {
@@ -1006,25 +1007,50 @@ function fillClausesByTopic(
  * backups"): the facts must state that relation, not only name the subject.
  */
 const presupposes = /^(?:why|warum|wieso|weshalb)\b/;
+/** A question that proposes one thing contains another ("does the hosting include backups"). */
+const asksContainment =
+  /(?:include|includes|contain|contains|enthaelt|enthalten|beinhaltet|beinhalten)/;
 
 /**
- * The selector's "incomplete" flag on a single question stands only when the
- * question requests a detail the selected facts do not state; a small model
- * sets it on limitation and yes/no questions whose facts do answer them.
+ * Whether the retained facts leave a single question's request uncovered: a
+ * detail they do not record, a noun or qualifier they never state, or a
+ * relation ("include backups", "why does X …") the facts do not establish.
+ * Completeness comes from this coverage, never from the selector's flag.
  */
-function modelFlagStands(
+function requestUncovered(
   question: string,
-  clauseCount: number,
   matches: readonly Fact[],
+  flagged: boolean,
 ) {
-  if (clauseCount > 1) return true;
   const terms = normalize(question);
   const ids = matches.map(({ id }) => id);
   return (
-    unrecordedDetail(terms, ids) ||
-    !supportsRequest(terms, ids) ||
-    (presupposes.test(terms) && !establishesRelation(terms, ids))
+    ((presupposes.test(terms) || asksContainment.test(terms)) &&
+      !establishesRelation(terms, ids) &&
+      !(presupposes.test(terms) && statesReason(terms, ids))) ||
+    (flagged && (unrecordedDetail(terms, ids) || !supportsRequest(terms, ids)))
   );
+}
+
+/**
+ * The facts of a single question that state what it asks. A selector may
+ * pad its pick with neighbours; once one fact answers the wording, only the
+ * facts that do stay.
+ */
+function directlyAnswering(
+  question: string,
+  matches: Fact[],
+  topics: ReadonlySet<string>,
+) {
+  const terms = normalize(question);
+  const direct = matches.filter(
+    (fact) =>
+      topics.has(fact.id) ||
+      factAnswersClause(fact, question, terms) ||
+      (matchingLength(terms, sources[fact.sourceId].topics) > 0 &&
+        factFitsClause(fact, terms)),
+  );
+  return direct.length ? direct : matches;
 }
 
 /**
@@ -1174,18 +1200,22 @@ export async function askModel(
       open--;
     additionalUnanswered = open > 0;
   }
+  if (clauses.length <= 1)
+    matches = directlyAnswering(question, matches, topicIds);
   return documentAnswer(
     matches,
     additionalUnanswered ||
       topicPartial ||
       matches.some((fact) => fact.partial) ||
-      (clauses.length <= 1 && asksUnstatedMeasure(question, matches)) ||
-      (status === 'partial' &&
-        modelFlagStands(question, clauses.length, matches))
+      (clauses.length <= 1 &&
+        matches.length > 0 &&
+        (asksUnstatedMeasure(question, matches) ||
+          requestUncovered(question, matches, status === 'partial'))) ||
+      (status === 'partial' && clauses.length > 1)
       ? 'partial'
-      : status === 'partial'
-        ? 'answer'
-        : status,
+      : status === 'unknown'
+        ? 'unknown'
+        : 'answer',
     'local',
     locale,
     corpusVersion,

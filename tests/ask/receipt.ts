@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { selectorDeadlineBlockers } from './gate.ts';
 
-export const RECEIPT_VERSION = 3;
+export const RECEIPT_VERSION = 4;
 const SHA256_PATTERN = /[0-9a-f]{64}/;
 const MODELFILE_BLOB_PATTERN = /^FROM\s+\S*sha256-([0-9a-f]{64})\s*$/m;
 const REVISION_LABEL = 'org.opencontainers.image.revision';
@@ -42,7 +42,20 @@ export interface CleanupRecord {
   failures: string[];
 }
 
+/** Where the observations came from: only the live collector is evidence. */
+export type Collector = 'live' | 'fixture';
+
+/** A direct request to the model host, made with no fault-injection proxy. */
+export interface DirectRouteEvidence {
+  /** The host the direct request reached. */
+  host: string | null;
+  /** Model calls the gateway reported for that request. */
+  modelCalls: number | null;
+}
+
 export interface ReceiptInput {
+  /** Live collector or a fixture/test adapter; anything else is no evidence. */
+  collector?: Collector;
   /** The release attempt this evidence belongs to. */
   attemptId?: string;
   /** The candidate commit the operator asked to test. */
@@ -58,6 +71,11 @@ export interface ReceiptInput {
     profile: ProfileEvidence | null;
     /** Process-instance evidence from the launcher; null = not applicable. */
     launcherEvidence: boolean | null;
+  };
+  /** The chat template's reviewed digest and the one the process reports. */
+  template?: {
+    expectedSha256: string | null;
+    observedSha256: string | null;
   };
   weights: {
     /** The reviewed SHA-256 of the weights file (GGUF). */
@@ -87,9 +105,14 @@ export interface ReceiptInput {
   deadline?: { selectorMs: number | null };
   /** Every call's end-to-end time, maximum and failed calls. */
   calls?: CallTimingRecord;
-  /** The Ask mode the evaluator ran, and the route the final answers took. */
-  askMode?: string;
-  finalRoute?: string;
+  /** How the evaluator reached the gateway (not the site's own mode). */
+  evaluatorTransport?: string;
+  /** The Ask mode the site reported per locale; null = not observed. */
+  observedSite?: { en: string | null; de: string | null };
+  /** The route classifications the final answers took. */
+  routes?: string;
+  /** A direct, uninjected request that used the model; null = not proved. */
+  directRoute?: DirectRouteEvidence | null;
   timings: {
     warmP95Ms: number | null;
     /** Restart command until the server reported ready (llama-server only). */
@@ -118,6 +141,8 @@ export type Receipt = ReceiptInput & {
   cleanup?: CleanupRecord;
   blockers: string[];
   releasable: boolean;
+  /** True when the direct route is unproved: a staging result, not production. */
+  stagingOnly: boolean;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -206,7 +231,14 @@ const OTHER_NOT_COVERED = [
 ];
 
 /** Names the required cases, and what a pass here says nothing about. */
-export function describeSuite(required: readonly string[]): SuiteDescription {
+export function describeSuite(
+  required: readonly string[],
+  finalSetKeys: readonly string[] = [],
+): SuiteDescription {
+  const have = new Set(required);
+  const finalCovered =
+    finalSetKeys.length === FINAL_SET_SIZE &&
+    finalSetKeys.every((key) => have.has(key));
   const cases: Record<string, number> = {};
   for (const key of required) {
     const suite = key.slice(0, key.indexOf(':'));
@@ -228,9 +260,7 @@ export function describeSuite(required: readonly string[]): SuiteDescription {
         (suite) => `the ${suite} question suite`,
       ),
       ...OTHER_NOT_COVERED.filter(
-        (line) =>
-          line !== FINAL_SET_LINE ||
-          !Object.values(cases).includes(FINAL_SET_SIZE),
+        (line) => line !== FINAL_SET_LINE || !finalCovered,
       ),
     ],
   };
@@ -421,8 +451,117 @@ function fixtureBlockers({
   ];
 }
 
+const STAGING_ONLY = 'staging only: ';
+
+/** Without a direct request that used the model, the receipt is staging only. */
+export function directRouteBlockers(
+  direct: DirectRouteEvidence | null | undefined,
+  host: string | null,
+) {
+  if (!direct)
+    return [
+      STAGING_ONLY + 'no direct request without the fault-injection proxy',
+    ];
+  if (!direct.host || direct.host !== host)
+    return [
+      STAGING_ONLY +
+        `the direct route reached host ${direct.host ?? 'none'}, not the target ${host ?? 'none'}`,
+    ];
+  if (!(direct.modelCalls && direct.modelCalls > 0))
+    return [STAGING_ONLY + 'the direct request did not use the model'];
+  return [];
+}
+
+const collectorBlockers = (collector: Collector | undefined) =>
+  collector === 'live'
+    ? []
+    : collector === 'fixture'
+      ? ['the observations came from a fixture or test adapter']
+      : ['the observation collector was not recorded'];
+
+function templateBlockers(input: ReceiptInput) {
+  if (input.target.runtime !== 'llama-server') return [];
+  const { expectedSha256, observedSha256 } = input.template ?? {
+    expectedSha256: null,
+    observedSha256: null,
+  };
+  if (!expectedSha256 || !observedSha256)
+    return [
+      `the chat template was not verified (reviewed ${expectedSha256 ?? 'none'}, observed ${observedSha256 ?? 'none'})`,
+    ];
+  return expectedSha256 === observedSha256
+    ? []
+    : ['the observed chat template differs from the reviewed digest'];
+}
+
+const LOCALES = ['en', 'de'] as const;
+const siteBlockers = (site: ReceiptInput['observedSite']) =>
+  LOCALES.filter((locale) => !site?.[locale]).map(
+    (locale) => `the ${locale} site mode was not observed`,
+  );
+
+interface AnsweredRow {
+  locale: string;
+  resultMode: string | null;
+  httpStatus: number | null;
+  modelCalls: number | null;
+}
+
+/** The site mode(s) seen in each locale's answered rows; null = none seen. */
+export function observedSiteModes(rows: readonly AnsweredRow[]) {
+  const modes = (locale: string) => {
+    const seen = new Set(
+      rows
+        .filter((row) => row.locale === locale && row.httpStatus === 200)
+        .flatMap((row) => (row.resultMode ? [row.resultMode] : [])),
+    );
+    return seen.size ? [...seen].sort().join(',') : null;
+  };
+  return { en: modes('en'), de: modes('de') };
+}
+
+/**
+ * A direct request that used the model, proved only when no fault-injection
+ * proxy stood between the gateway and the model host; null = not proved.
+ */
+export function directRouteEvidence({
+  proxied,
+  host,
+  rows,
+}: {
+  proxied: boolean;
+  host: string | null;
+  rows: readonly AnsweredRow[];
+}): DirectRouteEvidence | null {
+  if (proxied) return null;
+  return {
+    host,
+    modelCalls: rows
+      .filter((row) => row.httpStatus === 200)
+      .reduce((total, row) => total + (row.modelCalls ?? 0), 0),
+  };
+}
+
+/** The one deadline both phases must have attested; any drift fails. */
+export function phaseDriftBlockers(
+  gate: Pick<ReceiptInput, 'deadline'>,
+  recovery: Pick<ReceiptInput, 'deadline'>,
+) {
+  const first = gate.deadline?.selectorMs ?? null;
+  const second = recovery.deadline?.selectorMs ?? null;
+  if (first === null || second === null)
+    return ['a phase did not attest the selector deadline'];
+  return first === second
+    ? []
+    : [
+        `the phases ran with different selector deadlines (${first} ms and ${second} ms)`,
+      ];
+}
+
 /** Everything that keeps this run from being a release pass. */
-export function receiptBlockers(input: ReceiptInput) {
+export function receiptBlockers(
+  input: ReceiptInput & { cleanup?: CleanupRecord },
+) {
   const { requestedSha, checkout, target, timings, recovery } = input;
   return [
     ...(requestedSha ? [] : ['no candidate SHA was requested']),
@@ -443,7 +582,14 @@ export function receiptBlockers(input: ReceiptInput) {
     ...(target.launcherEvidence === false
       ? ['the launcher evidence (process instance) is missing']
       : []),
+    ...collectorBlockers(input.collector),
     ...weightBlockers(input.weights),
+    ...templateBlockers(input),
+    ...siteBlockers(input.observedSite),
+    ...directRouteBlockers(input.directRoute, target.host),
+    ...(input.cleanup?.adapter === 'diagnostic'
+      ? ['a diagnostic Docker adapter cannot qualify as production evidence']
+      : []),
     ...backendBlockers(input.backend),
     ...fixtureBlockers(input.fixtures),
     ...selectorDeadlineBlockers(input.deadline?.selectorMs ?? null),
@@ -458,12 +604,15 @@ export function receiptBlockers(input: ReceiptInput) {
 }
 
 /** The versioned receipt: `releasable` only when nothing blocks it. */
-export function buildReceipt(input: ReceiptInput): Receipt {
+export function buildReceipt(
+  input: ReceiptInput & { cleanup?: CleanupRecord },
+): Receipt {
   const blockers = receiptBlockers(input);
   return {
     version: RECEIPT_VERSION,
     ...input,
     blockers,
     releasable: blockers.length === 0,
+    stagingOnly: blockers.some((blocker) => blocker.startsWith(STAGING_ONLY)),
   };
 }

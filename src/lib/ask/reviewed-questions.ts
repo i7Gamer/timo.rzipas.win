@@ -306,7 +306,7 @@ export const asksCvLanguages = (terms: string): boolean =>
  * answers it for the same reason it answers "Which projects are there?".
  */
 const cvProjects = new RegExp(
-  String.raw`^(?:(?:which|what) projects (?:are|were) (?:listed |included |mentioned )?(?:on|in) (?:(?:your|his|timo s|the) )?${CV_WORD}|welche projekte (?:stehen|sind (?:aufgefuehrt|genannt|enthalten)|werden (?:genannt|aufgefuehrt)) (?:in|auf) (?:(?:deinem|seinem|timos|dem) )?${CV_WORD})$`,
+  String.raw`^(?:(?:which|what) projects (?:are|were) (?:listed |included |mentioned )?(?:on|in) (?:(?:your|his|timo s|the) )?${CV_WORD}|welche projekte (?:stehen|sind (?:aufgefuehrt|genannt|enthalten)|werden (?:genannt|aufgefuehrt)) (?:in|auf) (?:(?:deinem|seinem|timos|dem) )?${CV_WORD}|(?:(?:please|bitte) )?(?:show|list|name|zeig|nenn|liste?)\w*(?: me| mir)?(?: all| alle)? (?:the |die )?projects? (?:on|in|from) (?:(?:your|his|timo s|the) )?${CV_WORD}|(?:(?:please|bitte) )?(?:zeig|nenn|liste?)\w*(?: mir)?(?: alle)? (?:die )?projekte (?:in|auf|aus) (?:(?:deinem|seinem|timos|dem) )?${CV_WORD})$`,
 );
 export const asksCvProjects = (terms: string): boolean =>
   cvProjects.test(terms);
@@ -1274,7 +1274,7 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
   )
     return { ids: ['portfolio-spoken-languages'] };
 
-  if (asksCvProjects(terms)) return { ids: [...PROJECT_OVERVIEW_IDS] };
+  if (asksCvProjects(terms)) return { ids: ['cv-projects'] };
 
   if (
     spotifyTracker.test(terms) &&

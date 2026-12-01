@@ -31,6 +31,10 @@ const requestedProfile = {
 };
 
 const good = (): ReceiptInput => ({
+  collector: 'live',
+  template: { expectedSha256: WEIGHTS, observedSha256: WEIGHTS },
+  observedSite: { en: 'model', de: 'model' },
+  directRoute: { host: '192.0.2.55:8091', modelCalls: 1 },
   deadline: { selectorMs: 6_000 },
   requestedSha: SHA,
   checkout: { commit: SHA, status: 'clean' },

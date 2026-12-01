@@ -1,6 +1,10 @@
 import type { Locale } from '../../i18n';
 import { questionLocale } from './conversation.ts';
-import { cvLanguageSwitch, cvRequest } from './cv-download.ts';
+import {
+  cvLanguageSwitch,
+  cvRequest,
+  cvUnavailableSwitch,
+} from './cv-download.ts';
 import { canonicalSubjects } from './subjects.ts';
 import { normalize } from './catalog.ts';
 
@@ -34,17 +38,23 @@ export function planQuestion(
 ): QuestionPlan {
   const request = cvRequest(question, fallback);
   // A refused file ("Don't send me the CV") offers none, even after a file turn.
+  const switchUnavailable =
+    !request && cvUnavailableSwitch(question, previousDocuments);
   const documents = request
     ? request.declined
       ? undefined
       : request.documents
-    : cvLanguageSwitch(question, previousDocuments);
+    : switchUnavailable
+      ? []
+      : cvLanguageSwitch(question, previousDocuments);
   const mixed = request?.fact;
   return {
     action: documents && !mixed ? 'document' : 'fact',
     replyLocale: questionLocale(question, fallback),
     ...(documents ? { documents } : {}),
-    ...(request?.unavailable ? { unavailable: true as const } : {}),
+    ...(request?.unavailable || switchUnavailable
+      ? { unavailable: true as const }
+      : {}),
     ...(mixed ? { factQuestion: mixed } : {}),
     subjects: canonicalSubjects(normalize(question)),
   };

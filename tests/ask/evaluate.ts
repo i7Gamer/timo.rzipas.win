@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { promisify } from 'node:util';
@@ -49,7 +49,9 @@ import { expectationsLabel, runIdentity } from './identity.ts';
 import {
   checkoutStatus,
   describeSuite,
+  directRouteEvidence,
   fixtureKey,
+  observedSiteModes,
   ollamaBackend,
   ollamaContext,
   ollamaWeightBlob,
@@ -63,6 +65,7 @@ import {
 } from './receipt.ts';
 import { latencyLines, latencyReport } from './latency.ts';
 import {
+  collectorFor,
   confirmReset,
   dockerCommand,
   FORWARDED_URL_FLAG,
@@ -94,6 +97,7 @@ import {
   type Residency,
   warmupState,
 } from './gate.ts';
+import { finalSetKeys } from './final-set.ts';
 import { startCuttableProxy } from './ollama-proxy.ts';
 import { runScopedRecovery } from './recovery.ts';
 import {
@@ -111,7 +115,8 @@ import {
   modelSettingsEnv,
   modelSettings,
   readApiKey,
-  expectedProfileFor,
+  instanceIdentityFailures,
+  reviewedProfileRefusal,
   restartAndWait,
   runInstanceProbe,
   runRestartCommand,
@@ -283,6 +288,27 @@ const ollama = model.runtime === 'ollama' ? model.ollama : ollamaSettings({});
 const modelServer = llama ? { ...llama, remote: true } : ollama;
 const coldRestart = coldRestartCommand(process.argv);
 const instanceProbe = instanceProbeCommand(process.argv);
+// The reviewed profile is the expected identity. A missing or corrupt profile,
+// or a weights flag that conflicts with it, stops the run before any restart.
+const WEIGHTS_FLAG = '--weights-sha256';
+const { profile: reviewedProfile, refusal: profileRefusal } = llama
+  ? reviewedProfileRefusal({
+      alias: llama.alias,
+      weightsFlag: flagValue(process.argv, WEIGHTS_FLAG) ?? null,
+    })
+  : { profile: null, refusal: null };
+const reviewed = llama ? { profile: reviewedProfile } : null;
+if (llama && (coldRestart || gate || recovery) && profileRefusal) {
+  // A structured refusal: one line and a report naming it, not a stack trace.
+  const refusalReport = flagValue(process.argv, '--report');
+  if (refusalReport)
+    writeFileSync(
+      refusalReport,
+      JSON.stringify({ refused: profileRefusal }, null, 2) + '\n',
+    );
+  console.error(profileRefusal);
+  process.exit(1);
+}
 if ((coldRestart || instanceProbe) && !llama)
   throw new Error(
     '--cold-restart-command and --instance-probe-command are for ASK_MODEL_RUNTIME=llama-server; Ollama is unloaded through its API',
@@ -803,7 +829,7 @@ async function restartLlamaServer(
       }),
     api: llamaApi({ url: llama.url, key: llamaKey }),
     alias: llama.alias,
-    expectedProfile: expectedProfileFor(llama.alias),
+    expectedProfile: reviewed?.profile ?? null,
     timeoutMs: COLD_RESTART_READY_TIMEOUT_MS,
     pollMs: COLD_RESTART_POLL_MS,
     sleep: (ms) => delay(ms),
@@ -812,6 +838,14 @@ async function restartLlamaServer(
   });
   if (!result.ready) {
     measurement.error = result.error;
+    return 'unknown';
+  }
+  const mismatch = instanceIdentityFailures(
+    reviewed?.profile ?? null,
+    result.instance,
+  );
+  if (mismatch.length) {
+    measurement.error = mismatch.join('; ');
     return 'unknown';
   }
   measurement.runtimeRestartToReadyMs = result.ms;
@@ -1280,7 +1314,6 @@ const benchmarkIdentity = runIdentity({
 
 // Lane 1: this run is one quota-isolated phase. It writes its own evidence;
 // tests/ask/release.ts joins the gate and recovery phases into the receipt.
-const WEIGHTS_FLAG = '--weights-sha256';
 const phase: PhaseName | null = gate ? 'gate' : recovery ? 'recovery' : null;
 /** The live server's own report of its profile; unreadable fields are null. */
 async function observedLlamaProfile() {
@@ -1300,7 +1333,7 @@ const phaseEvidence: PhaseEvidence | null =
           phase === 'recovery'
             ? (recoveryInstance ?? undefined)
             : coldMeasurement?.instance?.after;
-        const reviewedWeights = flagValue(process.argv, WEIGHTS_FLAG);
+        const profileOf = reviewed?.profile ?? null;
         const claimed: Backend =
           flagValue(process.argv, '--backend-claim') === 'gpu' ? 'gpu' : 'cpu';
         const ps = llama ? null : await ollamaApi('/api/ps');
@@ -1309,10 +1342,8 @@ const phaseEvidence: PhaseEvidence | null =
           ? {
               requested: {
                 alias: llama.alias,
-                contextTokens:
-                  expectedProfileFor(llama.alias)?.contextTokens ?? null,
-                parallelSlots:
-                  expectedProfileFor(llama.alias)?.parallelSlots ?? null,
+                contextTokens: profileOf?.contextTokens ?? null,
+                parallelSlots: profileOf?.parallelSlots ?? null,
               },
               observed: {
                 alias: live?.alias ?? null,
@@ -1324,14 +1355,16 @@ const phaseEvidence: PhaseEvidence | null =
               requested: { contextTokens: SELECTOR_CONTEXT_TOKENS },
               observed: { contextTokens: ollamaContext(ps, ollama.model) },
             };
+        // A failed read stays null: it is never an empty (default) environment.
         const gatewayEnv = resetProject
-          ? await output(compose('exec', '-T', 'ask', 'printenv')).catch(
-              () => null,
-            )
+          ? await compose('exec', '-T', 'ask', 'printenv')
+              .then(({ stdout }) => stdout.trim())
+              .catch(() => null)
           : null;
         return {
           phase,
           attemptId: flagValue(process.argv, ATTEMPT_FLAG),
+          collector: collectorFor(process.env),
           requestedSha: flagValue(process.argv, CANDIDATE_FLAG) ?? null,
           checkout: await checkoutIdentity(),
           running: {
@@ -1348,14 +1381,21 @@ const phaseEvidence: PhaseEvidence | null =
             // llama-server: the cold restart produced a new process instance.
             launcherEvidence: llama && phase === 'gate' ? Boolean(after) : null,
           },
+          // The reviewed profile is the expected identity: no override.
+          template: llama
+            ? {
+                expectedSha256: profileOf?.templateSha256 ?? null,
+                observedSha256: after?.templateSha256 ?? null,
+              }
+            : undefined,
           weights: llama
             ? {
-                expectedSha256: reviewedWeights ?? llama.aliasDigest,
+                expectedSha256: profileOf?.ggufSha256 ?? null,
                 observedSha256: after?.ggufSha256 ?? null,
                 manifestDigest: null,
               }
             : {
-                expectedSha256: reviewedWeights ?? null,
+                expectedSha256: flagValue(process.argv, WEIGHTS_FLAG) ?? null,
                 observedSha256: ollamaWeightBlob(
                   await ollamaApi('/api/show', { model: ollama.model }),
                 ),
@@ -1383,10 +1423,16 @@ const phaseEvidence: PhaseEvidence | null =
               .map(({ key }) => key),
             matched: rows.filter(({ match }) => match).map(({ key }) => key),
           },
-          suite: describeSuite(requiredFixtureKeys),
-          // The Ask mode that ran, and the route(s) the final answers took.
-          askMode: mode,
-          finalRoute: [...new Set(rows.map(({ route }) => route))].join(','),
+          suite: describeSuite(requiredFixtureKeys, finalSetKeys()),
+          evaluatorTransport: mode,
+          observedSite: observedSiteModes(rows),
+          routes: [...new Set(rows.map(({ route }) => route))].join(','),
+          // Proved only without a fault-injection proxy on the route.
+          directRoute: directRouteEvidence({
+            proxied: Boolean(forwardedUrl || recoveryProxyUrl),
+            host: llama ? llama.host : ollama.host,
+            rows,
+          }),
           deadline: { selectorMs: selectorDeadlineFromEnv(gatewayEnv) },
           calls: callTimings(rows),
           notes: coldMeasurement ? coldPreferenceNotes(coldMeasurement) : [],

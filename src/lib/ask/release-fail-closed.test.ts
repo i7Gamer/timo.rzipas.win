@@ -9,6 +9,7 @@ import {
   runRelease,
   type PhaseRun,
 } from '../../../tests/ask/release-run.ts';
+import { RELEASE_EXTRAS } from './release-evidence.ts';
 import type { PhaseEvidence, PhaseName } from '../../../tests/ask/receipt.ts';
 
 const SHA = 'a'.repeat(40);
@@ -29,6 +30,7 @@ const evidence = (
 ): PhaseEvidence => ({
   phase,
   attemptId: 'attempt-test',
+  ...RELEASE_EXTRAS,
   deadline: { selectorMs: 6_000 },
   requestedSha: SHA,
   checkout: { commit: SHA, status: 'clean' },

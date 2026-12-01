@@ -382,9 +382,12 @@ been started. The probe command prints `{"pid": <n>, "startTime": "<text>"}`
 for the process that owns the exact `ASK_LLAMA_URL` listener. The evaluator
 probes before the restart, runs it, then polls `/health` until it is ready,
 `/v1/models` until it lists the alias, `/props` until it shows the launcher
-profile (context 2048, one slot, the alias; fields the server does not report
-are not judged) and the probe until it shows a new instance, with a changed pid
-and a changed start time. Two minutes is one deadline for all of it: every
+profile of the profile file in use (`deploy/llama/profiles/<name>.json`:
+Gemma 4 E4B context 4096, Qwen 3 1.7B context 2048, one slot each, and the
+alias; fields the server does not report are not judged). That context is the
+server's, set at launch; the per-request budget (prompt and completion tokens)
+is a separate setting and does not change it. It then polls the probe until it
+shows a new instance, with a changed pid and a changed start time. Two minutes is one deadline for all of it: every
 request and the probe get the time left, nothing starts at or after it and a
 result that arrives late is no success. A
 restart that leaves the same instance running (a warm server), a probe without

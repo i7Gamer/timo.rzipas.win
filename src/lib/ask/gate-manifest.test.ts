@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { joinPhases } from '../../../tests/ask/release-run.ts';
 import type { PhaseEvidence } from '../../../tests/ask/receipt.ts';
+import { RELEASE_EXTRAS } from './release-evidence.ts';
 
 const EVALUATOR = 'tests/ask/evaluate.ts';
 const TRANSPORT = 'http://127.0.0.1:18093';
@@ -91,6 +92,7 @@ describe('an extra that is required but not covered', () => {
   ): PhaseEvidence => ({
     phase: 'gate',
     attemptId: 'attempt-test',
+    ...RELEASE_EXTRAS,
     deadline: { selectorMs: 6_000 },
     requestedSha: SHA,
     checkout: { commit: SHA, status: 'clean' },

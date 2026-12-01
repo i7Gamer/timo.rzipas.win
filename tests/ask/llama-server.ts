@@ -137,6 +137,99 @@ export function expectedProfileFor(
 ): LlamaProfile | null {
   return profiles.find((profile) => profile.alias === alias) ?? null;
 }
+const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * The reviewed profile for the alias, or why there is none: a corrupt file or
+ * an unknown alias is a failure, never a throw and never a guess.
+ */
+export function loadReviewedProfile(
+  alias: string,
+  dir?: string,
+): { profile: LlamaProfile | null; failure: string | null } {
+  try {
+    const profile = expectedProfileFor(alias, loadLlamaProfiles(dir));
+    return profile
+      ? { profile, failure: null }
+      : { profile: null, failure: `no reviewed profile names alias ${alias}` };
+  } catch (error) {
+    return { profile: null, failure: errorMessage(error) };
+  }
+}
+
+/**
+ * The reviewed profile is the expected identity: a weights flag or an alias
+ * digest that conflicts with it is refused before anything is restarted.
+ */
+export function reviewedIdentityFailures({
+  alias,
+  profile,
+  weightsFlag,
+}: {
+  alias: string;
+  profile: LlamaProfile | null;
+  weightsFlag: string | null;
+}) {
+  if (!profile) return [`no reviewed profile names alias ${alias}`];
+  const failures: string[] = [];
+  const aliasDigest = ALIAS_DIGEST_PATTERN.exec(alias)?.[1] ?? null;
+  if (aliasDigest !== profile.ggufSha256)
+    failures.push(
+      `the alias digest ${aliasDigest ?? 'none'} differs from the reviewed profile weights ${profile.ggufSha256}`,
+    );
+  if (weightsFlag !== null && weightsFlag !== profile.ggufSha256)
+    failures.push(
+      `--weights-sha256 ${weightsFlag} conflicts with the reviewed profile weights ${profile.ggufSha256}`,
+    );
+  return failures;
+}
+
+/**
+ * The reviewed profile for a run, or the one sentence that refuses it: a
+ * corrupt file, an unknown alias or a conflicting weights flag. Never throws.
+ */
+export function reviewedProfileRefusal({
+  alias,
+  weightsFlag,
+  dir,
+}: {
+  alias: string;
+  weightsFlag: string | null;
+  dir?: string;
+}): { profile: LlamaProfile | null; refusal: string | null } {
+  const { profile, failure } = loadReviewedProfile(alias, dir);
+  const failures = [
+    ...(failure ? [failure] : []),
+    ...reviewedIdentityFailures({ alias, profile, weightsFlag }),
+  ];
+  return {
+    profile,
+    refusal: failures.length
+      ? `the reviewed profile refuses this run: ${[...new Set(failures)].join('; ')}`
+      : null,
+  };
+}
+
+/** What the running process reports against the reviewed profile. */
+export function instanceIdentityFailures(
+  profile: LlamaProfile | null,
+  instance: Instance | null,
+) {
+  if (!profile) return ['no reviewed profile to compare the process with'];
+  if (!instance) return ['no process evidence to compare with the profile'];
+  const failures: string[] = [];
+  if (instance.ggufSha256 !== profile.ggufSha256)
+    failures.push(
+      `the process runs weights ${instance.ggufSha256 ?? 'not reported'}, not the reviewed ${profile.ggufSha256}`,
+    );
+  if (instance.templateSha256 !== profile.templateSha256)
+    failures.push(
+      `the process uses template ${instance.templateSha256 ?? 'not reported'}, not the reviewed ${profile.templateSha256}`,
+    );
+  return failures;
+}
+
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const ALIAS_DIGEST_PATTERN = /sha256-([0-9a-f]{64})$/;
 const REDACTED = '<redacted>';
@@ -376,6 +469,9 @@ export interface Instance {
   startTime: string;
   /** SHA-256 of the GGUF the launcher started, when it reports one. */
   ggufSha256?: string;
+  /** SHA-256 of the chat template and of the profile the launcher used. */
+  templateSha256?: string;
+  profileSha256?: string;
   backend?: 'cpu' | 'gpu';
   /** Layers offloaded to the GPU, when the launcher reports them. */
   gpuLayers?: number;
@@ -396,13 +492,18 @@ export function parseInstance(text: string): Instance | null {
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0)
     return null;
   if (typeof startTime !== 'string' || !startTime.trim()) return null;
-  const { ggufSha256, backend, gpuLayers } = body;
+  const { ggufSha256, templateSha256, profileSha256, backend, gpuLayers } =
+    body;
+  const digest = (value: unknown) =>
+    typeof value === 'string' && GGUF_SHA_PATTERN.test(value) ? value : null;
   return {
     pid,
     startTime: startTime.trim(),
-    ...(typeof ggufSha256 === 'string' && GGUF_SHA_PATTERN.test(ggufSha256)
-      ? { ggufSha256 }
+    ...(digest(ggufSha256) ? { ggufSha256: digest(ggufSha256)! } : {}),
+    ...(digest(templateSha256)
+      ? { templateSha256: digest(templateSha256)! }
       : {}),
+    ...(digest(profileSha256) ? { profileSha256: digest(profileSha256)! } : {}),
     ...(backend === 'cpu' || backend === 'gpu' ? { backend } : {}),
     ...(typeof gpuLayers === 'number' &&
     Number.isSafeInteger(gpuLayers) &&

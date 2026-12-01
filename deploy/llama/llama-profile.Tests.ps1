@@ -262,18 +262,24 @@ Describe 'Get-PortDecision reuse' {
     $running = & $script:Running $script:Gemma @{ Path = 'c:\users\timo\ask-llama\bin\..\bin\LLAMA-SERVER.EXE' }
     (& $script:Decide $script:Gemma $running (& $script:Launched $script:Gemma)).Action | Should -Be 'Reuse'
   }
-  It 'refuses Gemma running with a 2048 context' {
-    $running = & $script:Running $script:Gemma
-    $running.CommandLine = $running.CommandLine -replace '-c 4096', '-c 2048'
-    $d = & $script:Decide $script:Gemma $running (& $script:Launched $script:Gemma)
+  It 'refuses <Name> running with a context of <Wrong> instead of <Right>' -ForEach @(
+    @{ Name = 'gemma4-e4b'; Right = 4096; Wrong = 2048 },
+    @{ Name = 'qwen3-1.7b'; Right = 2048; Wrong = 4096 }) {
+    $profile = if ($Name -eq 'gemma4-e4b') { $script:Gemma } else { $script:Qwen }
+    $running = & $script:Running $profile
+    $running.CommandLine = $running.CommandLine -replace "-c $Right", "-c $Wrong"
+    $d = & $script:Decide $profile $running (& $script:Launched $profile)
     $d.Action | Should -Be 'Refuse'
     $d.Reason | Should -Match '-c'
-    $d.Reason | Should -Match '2048'
+    $d.Reason | Should -Match "$Wrong"
   }
-  It 'refuses Gemma running without a context option' {
-    $running = & $script:Running $script:Gemma
-    $running.CommandLine = $running.CommandLine -replace '-c 4096 ', ''
-    $d = & $script:Decide $script:Gemma $running (& $script:Launched $script:Gemma)
+  It 'refuses <Name> running without a context option' -ForEach @(
+    @{ Name = 'gemma4-e4b'; Right = 4096 },
+    @{ Name = 'qwen3-1.7b'; Right = 2048 }) {
+    $profile = if ($Name -eq 'gemma4-e4b') { $script:Gemma } else { $script:Qwen }
+    $running = & $script:Running $profile
+    $running.CommandLine = $running.CommandLine -replace "-c $Right ", ''
+    $d = & $script:Decide $profile $running (& $script:Launched $profile)
     $d.Action | Should -Be 'Refuse'
     $d.Reason | Should -Match '-c'
   }
@@ -286,10 +292,13 @@ Describe 'Get-PortDecision reuse' {
     $d.Action | Should -Be 'Refuse'
     $d.Reason | Should -Match $Flag
   }
-  It 'refuses another chat template' {
-    $running = & $script:Running $script:Gemma
-    $running.CommandLine = $running.CommandLine -replace 'gemma4-plain\.jinja', 'qwen3-1.7b-ollama.jinja'
-    $d = & $script:Decide $script:Gemma $running (& $script:Launched $script:Gemma)
+  It 'refuses <Name> running with the template of the other profile' -ForEach @(
+    @{ Name = 'gemma4-e4b'; Own = 'gemma4-plain\.jinja'; Other = 'qwen3-1.7b-ollama.jinja' },
+    @{ Name = 'qwen3-1.7b'; Own = 'qwen3-1\.7b-ollama\.jinja'; Other = 'gemma4-plain.jinja' }) {
+    $profile = if ($Name -eq 'gemma4-e4b') { $script:Gemma } else { $script:Qwen }
+    $running = & $script:Running $profile
+    $running.CommandLine = $running.CommandLine -replace $Own, $Other
+    $d = & $script:Decide $profile $running (& $script:Launched $profile)
     $d.Action | Should -Be 'Refuse'
     $d.Reason | Should -Match 'template'
   }

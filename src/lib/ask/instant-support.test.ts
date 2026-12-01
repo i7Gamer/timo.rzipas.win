@@ -4,7 +4,11 @@ import { prepareQuestion } from '../../../services/ask/selection.ts';
 import type { Locale } from '../../i18n';
 import { normalize } from './catalog';
 import { asksDetail } from './recorded-details';
-import { namesEvent, supportsRequest } from './requested-attribute';
+import {
+  namesEvent,
+  namesNoEvent,
+  supportsRequest,
+} from './requested-attribute';
 import { approvedAnswer, reviewedCompoundClauses } from './reviewed-questions';
 import { findSiteContent, parseSiteContent } from './site-content';
 
@@ -286,4 +290,16 @@ describe('asksDetail', () => {
   it('ignores a question without a detail kind', () => {
     expect(asksDetail('how is this website hosted')).toBe(false);
   });
+});
+
+describe('namesNoEvent', () => {
+  it.each(['when was that', 'wann war das', 'when was this'])(
+    'is true for the referential %j',
+    (terms) => expect(namesNoEvent(terms)).toBe(true),
+  );
+
+  it.each(['when was it built', 'wann wurde das gebaut', 'where is it hosted'])(
+    'is false for %j, which names an event',
+    (terms) => expect(namesNoEvent(terms)).toBe(false),
+  );
 });

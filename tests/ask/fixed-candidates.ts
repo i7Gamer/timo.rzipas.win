@@ -11,13 +11,36 @@ export interface ExpectedFixture {
 /** Fact ids start with their project or employer, e.g. spotify-python. */
 export const projectOf = (id: string) => id.split('-')[0];
 
-/** Expected facts first, then same-project distractors, for each list size. */
+/** One fact per project first, then the rest, all in catalog order. */
+function spreadAcrossProjects() {
+  const seen = new Set<string>();
+  const firsts = facts.filter(({ id }) => {
+    const project = projectOf(id);
+    if (seen.has(project)) return false;
+    seen.add(project);
+    return true;
+  });
+  return [...firsts, ...facts.filter((fact) => !firsts.includes(fact))];
+}
+
+/**
+ * Expected facts first, then same-project distractors, for each list size.
+ * An unknown expectation has nothing to find: its sets are distractors only.
+ */
 export function candidateSets(
   fixture: ExpectedFixture,
   sizes: readonly number[],
 ) {
+  if (fixture.status === 'unknown') {
+    const pool = spreadAcrossProjects();
+    return sizes.flatMap((size) =>
+      size > 0 && size <= pool.length
+        ? [{ size, facts: pool.slice(0, size) as Fact[] }]
+        : [],
+    );
+  }
   const expectedIds = fixture.acceptableIds[0] ?? [];
-  if (fixture.status === 'unknown' || !expectedIds.length) return [];
+  if (!expectedIds.length) return [];
   const excluded = new Set(fixture.acceptableIds.flat());
   const expected = expectedIds.map((id) =>
     facts.find((fact) => fact.id === id)!,

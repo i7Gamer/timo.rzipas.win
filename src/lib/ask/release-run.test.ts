@@ -9,6 +9,7 @@ import {
   phaseArgs,
   runRelease,
 } from '../../../tests/ask/release-run.ts';
+import { RELEASE_EXTRAS } from './release-evidence.ts';
 import type {
   PhaseEvidence,
   PhaseName,
@@ -34,6 +35,7 @@ const image = (id = IMAGE_ID, revision: string | null = SHA): RunningImage => ({
 const gateEvidence = (): PhaseEvidence => ({
   phase: 'gate',
   attemptId: 'attempt-test',
+  ...RELEASE_EXTRAS,
   deadline: { selectorMs: 6_000 },
   requestedSha: SHA,
   checkout: { commit: SHA, status: 'clean' },
@@ -69,6 +71,8 @@ const recoveryEvidence = (): PhaseEvidence => ({
   recovery: { recovered: true },
   gatePassed: null,
 });
+
+const OK_STATUS = { gate: { exitCode: 0 }, recovery: { exitCode: 0 } };
 
 type Evidence = PhaseEvidence | null | Error;
 function release(
@@ -323,6 +327,46 @@ describe('joinPhases', () => {
     expect(receipt.blockers.join('\n')).toMatch(/recovery phase is missing/);
   });
 
+  it('blocks phases that ran with different selector deadlines', () => {
+    const gate = gateEvidence();
+    const recovery = {
+      ...recoveryEvidence(),
+      deadline: { selectorMs: 8_000 },
+    };
+    const receipt = joinPhases(gate, recovery, {}, OK_STATUS);
+    expect(receipt.releasable).toBe(false);
+    expect(receipt.blockers.join('\n')).toMatch(
+      /different selector deadlines \(6000 ms and 8000 ms\)/,
+    );
+  });
+
+  it.each([
+    ['the gate', { deadline: { selectorMs: null } }, {}],
+    ['the recovery', {}, { deadline: { selectorMs: null } }],
+    ['the recovery (absent)', {}, { deadline: undefined }],
+  ])('blocks when %s did not attest a deadline', (_name, g, r) => {
+    const receipt = joinPhases(
+      { ...gateEvidence(), ...g },
+      { ...recoveryEvidence(), ...r },
+      {},
+      OK_STATUS,
+    );
+    expect(receipt.releasable).toBe(false);
+    expect(receipt.blockers).toContain(
+      'a phase did not attest the selector deadline',
+    );
+  });
+
+  it('adds no drift blocker when both phases ran the same deadline', () => {
+    const receipt = joinPhases(
+      gateEvidence(),
+      recoveryEvidence(),
+      {},
+      OK_STATUS,
+    );
+    expect(receipt.blockers.join('\n')).not.toMatch(/deadline/);
+  });
+
   it('is still diagnostic when both phases are missing', () => {
     const receipt = joinPhases(null, null);
     expect(receipt.releasable).toBe(false);
@@ -404,5 +448,83 @@ describe('phaseArgs', () => {
     expect(() => phaseArgs(COMMON.slice(0, 4), 'gate', 'g.json')).toThrow(
       /--candidate-sha/,
     );
+  });
+});
+
+describe('the direct route after the proxy is removed', () => {
+  const HOST = '192.0.2.55:8091';
+  const proxied = (e: PhaseEvidence): PhaseEvidence => ({
+    ...e,
+    directRoute: null,
+  });
+  const run = (
+    directRoute?: (host: string | null) => Promise<unknown>,
+    withRoute = true,
+  ) => {
+    const events: string[] = [];
+    return runRelease({
+      attemptId: 'attempt-test',
+      startRoute: withRoute
+        ? async () => ({ close: () => void events.push('close') })
+        : undefined,
+      directRoute: directRoute
+        ? async (host) => {
+            events.push('direct');
+            return directRoute(host) as never;
+          }
+        : undefined,
+      runPhase: async (phase: PhaseName) => ({
+        evidence: proxied(
+          phase === 'gate' ? gateEvidence() : recoveryEvidence(),
+        ),
+        exitCode: 0,
+      }),
+    }).then((receipt) => ({ receipt, events }));
+  };
+
+  it('stays staging only without a direct request', async () => {
+    const { receipt } = await run();
+    expect(receipt.stagingOnly).toBe(true);
+    expect(receipt.releasable).toBe(false);
+    expect(receipt.blockers.join('\n')).toMatch(/staging only: no direct/);
+  });
+
+  it('is production evidence after one direct request that used the model', async () => {
+    const { receipt, events } = await run(async (host) => {
+      expect(host).toBe(HOST);
+      return { host, modelCalls: 1 };
+    });
+    expect(events).toEqual(['close', 'direct']);
+    expect(receipt.directRoute).toEqual({ host: HOST, modelCalls: 1 });
+    expect(receipt.stagingOnly).toBe(false);
+    expect(receipt.blockers).toEqual([]);
+    expect(receipt.releasable).toBe(true);
+  });
+
+  it.each([
+    ['used no model', { host: HOST, modelCalls: 0 }, /did not use the model/],
+    ['reached another host', { host: 'x:1', modelCalls: 1 }, /not the target/],
+    ['returned nothing', null, /no direct request/],
+  ])('stays staging only when the request %s', async (_name, made, text) => {
+    const { receipt } = await run(async () => made);
+    expect(receipt.stagingOnly).toBe(true);
+    expect(receipt.releasable).toBe(false);
+    expect(receipt.blockers.join('\n')).toMatch(text);
+  });
+
+  it('stays staging only, and says why, when the request throws', async () => {
+    const { receipt } = await run(async () => {
+      throw new Error('connection refused');
+    });
+    expect(receipt.stagingOnly).toBe(true);
+    expect(receipt.notes?.join('\n')).toMatch(
+      /direct request failed: connection refused/,
+    );
+  });
+
+  it('makes no direct request when no route was started', async () => {
+    const { receipt, events } = await run(async () => null, false);
+    expect(events).toEqual([]);
+    expect(receipt.stagingOnly).toBe(true);
   });
 });

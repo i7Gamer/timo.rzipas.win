@@ -1,12 +1,13 @@
-// Fix 3, item 5: the parent release process owns cleanup. An interrupted
-// phase can never leave a paused staged container, and a diagnostic Docker
-// adapter can never be production evidence. No real Docker is touched: every
-// case uses a fake adapter or a fake docker command.
+// R1: the parent release process owns cleanup, and it undoes only what this
+// attempt itself did: a pause it made, on the container it recorded, in the
+// project and origin it verified. No real Docker is touched: every case uses a
+// fake adapter or a fake docker command.
 import { describe, expect, it } from 'vitest';
 import {
   STAGED_SERVICES,
   composeAdapter,
-  restoreStagedServices,
+  stagingLedger,
+  type ContainerState,
   type DockerAdapter,
 } from '../../../tests/ask/release-docker.ts';
 import { runRelease } from '../../../tests/ask/release-run.ts';
@@ -15,23 +16,46 @@ import { ATTEMPT, evidence } from './release-evidence.ts';
 
 const PROJECT = 'ask-release';
 const COMPOSE_FILE = 'deploy/docker-compose.ask.yml';
+const ORIGIN = 'http://127.0.0.1:8080';
+const OLLAMA_ID = 'a'.repeat(64);
+const REPLACEMENT_ID = 'b'.repeat(64);
 
-/** A fake Docker whose paused set is the state the cleanup must empty. */
-function fakeDocker(
-  kind: DockerAdapter['kind'] = 'production',
-  paused: string[] = [],
-  failOn?: string,
-) {
-  const state = new Set(paused);
+interface FakeOptions {
+  kind?: DockerAdapter['kind'];
+  containers?: Record<string, ContainerState>;
+  /** The project does not serve the tested origin. */
+  wrongProject?: boolean;
+  failUnpause?: boolean;
+}
+
+/** A fake Docker; `calls` records every state change it was asked to make. */
+function fakeDocker(options: FakeOptions = {}) {
+  const containers = new Map(
+    Object.entries(
+      options.containers ?? { ollama: { id: OLLAMA_ID, paused: false } },
+    ),
+  );
+  const calls: string[] = [];
   const adapter: DockerAdapter = {
-    kind,
-    pausedServices: async () => [...state],
-    unpause: async (service) => {
-      if (service === failOn) throw new Error(`${service} would not unpause`);
-      state.delete(service);
+    kind: options.kind ?? 'production',
+    verifyTarget: async () => {
+      if (options.wrongProject)
+        throw new Error(
+          `Compose project ${PROJECT} does not publish ${ORIGIN}`,
+        );
+    },
+    inspect: async (service) => {
+      const found = containers.get(service);
+      return found ? { ...found } : null;
+    },
+    unpause: async (id) => {
+      calls.push(`unpause ${id}`);
+      if (options.failUnpause) throw new Error('would not unpause');
+      for (const state of containers.values())
+        if (state.id === id) state.paused = false;
     },
   };
-  return { adapter, state };
+  return { adapter, containers, calls };
 }
 
 const green = async (phase: PhaseName) => ({
@@ -39,11 +63,19 @@ const green = async (phase: PhaseName) => ({
   exitCode: 0,
 });
 
-describe('restoreStagedServices', () => {
-  it('unpauses what the evaluator staged and reports it', async () => {
-    const { adapter, state } = fakeDocker('production', ['ollama']);
-    const result = await restoreStagedServices(adapter);
-    expect(state.size).toBe(0);
+describe('stagingLedger', () => {
+  it('stages only the model server', () => {
+    expect(STAGED_SERVICES).toEqual(['ollama']);
+  });
+
+  it('unpauses a pause this attempt made, on the container it recorded', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    containers.get('ollama')!.paused = true; // the phase child paused it
+    const result = await ledger.restore();
+    expect(calls).toEqual([`unpause ${OLLAMA_ID}`]);
+    expect(containers.get('ollama')!.paused).toBe(false);
     expect(result).toEqual({
       adapter: 'production',
       restored: ['ollama'],
@@ -51,125 +83,331 @@ describe('restoreStagedServices', () => {
     });
   });
 
-  it('leaves services it does not stage alone', async () => {
-    const { adapter, state } = fakeDocker('production', ['ollama', 'website']);
-    await restoreStagedServices(adapter);
-    expect([...state]).toEqual(['website']);
-  });
-
-  it('does nothing when nothing is paused', async () => {
-    const { adapter } = fakeDocker();
-    expect((await restoreStagedServices(adapter)).restored).toEqual([]);
-  });
-
-  it('says so when a service will not unpause, and still tries the rest', async () => {
-    const { adapter } = fakeDocker('production', ['ollama'], 'ollama');
-    const result = await restoreStagedServices(adapter);
-    expect(result.failures).toEqual(['ollama would not unpause']);
+  it('never unpauses a service the operator had paused', async () => {
+    const { adapter, containers, calls } = fakeDocker({
+      containers: { ollama: { id: OLLAMA_ID, paused: true } },
+    });
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    const result = await ledger.restore();
+    expect(calls).toEqual([]);
+    expect(containers.get('ollama')!.paused).toBe(true);
     expect(result.restored).toEqual([]);
+    expect(result.failures).toEqual([]);
   });
 
-  it('says so when the paused state cannot be read', async () => {
-    const adapter: DockerAdapter = {
-      kind: 'production',
-      pausedServices: async () => {
-        throw new Error('docker is not running');
-      },
-      unpause: async () => undefined,
-    };
-    expect((await restoreStagedServices(adapter)).failures).toEqual([
-      'could not read the paused services: docker is not running',
-    ]);
+  it('changes nothing when this attempt paused nothing', async () => {
+    const { adapter, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    expect((await ledger.restore()).restored).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
-  it('stages only the model server', () => {
-    expect(STAGED_SERVICES).toEqual(['ollama']);
-  });
-});
-
-describe('composeAdapter', () => {
-  it('reads and unpauses through the evaluated Compose project only', async () => {
-    const calls: string[][] = [];
-    const adapter = composeAdapter(
-      async (args) => {
-        calls.push(args);
-        return { stdout: args.includes('--services') ? 'ollama\nask\n' : '' };
-      },
-      PROJECT,
-      COMPOSE_FILE,
+  it('leaves a container that was replaced during the run alone, and says so', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    containers.set('ollama', { id: REPLACEMENT_ID, paused: true });
+    const result = await ledger.restore();
+    expect(calls).toEqual([]);
+    expect(containers.get('ollama')!.paused).toBe(true);
+    expect(result.failures.join('\n')).toMatch(
+      /ollama was replaced during the run/,
     );
-    expect(adapter.kind).toBe('production');
-    expect(await adapter.pausedServices()).toEqual(['ollama', 'ask']);
-    await adapter.unpause('ollama');
-    const prefix = ['compose', '-p', PROJECT, '-f', COMPOSE_FILE];
-    expect(calls).toEqual([
-      [...prefix, 'ps', '--status', 'paused', '--services'],
-      [...prefix, 'unpause', 'ollama'],
-    ]);
   });
-});
 
-describe('the release owns cleanup', () => {
-  it('unpauses after a phase that was interrupted mid-outage', async () => {
-    const { adapter, state } = fakeDocker();
-    const order: string[] = [];
-    const receipt = await runRelease({
-      attemptId: ATTEMPT,
-      cleanup: async () => {
-        order.push('cleanup');
-        return restoreStagedServices(adapter);
-      },
-      runPhase: async (phase) => {
-        order.push(phase);
-        if (phase === 'recovery') {
-          state.add('ollama'); // the child paused it, then was killed
-          throw new Error('the recovery child was interrupted');
-        }
-        return green(phase);
-      },
-    });
-    expect(state.size).toBe(0);
-    expect(order.indexOf('cleanup', order.indexOf('recovery'))).toBeGreaterThan(
-      order.indexOf('recovery'),
+  it('says so when a recorded container has gone', async () => {
+    const { adapter, containers } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    containers.delete('ollama');
+    expect((await ledger.restore()).failures.join()).toMatch(
+      /ollama is no longer there/,
     );
-    expect(receipt.releasable).toBe(false);
-    expect(receipt.cleanup?.restored).toEqual(['ollama']);
   });
 
-  it('cleans up even when the route cannot be set up', async () => {
-    const { adapter, state } = fakeDocker('production', ['ollama']);
-    await runRelease({
-      attemptId: ATTEMPT,
-      startRoute: async () => {
-        throw new Error('port in use');
-      },
-      cleanup: () => restoreStagedServices(adapter),
-      runPhase: green,
+  it('a remote-model run stages nothing and never touches a local Ollama', async () => {
+    const { adapter, calls } = fakeDocker({
+      containers: { ollama: { id: OLLAMA_ID, paused: true } },
     });
-    expect(state.size).toBe(0);
-  });
-
-  it('releases a clean run cleaned by a production adapter', async () => {
-    const { adapter } = fakeDocker();
-    const receipt = await runRelease({
-      attemptId: ATTEMPT,
-      cleanup: () => restoreStagedServices(adapter),
-      runPhase: green,
-    });
-    expect(receipt.blockers).toEqual([]);
-    expect(receipt.releasable).toBe(true);
-    expect(receipt.cleanup).toEqual({
+    const ledger = stagingLedger(adapter, []);
+    await ledger.begin();
+    const result = await ledger.restore();
+    expect(calls).toEqual([]);
+    expect(result).toEqual({
       adapter: 'production',
       restored: [],
       failures: [],
     });
   });
 
-  it('a diagnostic Docker adapter can never qualify as production evidence', async () => {
-    const { adapter } = fakeDocker('diagnostic');
+  it('refuses a project that does not serve the tested origin, and touches nothing', async () => {
+    const { adapter, containers, calls } = fakeDocker({ wrongProject: true });
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await expect(ledger.begin()).rejects.toThrow(/does not publish/);
+    containers.get('ollama')!.paused = true; // someone else's pause
+    const result = await ledger.restore();
+    expect(calls).toEqual([]);
+    expect(containers.get('ollama')!.paused).toBe(true);
+    expect(result.restored).toEqual([]);
+  });
+
+  it('checks the project again at cleanup, not only at the start', async () => {
+    let serving = true;
+    const { adapter, containers, calls } = fakeDocker();
+    const checked: DockerAdapter = {
+      ...adapter,
+      verifyTarget: async () => {
+        if (!serving)
+          throw new Error('the project no longer serves the origin');
+      },
+    };
+    const ledger = stagingLedger(checked, STAGED_SERVICES);
+    await ledger.begin();
+    containers.get('ollama')!.paused = true;
+    serving = false;
+    const result = await ledger.restore();
+    expect(calls).toEqual([]);
+    expect(result.failures.join()).toMatch(/no longer serves/);
+  });
+
+  it('does nothing when it never recorded anything', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    containers.get('ollama')!.paused = true;
+    const result = await stagingLedger(adapter, STAGED_SERVICES).restore();
+    expect(calls).toEqual([]);
+    expect(result.restored).toEqual([]);
+  });
+
+  it('says so when an unpause fails', async () => {
+    const { adapter, containers } = fakeDocker({ failUnpause: true });
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    containers.get('ollama')!.paused = true;
+    const result = await ledger.restore();
+    expect(result.failures).toEqual(['ollama would not unpause']);
+    expect(result.restored).toEqual([]);
+  });
+
+  it('says so when the container state cannot be read', async () => {
+    const { adapter } = fakeDocker();
+    let running = true;
+    const broken: DockerAdapter = {
+      ...adapter,
+      inspect: async (service) => {
+        if (running) return adapter.inspect(service);
+        throw new Error('docker is not running');
+      },
+    };
+    const ledger = stagingLedger(broken, STAGED_SERVICES);
+    await ledger.begin();
+    running = false;
+    expect((await ledger.restore()).failures.join()).toMatch(
+      /docker is not running/,
+    );
+  });
+
+  it('can be restored again after a restore without undoing anything twice', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    containers.get('ollama')!.paused = true;
+    await ledger.restore();
+    await ledger.restore();
+    expect(calls).toEqual([`unpause ${OLLAMA_ID}`]);
+  });
+});
+
+describe('composeAdapter', () => {
+  const PUBLISHED = '127.0.0.1:8080\n';
+  const SERVICES = 'website\nask\nollama\n';
+  /** A fake docker CLI that answers by the leading compose subcommand. */
+  function fakeCli(answers: Record<string, string>) {
+    const calls: string[][] = [];
+    const exec = async (args: string[]) => {
+      calls.push(args);
+      const key = Object.keys(answers).find((name) =>
+        args.join(' ').includes(name),
+      );
+      return { stdout: key ? answers[key] : '' };
+    };
+    return { calls, exec };
+  }
+  const prefix = ['compose', '-p', PROJECT, '-f', COMPOSE_FILE];
+
+  it('verifies the project publishes the tested origin and has the services', async () => {
+    const { calls, exec } = fakeCli({
+      'port website 80': PUBLISHED,
+      'config --services': SERVICES,
+    });
+    const adapter = composeAdapter(exec, PROJECT, COMPOSE_FILE, ORIGIN);
+    expect(adapter.kind).toBe('production');
+    await expect(adapter.verifyTarget()).resolves.toBeUndefined();
+    expect(calls).toEqual([
+      [...prefix, 'port', 'website', '80'],
+      [...prefix, 'config', '--services'],
+    ]);
+  });
+
+  it('refuses a project that publishes another port', async () => {
+    const { exec } = fakeCli({
+      'port website 80': '127.0.0.1:9999\n',
+      'config --services': SERVICES,
+    });
+    await expect(
+      composeAdapter(exec, PROJECT, COMPOSE_FILE, ORIGIN).verifyTarget(),
+    ).rejects.toThrow(/does not publish http:\/\/127.0.0.1:8080/);
+  });
+
+  it('refuses a project that lacks the model server', async () => {
+    const { exec } = fakeCli({
+      'port website 80': PUBLISHED,
+      'config --services': 'website\nask\n',
+    });
+    await expect(
+      composeAdapter(exec, PROJECT, COMPOSE_FILE, ORIGIN).verifyTarget(),
+    ).rejects.toThrow(/does not publish/);
+  });
+
+  it('reads the exact container ID and whether it is paused', async () => {
+    const { calls, exec } = fakeCli({
+      '--status paused': OLLAMA_ID + '\n',
+      'ps -q ollama': OLLAMA_ID + '\n',
+    });
+    const adapter = composeAdapter(exec, PROJECT, COMPOSE_FILE, ORIGIN);
+    expect(await adapter.inspect('ollama')).toEqual({
+      id: OLLAMA_ID,
+      paused: true,
+    });
+    expect(calls[0]).toEqual([...prefix, 'ps', '-q', 'ollama']);
+    expect(calls[1]).toEqual([
+      ...prefix,
+      'ps',
+      '-q',
+      '--status',
+      'paused',
+      'ollama',
+    ]);
+  });
+
+  it('reports a service with no container as absent', async () => {
+    const { exec } = fakeCli({});
+    expect(
+      await composeAdapter(exec, PROJECT, COMPOSE_FILE, ORIGIN).inspect(
+        'ollama',
+      ),
+    ).toBeNull();
+  });
+
+  it('unpauses by container ID, never by service name', async () => {
+    const { calls, exec } = fakeCli({});
+    await composeAdapter(exec, PROJECT, COMPOSE_FILE, ORIGIN).unpause(
+      OLLAMA_ID,
+    );
+    expect(calls).toEqual([['unpause', OLLAMA_ID]]);
+  });
+});
+
+describe('the release owns cleanup', () => {
+  it('unpauses after a phase that was interrupted mid-outage', async () => {
+    const { adapter, containers } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
     const receipt = await runRelease({
       attemptId: ATTEMPT,
-      cleanup: () => restoreStagedServices(adapter),
+      prepare: () => ledger.begin(),
+      cleanup: () => ledger.restore(),
+      runPhase: async (phase) => {
+        if (phase === 'recovery') {
+          containers.get('ollama')!.paused = true; // the child paused it, then died
+          throw new Error('the recovery child was interrupted');
+        }
+        return green(phase);
+      },
+    });
+    expect(containers.get('ollama')!.paused).toBe(false);
+    expect(receipt.releasable).toBe(false);
+    expect(receipt.cleanup?.restored).toEqual(['ollama']);
+  });
+
+  it('does not unpause an operator-paused service when route setup fails', async () => {
+    const { adapter, containers, calls } = fakeDocker({
+      containers: { ollama: { id: OLLAMA_ID, paused: true } },
+    });
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await runRelease({
+      attemptId: ATTEMPT,
+      prepare: () => ledger.begin(),
+      startRoute: async () => {
+        throw new Error('port in use');
+      },
+      cleanup: () => ledger.restore(),
+      runPhase: green,
+    });
+    expect(calls).toEqual([]);
+    expect(containers.get('ollama')!.paused).toBe(true);
+  });
+
+  it('records before the route and the phases start', async () => {
+    const order: string[] = [];
+    await runRelease({
+      attemptId: ATTEMPT,
+      prepare: async () => void order.push('prepare'),
+      startRoute: async () => {
+        order.push('route');
+        return undefined;
+      },
+      runPhase: async (phase) => {
+        order.push(phase);
+        return green(phase);
+      },
+    });
+    expect(order).toEqual(['prepare', 'route', 'gate', 'recovery']);
+  });
+
+  it('a preparation that fails blocks the release and still cleans up', async () => {
+    const order: string[] = [];
+    const receipt = await runRelease({
+      attemptId: ATTEMPT,
+      prepare: async () => {
+        throw new Error('docker is not running');
+      },
+      cleanup: async () => {
+        order.push('cleanup');
+        return { adapter: 'production', restored: [], failures: [] };
+      },
+      runPhase: async (phase) => {
+        order.push(phase);
+        return green(phase);
+      },
+    });
+    expect(receipt.releasable).toBe(false);
+    expect(receipt.blockers).toContain(
+      'cleanup failed: could not record the Docker state: docker is not running',
+    );
+    expect(order).toEqual(['cleanup']);
+  });
+
+  it('releases a clean run cleaned by a production adapter', async () => {
+    const { adapter } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    const receipt = await runRelease({
+      attemptId: ATTEMPT,
+      prepare: () => ledger.begin(),
+      cleanup: () => ledger.restore(),
+      runPhase: green,
+    });
+    expect(receipt.blockers).toEqual([]);
+    expect(receipt.releasable).toBe(true);
+  });
+
+  it('a diagnostic Docker adapter can never qualify as production evidence', async () => {
+    const { adapter } = fakeDocker({ kind: 'diagnostic' });
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    const receipt = await runRelease({
+      attemptId: ATTEMPT,
+      prepare: () => ledger.begin(),
+      cleanup: () => ledger.restore(),
       runPhase: green,
     });
     expect(receipt.releasable).toBe(false);
@@ -179,11 +417,16 @@ describe('the release owns cleanup', () => {
   });
 
   it('a cleanup that fails blocks an otherwise green run', async () => {
-    const { adapter } = fakeDocker('production', ['ollama'], 'ollama');
+    const { adapter, containers } = fakeDocker({ failUnpause: true });
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
     const receipt = await runRelease({
       attemptId: ATTEMPT,
-      cleanup: () => restoreStagedServices(adapter),
-      runPhase: green,
+      prepare: () => ledger.begin(),
+      cleanup: () => ledger.restore(),
+      runPhase: async (phase) => {
+        containers.get('ollama')!.paused = true;
+        return green(phase);
+      },
     });
     expect(receipt.releasable).toBe(false);
     expect(receipt.blockers).toContain(

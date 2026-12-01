@@ -71,10 +71,10 @@ describe('suite switches', () => {
 
 describe('suite coverage description', () => {
   it('credits 245 for the mandatory five plus the 240 set', () => {
-    const suite = describeSuite([
-      ...mandatory,
-      ...keys('final-240', FINAL_SET_SIZE),
-    ]);
+    const suite = describeSuite(
+      [...mandatory, ...keys('final-240', FINAL_SET_SIZE)],
+      keys('final-240', FINAL_SET_SIZE),
+    );
     expect(mandatory).toHaveLength(MANDATORY);
     expect(suite.total).toBe(MANDATORY + FINAL_SET_SIZE);
     expect(suite.total).toBe(245);
@@ -82,10 +82,10 @@ describe('suite coverage description', () => {
   });
 
   it('does not say the 240 set is untested when it ran', () => {
-    const suite = describeSuite([
-      ...mandatory,
-      ...keys('final-240', FINAL_SET_SIZE),
-    ]);
+    const suite = describeSuite(
+      [...mandatory, ...keys('final-240', FINAL_SET_SIZE)],
+      keys('final-240', FINAL_SET_SIZE),
+    );
     expect(suite.notCovered.join(' ')).not.toMatch(/240/);
     expect(suite.covers.join(' ')).toMatch(/final-240.*240 questions/);
   });

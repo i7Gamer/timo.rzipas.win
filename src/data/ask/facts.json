@@ -289,6 +289,17 @@
         "praktika"
       ]
     },
+    "cv-projects": {
+      "href": {
+        "en": "/downloads/timo-rzipa-cv-en.pdf#page=2",
+        "de": "/downloads/timo-rzipa-cv-de.pdf#page=2"
+      },
+      "label": {
+        "en": "English CV · Selected projects",
+        "de": "Deutscher Lebenslauf · Ausgewählte Projekte"
+      },
+      "topics": []
+    },
     "cv": {
       "href": {
         "en": "/downloads/timo-rzipa-cv-en.pdf#page=2",
@@ -953,6 +964,18 @@
       "evidence": ["cv.pdf"]
     },
     {
+      "id": "cv-projects",
+      "explicitOnly": true,
+      "sourceId": "cv-projects",
+      "facet": "selected projects listed in the published CV",
+      "aliases": [],
+      "answer": {
+        "en": "The CV lists four selected projects, in this order: Hearthcoil (an independent Unity project), SpotifyTracker, MySpeed and Tutto.",
+        "de": "Im Lebenslauf stehen vier ausgewählte Projekte, in dieser Reihenfolge: Hearthcoil (eigenes, unabhängiges Unity-Projekt), SpotifyTracker, MySpeed und Tutto."
+      },
+      "evidence": ["cv.pdf"]
+    },
+    {
       "id": "hearthcoil-game",
       "sourceId": "hearthcoil",
       "facet": "game and platform",
@@ -1157,6 +1180,12 @@
         "begleit-app",
         "benachrichtigungen",
         "entscheidung",
+        "kompakte liste",
+        "grosse karten"
+      ],
+      "reasons": [
+        "compact list",
+        "large cards",
         "kompakte liste",
         "grosse karten"
       ],

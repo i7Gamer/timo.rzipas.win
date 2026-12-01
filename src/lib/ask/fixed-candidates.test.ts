@@ -56,10 +56,28 @@ describe('fixed candidate sets', () => {
     expect(sets).toEqual([]);
   });
 
-  it('builds no sets for an unknown expectation', () => {
-    expect(
-      candidateSets({ status: 'unknown', acceptableIds: [[]] }, [1, 3]),
-    ).toEqual([]);
+  describe('an unknown expectation', () => {
+    const unknown = { status: 'unknown', acceptableIds: [[]] };
+
+    it('builds distractor-only sets, one fact per project first', () => {
+      const sets = candidateSets(unknown, [1, 3]);
+      expect(sets.map(({ size }) => size)).toEqual([1, 3]);
+      expect(sets.map(({ facts: list }) => list.length)).toEqual([1, 3]);
+      const projects = sets[1].facts.map(({ id }) => projectOf(id));
+      expect(new Set(projects).size).toBe(3);
+    });
+
+    it('is deterministic and never repeats a fact', () => {
+      const [first] = candidateSets(unknown, [5]);
+      expect(ids(candidateSets(unknown, [5])[0].facts)).toEqual(
+        ids(first.facts),
+      );
+      expect(new Set(ids(first.facts)).size).toBe(5);
+    });
+
+    it('skips sizes the catalog cannot fill and empty sizes', () => {
+      expect(candidateSets(unknown, [0, facts.length + 1])).toEqual([]);
+    });
   });
 });
 

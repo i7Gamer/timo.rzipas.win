@@ -99,6 +99,47 @@ const INTENT_PHRASES: Record<
     },
   ],
 };
+/** A2 and A3: the CV inventory and an unavailable edition, both file-only. */
+const CV_ANSWERS: Record<
+  Locale,
+  { question: string; contains: RegExp; files: Locale[] }[]
+> = {
+  en: [
+    {
+      question: 'Which projects are listed on your CV?',
+      contains: /SpotifyTracker/,
+      files: [],
+    },
+    {
+      question: 'Send me the CV in Swedish',
+      contains: /English and German only/,
+      files: [],
+    },
+  ],
+  de: [
+    {
+      question: 'Welche Projekte stehen in deinem Lebenslauf?',
+      contains: /SpotifyTracker/,
+      files: [],
+    },
+    {
+      question: 'Schick mir den Lebenslauf auf Schwedisch',
+      contains: /nur auf Englisch und Deutsch/,
+      files: [],
+    },
+  ],
+};
+const HOSTING_QUESTION: Record<Locale, string> = {
+  en: 'How is this website hosted?',
+  de: 'Wie wird diese Website gehostet?',
+};
+const VAGUE_QUESTION: Record<Locale, string> = {
+  en: 'When was it built?',
+  de: 'Wann war das?',
+};
+const SERVICE_UNAVAILABLE = 503;
+const INDEX_FILE = /\/ask-content-[a-z]+\.json/;
+const RETRY = '[data-ask-retry]';
 const PANEL = '[data-ask-work]';
 
 let browser: Browser;
@@ -272,6 +313,105 @@ describe.skipIf(!enabled).each(MOTIONS)(
             expect(
               requests.filter((url) => new URL(url).pathname === GATEWAY),
             ).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it.each(CV_ANSWERS[locale])(
+        'CV answer without the gateway: $question',
+        async ({ question, contains, files }) => {
+          const { context, page, requests } = await open(locale, motion);
+          try {
+            const panel = page.locator(PANEL);
+            await panel.locator('summary.ask-summary').first().click();
+            const input = panel.locator('textarea');
+            await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
+            await input.fill(question);
+            await input.press('Enter');
+            const reply = panel.locator('[data-ask-reply]').last();
+            await reply.waitFor({ timeout: SETTLE_MS });
+            await expect
+              .poll(() => reply.innerText(), { timeout: SETTLE_MS })
+              .toMatch(contains);
+            expect(
+              await reply
+                .locator('a[download]')
+                .evaluateAll((links) =>
+                  links.map((link) => link.getAttribute('href')),
+                ),
+            ).toEqual(files.map((file) => CV_DOWNLOADS[file]));
+            expect(
+              requests.filter((url) => new URL(url).pathname === GATEWAY),
+            ).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'a context-free "when" question cites no site page',
+        async () => {
+          const { context, page } = await open(locale, motion);
+          try {
+            await page.route(`**${GATEWAY}`, (route) =>
+              route.fulfill({ status: SERVICE_UNAVAILABLE, body: '' }),
+            );
+            const panel = page.locator(PANEL);
+            await panel.locator('summary.ask-summary').first().click();
+            const input = panel.locator('textarea');
+            await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
+            await input.fill(VAGUE_QUESTION[locale]);
+            await input.press('Enter');
+            const reply = panel.locator('[data-ask-reply]').last();
+            await reply.waitFor({ timeout: SETTLE_MS });
+            expect(await reply.locator('a[href]').count()).toBe(0);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'a failed content index offers Retry; New chat takes it away',
+        async () => {
+          const { context, page, requests } = await open(locale, motion);
+          try {
+            let status = SERVICE_UNAVAILABLE;
+            await page.route(INDEX_FILE, (route) =>
+              status === OK
+                ? route.continue()
+                : route.fulfill({ status, body: '' }),
+            );
+            const indexRequests = () =>
+              requests.filter((url) => INDEX_FILE.test(url)).length;
+            const panel = page.locator(PANEL);
+            await panel.locator('summary.ask-summary').first().click();
+            const input = panel.locator('textarea');
+            await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
+            await input.fill(HOSTING_QUESTION[locale]);
+            await input.press('Enter');
+            const retry = panel.locator(RETRY);
+            await retry.waitFor({ timeout: SETTLE_MS });
+            const before = indexRequests();
+            await panel.locator('[data-ask-reset]').click();
+            expect(await panel.locator(RETRY).count()).toBe(0);
+            status = OK;
+            await input.fill(CV_ANSWERS[locale][0].question);
+            await input.press('Enter');
+            await expect
+              .poll(
+                () => panel.locator('[data-ask-reply]').last().innerText(),
+                { timeout: SETTLE_MS },
+              )
+              .toMatch(CV_ANSWERS[locale][0].contains);
+            expect(await panel.locator(RETRY).count()).toBe(0);
+            expect(indexRequests()).toBeGreaterThanOrEqual(before);
           } finally {
             await context.close();
           }

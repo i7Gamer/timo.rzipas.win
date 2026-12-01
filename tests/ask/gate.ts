@@ -27,10 +27,11 @@ const SELECTOR_ENV = 'ASK_SELECTOR_TIMEOUT_MS';
 
 /**
  * The deadline a gateway runs with, from its `printenv`. Unset is the
- * gateway's own default; null when it cannot be read or is not a number.
+ * gateway's own default only in an environment that was read; null when it
+ * cannot be read (a failed read, an empty one) or is not a number.
  */
 export function selectorDeadlineFromEnv(printenv: string | null) {
-  if (printenv === null) return null;
+  if (printenv === null || !printenv.trim()) return null;
   const line = printenv
     .split(/\r?\n/)
     .find((entry) => entry.startsWith(SELECTOR_ENV + '='));

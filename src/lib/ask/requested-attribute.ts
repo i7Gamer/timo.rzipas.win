@@ -322,8 +322,12 @@ export function supportsRequest(
     : !namesUnsupportedQualifier(terms, vocabulary);
 }
 
-/** Words that open a prepositional phrase naming a place or owner, not a relation. */
-const placeMarkers = new Set('in on at of for von im am bei fuer'.split(' '));
+/**
+ * Words that open a prepositional phrase naming a place or owner, not a
+ * relation. "for"/"für" is none: its object is a qualifier ("for
+ * subscribers") the facts must state.
+ */
+const placeMarkers = new Set('in on at of von im am bei'.split(' '));
 
 /** The question without its prepositional phrases ("in the browser", "von Timos Bachelorarbeit"). */
 function withoutPlaces(terms: string) {
@@ -408,5 +412,27 @@ export function namesEvent(terms: string, ids: readonly string[]) {
   const vocabulary = [...supportedVocabulary(ids)];
   return contentWords(terms, eventFunctionWords).every((word) =>
     vocabulary.some((known) => sameWord(word, known)),
+  );
+}
+
+/**
+ * Whether a detail question names no event at all ("When was that?", "Wann
+ * war das?"): only the page or fact already in scope could answer it.
+ */
+export function namesNoEvent(terms: string) {
+  return !contentWords(terms, eventFunctionWords).length;
+}
+
+/**
+ * Whether a why question asks for a reason a fact states: the question names
+ * a choice the fact was reviewed to give the reason for (`Fact.reasons`).
+ * Facts without reviewed reasons never qualify, so "why does X include Y"
+ * still needs the relation itself.
+ */
+export function statesReason(terms: string, ids: readonly string[]) {
+  return facts.some(
+    ({ id, reasons }) =>
+      ids.includes(id) &&
+      (reasons ?? []).some((choice) => terms.includes(normalize(choice))),
   );
 }

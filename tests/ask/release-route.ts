@@ -174,6 +174,10 @@ export function dockerCommand(env: Record<string, string | undefined>) {
     : { file: 'docker', prefix: [] as string[] };
 }
 
+/** A faked Docker command is a test adapter, never the live collector. */
+export const collectorFor = (env: Record<string, string | undefined>) =>
+  env.ASK_EVAL_DOCKER_SCRIPT ? 'fixture' : 'live';
+
 /**
  * How the release's outage is produced, from the model settings in the
  * environment and the route flags; refuses (before anything starts) a model

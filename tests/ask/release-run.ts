@@ -2,7 +2,6 @@
 // separate, quota-isolated phases; their evidence is joined into one receipt
 // only when both describe the same candidate, images, weights, profile, host
 // and fixture manifest. Anything else is a blocker.
-import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { latencyReport, type LatencyReport } from './latency.ts';
 import { RESERVED_ROUTE_FLAGS } from './release-route.ts';
@@ -11,8 +10,10 @@ import {
   backendBlockers,
   buildReceipt,
   imageBlockers,
+  phaseDriftBlockers,
   profileBlockers,
   type CleanupRecord,
+  type DirectRouteEvidence,
   type PhaseEvidence,
   type PhaseName,
   type Receipt,
@@ -32,11 +33,7 @@ export const RESERVED_PHASE_FLAGS = [
   ...RESERVED_ROUTE_FLAGS,
 ];
 
-const ATTEMPT_ID_BYTES = 4;
-
-/** A unique, path-safe ID: one per release attempt, made before preflight. */
-export const newAttemptId = () =>
-  `attempt-${new Date().toISOString().replace(/[-:.]/g, '')}-${randomBytes(ATTEMPT_ID_BYTES).toString('hex')}`;
+export { newAttemptId } from './release-publish.ts';
 
 /** Every report an attempt writes, under its own name: nothing is shared. */
 export function attemptPaths(receiptPath: string, attemptId: string) {
@@ -288,6 +285,8 @@ export function joinPhases(
   recovery: PhaseEvidence | null,
   missing: Partial<Record<PhaseName, string>> = {},
   status: PhaseStatus = {},
+  /** A direct request made after the proxy was removed; wins over the phases'. */
+  directRoute?: DirectRouteEvidence | null,
 ): Receipt & { latency: LatencyReport } {
   const base = gate ?? recovery;
   const shared: ReceiptInput & { phase?: PhaseName } = {
@@ -296,6 +295,7 @@ export function joinPhases(
   delete shared.phase;
   const joined = buildReceipt({
     ...shared,
+    directRoute: directRoute ?? shared.directRoute,
     fixtures: gate?.fixtures ?? shared.fixtures,
     timings: gate?.timings ?? EMPTY_INPUT.timings,
     gatePassed: gate?.gatePassed ?? null,
@@ -318,6 +318,7 @@ export function joinPhases(
     ...exitBlockers('recovery', recovery, status),
     ...(gate && recovery ? identityBlockers(gate, recovery) : []),
     ...(gate && recovery ? recoveryBlockers(gate, recovery) : []),
+    ...(gate && recovery ? phaseDriftBlockers(gate, recovery) : []),
     ...joined.blockers,
   ];
   return {
@@ -338,6 +339,9 @@ export interface PhaseRun {
 export interface ReleaseRoute {
   close(): Promise<void> | void;
 }
+
+/** Marks a failed preparation; its text is already in the cleanup errors. */
+class PreparationError extends Error {}
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -388,12 +392,21 @@ function foldCleanup(records: CleanupRecord[], thrown: string[]) {
  */
 export async function runRelease<Route extends ReleaseRoute | undefined>({
   attemptId,
+  prepare,
   startRoute,
+  directRoute,
   cleanup,
   runPhase,
 }: {
   attemptId: string;
+  /** Records the Docker state this attempt may later undo; failing blocks. */
+  prepare?: () => Promise<void>;
   startRoute?: () => Promise<Route>;
+  /**
+   * One request that bypasses the removed proxy; given the target host the
+   * phases reported. Only runs when this attempt started a route.
+   */
+  directRoute?: (host: string | null) => Promise<DirectRouteEvidence | null>;
   cleanup?: () => Promise<CleanupRecord>;
   runPhase: (phase: PhaseName, route: Route) => Promise<PhaseRun>;
 }) {
@@ -413,6 +426,16 @@ export async function runRelease<Route extends ReleaseRoute | undefined>({
   let route: Route | undefined;
   let closeError: string | null = null;
   try {
+    if (prepare) {
+      try {
+        await prepare();
+      } catch (error) {
+        cleanupErrors.push(
+          `could not record the Docker state: ${errorText(error)}`,
+        );
+        throw new PreparationError();
+      }
+    }
     route = startRoute ? await startRoute() : undefined;
     for (const phase of PHASES) {
       try {
@@ -432,7 +455,10 @@ export async function runRelease<Route extends ReleaseRoute | undefined>({
       }
     }
   } catch (error) {
-    const reason = `the release route could not be set up: ${errorText(error)}`;
+    const reason =
+      error instanceof PreparationError
+        ? 'the Docker state could not be recorded'
+        : `the release route could not be set up: ${errorText(error)}`;
     for (const phase of PHASES) missing[phase] = reason;
     await runCleanup();
   } finally {
@@ -442,11 +468,23 @@ export async function runRelease<Route extends ReleaseRoute | undefined>({
       closeError = errorText(error);
     }
   }
+  const directNotes: string[] = [];
+  let direct: DirectRouteEvidence | null = null;
+  if (route && directRoute && !closeError) {
+    try {
+      direct = await directRoute(
+        (evidence.gate ?? evidence.recovery)?.target.host ?? null,
+      );
+    } catch (error) {
+      directNotes.push(`the direct request failed: ${errorText(error)}`);
+    }
+  }
   const joined = joinPhases(
     evidence.gate ?? null,
     evidence.recovery ?? null,
     missing,
     status,
+    direct,
   );
   const record = foldCleanup(cleanups, cleanupErrors);
   const blockers = [
@@ -459,6 +497,7 @@ export async function runRelease<Route extends ReleaseRoute | undefined>({
   ];
   return {
     ...joined,
+    notes: [...(joined.notes ?? []), ...directNotes],
     attemptId,
     ...(record ? { cleanup: record } : {}),
     blockers,

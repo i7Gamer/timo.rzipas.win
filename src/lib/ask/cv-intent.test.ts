@@ -3,7 +3,7 @@ import type { Locale } from '../../i18n';
 import { normalize } from './catalog';
 import { planQuestion } from './clause-plan';
 import { cvRequest } from './cv-download';
-import { asksCvLanguages } from './reviewed-questions';
+import { asksCvLanguages, asksCvProjects } from './reviewed-questions';
 
 const EN: Locale = 'en';
 const DE: Locale = 'de';
@@ -151,5 +151,91 @@ describe('a pronoun after a file resolves to the CV', () => {
 
   it('a pronoun with no file before it is left as it is', () => {
     expect(cvRequest('Which languages are in it?', EN)).toBeNull();
+  });
+});
+
+describe('a request for the CV’s content is not a file request', () => {
+  it.each([
+    ['Show me the projects on your CV', EN],
+    ['Zeig mir die Projekte in deinem Lebenslauf', DE],
+    ['List the projects in your resume', EN],
+    ['Nenne die Projekte in deinem Lebenslauf', DE],
+  ] as const)('%s', (question, page) => {
+    expect(cvRequest(question, page)).toBeNull();
+    expect(planQuestion(question, page).documents).toBeUndefined();
+    expect(asksCvProjects(normalize(question))).toBe(true);
+  });
+});
+
+describe('a wish for a named edition is a file request', () => {
+  it.each([
+    ['I would like the German CV', EN, [DE]],
+    ["I'd like the English resume", DE, [EN]],
+    ['Ich hätte gern den deutschen Lebenslauf', DE, [DE]],
+    ['Ich möchte gern den englischen Lebenslauf', EN, [EN]],
+    ['I would like your CV', EN, [EN, DE]],
+  ] as const)('%s', (question, page, documents) => {
+    const request = cvRequest(question, page);
+    expect(request?.documents).toEqual(documents);
+    expect(request?.fact).toBeUndefined();
+    expect(planQuestion(question, page).action).toBe('document');
+  });
+
+  it('wanting to know about the CV is not a file request', () => {
+    expect(cvRequest('I would like to know what the CV says', EN)).toBeNull();
+  });
+});
+
+describe('an explicit edition that does not exist is not an unspecified one', () => {
+  it.each([
+    ['Send me the CV in Romansh', EN],
+    ['Send me the CV in Korean', EN],
+    ['Send me the CV in Swedish', EN],
+    ['Schick mir den Lebenslauf auf Rätoromanisch', DE],
+    ['Schick mir den Lebenslauf auf Koreanisch', DE],
+    ['Schick mir den Lebenslauf auf Schwedisch', DE],
+  ] as const)('%s: no file, and it says so', (question, page) => {
+    expect(cvRequest(question, page)).toMatchObject({
+      documents: [],
+      unavailable: true,
+    });
+    expect(planQuestion(question, page)).toMatchObject({
+      action: 'document',
+      documents: [],
+      unavailable: true,
+    });
+  });
+
+  it.each([
+    ['And in Swedish?', EN],
+    ['Und auf Schwedisch?', DE],
+    ['What about Korean?', EN],
+  ] as const)('%s after a CV turn stays on the CV', (question, page) => {
+    const plan = planQuestion(question, page, [EN, DE]);
+    expect(plan).toMatchObject({
+      action: 'document',
+      documents: [],
+      unavailable: true,
+    });
+  });
+
+  it('without a CV turn before it, a language alone is not a CV question', () => {
+    expect(planQuestion('And in Swedish?', EN).documents).toBeUndefined();
+  });
+});
+
+describe('a refused edition and a requested one in the same turn', () => {
+  it.each([
+    ["I don't want the CV in German. Please send me the English CV", EN],
+    [
+      'Ich möchte den Lebenslauf nicht auf Deutsch. Bitte schick mir den englischen Lebenslauf',
+      DE,
+    ],
+  ] as const)('%s offers exactly the English file', (question, page) => {
+    const request = cvRequest(question, page);
+    expect(request?.documents).toEqual([EN]);
+    expect(request?.declined).toBeUndefined();
+    expect(request?.fact).toBeUndefined();
+    expect(planQuestion(question, page).documents).toEqual([EN]);
   });
 });

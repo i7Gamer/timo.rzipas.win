@@ -56,6 +56,8 @@ import {
   topicMoreIds,
   type AnswerChoice,
 } from './reviewed-questions';
+import { asksDetail } from './recorded-details';
+import { namesNoEvent } from './requested-attribute';
 import { TOPIC_PROMPTS } from './topics';
 import { CV_DOWNLOADS } from '../../data/cv';
 import { planQuestion } from './clause-plan';
@@ -672,6 +674,8 @@ export function setupAskWork(panel: HTMLElement) {
     pending = undefined;
     pendingChoices = undefined;
     suggestTopics = false;
+    // The conversation a retry would continue is gone with it.
+    retryLine = undefined;
     unknownCount = 0;
     transcript.length = 0;
     for (const reply of observedReplies) outputObserver?.unobserve(reply);
@@ -853,6 +857,10 @@ export function setupAskWork(panel: HTMLElement) {
       chosen && !projectListChosen ? pending?.question : undefined;
     const choseSpelling = chosen && pending?.spelling;
     pending = undefined;
+    // A detail question that names no event ("Wann war das?") asks about
+    // something already said; no page stands in for that answer.
+    const vagueDetail =
+      asksDetail(normalize(line)) && namesNoEvent(normalize(line));
     let question =
       unresolved ??
       (pivot?.[2]
@@ -1065,17 +1073,24 @@ export function setupAskWork(panel: HTMLElement) {
           return;
         }
         pageAnswer =
-          index &&
-          ((choseSpelling
-            ? findSiteContent(question, index, 'overview', focus, publicHistory)
-            : null) ??
-            findSiteContent(
-              next ?? question,
-              index,
-              'related',
-              focus,
-              publicHistory,
-            ));
+          index && !vagueDetail
+            ? ((choseSpelling
+                ? findSiteContent(
+                    question,
+                    index,
+                    'overview',
+                    focus,
+                    publicHistory,
+                  )
+                : null) ??
+              findSiteContent(
+                next ?? question,
+                index,
+                'related',
+                focus,
+                publicHistory,
+              ))
+            : null;
         if ((pageAnswer && canShowSiteImmediately(pageAnswer)) || indexOnly) {
           if (pageAnswer) showSite(reply, pageAnswer, focus);
           else sayMissing(reply, Boolean(index), line);
@@ -1102,7 +1117,9 @@ export function setupAskWork(panel: HTMLElement) {
           showSite(reply, overview);
           return;
         }
-        pageAnswer = overview ?? (index && findSiteContent(question, index));
+        pageAnswer =
+          overview ??
+          (index && !vagueDetail ? findSiteContent(question, index) : null);
       }
       const excerptCount = pageAnswer?.sources.reduce(
         (count, { excerpts }) => count + excerpts.length,

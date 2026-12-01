@@ -11,6 +11,12 @@ export interface Fact {
   partial?: boolean;
   /** Answers only its own narrow question, e.g. “no master’s degree is listed”. */
   explicitOnly?: boolean;
+  /**
+   * Reviewed choices this fact states the reason for, in both languages
+   * ("compact list", "kompakte liste"). Only a why question that names one of
+   * them is answered by the fact's stated reason.
+   */
+  reasons?: readonly string[];
   answer: Record<Locale, string>;
   lead?: Record<Locale, string>;
   evidence: readonly string[];

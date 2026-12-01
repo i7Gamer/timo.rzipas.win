@@ -18,6 +18,17 @@ export const WARM_P95_MS = 1_500;
 export const COLD_MS = 3_000;
 export const INSTANCE = { pid: 4242, startTime: '2026-12-01T10:00:00Z' };
 export const OTHER_INSTANCE = { pid: 4343, startTime: '2026-12-01T10:05:00Z' };
+export const TEMPLATE = 'e'.repeat(64);
+export const HOST = '192.0.2.55:8091';
+/** The identity, source and route fields every releasable phase carries. */
+export const RELEASE_EXTRAS = {
+  collector: 'live',
+  template: { expectedSha256: TEMPLATE, observedSha256: TEMPLATE },
+  evaluatorTransport: 'http',
+  observedSite: { en: 'model', de: 'model' },
+  routes: 'http-local',
+  directRoute: { host: HOST, modelCalls: 1 },
+} as const;
 const PROFILE = { contextTokens: 4096, parallelSlots: 1 };
 
 export const image = (revision: string | null = SHA): RunningImage => ({
@@ -38,15 +49,17 @@ export function evidence(
   const base: PhaseEvidence = {
     phase,
     attemptId: ATTEMPT,
+    collector: 'live',
     requestedSha: SHA,
     checkout: { commit: SHA, status: 'clean' },
     running: { site: image(), gateway: image() },
     target: {
-      host: '192.0.2.55:8091',
+      host: HOST,
       runtime: 'llama-server',
       profile: { requested: PROFILE, observed: { ...PROFILE } },
       launcherEvidence: gate ? true : null,
     },
+    template: { expectedSha256: TEMPLATE, observedSha256: TEMPLATE },
     weights: {
       expectedSha256: WEIGHTS,
       observedSha256: WEIGHTS,
@@ -64,6 +77,10 @@ export function evidence(
       completed: gate ? [...REQUIRED] : [],
       matched: gate ? [...REQUIRED] : [],
     },
+    evaluatorTransport: 'http',
+    observedSite: { en: 'model', de: 'model' },
+    routes: 'http-local',
+    directRoute: { host: HOST, modelCalls: 1 },
     deadline: { selectorMs: SELECTOR_DEADLINE_MS },
     timings: { warmP95Ms: gate ? WARM_P95_MS : null, coldMs: COLD_MS },
     recovery: { recovered: gate ? null : true },
