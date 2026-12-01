@@ -16,15 +16,17 @@ export function modelRuntime(
   return value as ModelRuntime;
 }
 
-/** SHA-256 of the reviewed Qwen3 1.7B GGUF the dev PC start script verifies. */
+/** SHA-256 of the reviewed Gemma 4 E4B GGUF the dev PC start script verifies. */
 export const DEFAULT_LLAMA_MODEL_SHA256 =
-  '3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6';
+  '370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c';
+/** Model name in front of the digest of the default alias. */
+const DEFAULT_LLAMA_MODEL_NAME = 'gemma4-e4b';
 /**
  * The model id llama-server must report (its --alias). The start script sets
  * it only after the GGUF's SHA-256 matched, so the alias is the pin. It is
  * plain ASCII: a look-alike character in a pin would never match.
  */
-export const DEFAULT_LLAMA_ALIAS = `qwen3-1.7b@sha256-${DEFAULT_LLAMA_MODEL_SHA256}`;
+export const DEFAULT_LLAMA_ALIAS = `${DEFAULT_LLAMA_MODEL_NAME}@sha256-${DEFAULT_LLAMA_MODEL_SHA256}`;
 export const MAX_ALIAS_LENGTH = 160;
 // Printable ASCII without spaces.
 const ALIAS = /^[!-~]+$/;

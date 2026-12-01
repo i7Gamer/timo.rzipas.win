@@ -357,7 +357,7 @@ ASK_OLLAMA_URL=http://192.0.2.50:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODE
 With `ASK_MODEL_RUNTIME=llama-server` the evaluator reads the gateway's
 settings: `ASK_LLAMA_URL` (base URL), `ASK_LLAMA_API_KEY_FILE` (a file holding
 the bearer key) and `ASK_LLAMA_MODEL_ALIAS` (the id `/v1/models` must list,
-e.g. `qwen3-1.7b@sha256-<64 hex>`). All three are required. The key is read
+e.g. `gemma4-e4b@sha256-<64 hex>`). All three are required. The key is read
 from the file once and only sent as `Authorization: Bearer`; it is never
 printed, compared or written to a report (`apiKeyFileSet` only says that a
 file was given, and key file paths in the recorded `ASK_*` environment are
@@ -606,22 +606,31 @@ Settings, read once at startup:
   key is never an environment value, and never appears in logs, errors,
   timings or reports, so `printenv` comparisons cannot leak it.
 - `ASK_LLAMA_MODEL_ALIAS`: the model id llama-server must report. Default:
-  `qwen3-1.7b@sha256-3d0b79…6ab6`, the alias of the reviewed 1.7B GGUF
-  (`DEFAULT_LLAMA_MODEL_SHA256` in `llama.ts`). Reports name this alias.
+  `gemma4-e4b@sha256-370c2879…d39c`, the alias of the reviewed Gemma 4 E4B
+  GGUF (`DEFAULT_LLAMA_MODEL_SHA256` in `llama.ts`). Reports name this alias.
+  The former profile was `qwen3-1.7b@sha256-3d0b79…6ab6` with
+  `qwen3-1.7b-ollama.jinja` and `-c 2048`.
 
 **Pin and start-script contract.** llama-server cannot report a file digest, so
 the alias is the pin. The start script on the dev PC must hash the GGUF
 (SHA-256), compare it with the one in the alias, and only then start
 llama-server with `--alias <alias>`, `--api-key-file <file>`, `--jinja`,
-`--chat-template-file deploy/llama/qwen3-1.7b-ollama.jinja`, `-c 2048`, `-np 1`, `-ngl 99` and the fixed port 8091. Before every call the gateway requires `/v1/models`
+`--chat-template-file deploy/llama/gemma4-plain.jinja`, `-c 4096`, `-np 1`, `-ngl 99` and the fixed port 8091. The script raises its own
+priority to High before it hashes the GGUF (Task Scheduler starts it at
+BelowNormal, where hashing starved while the CPU was busy). Before every call the gateway requires `/v1/models`
 to list exactly that id; a different or missing id is a failure like an
 unpinned Ollama model.
 
-**Template.** Ollama renders qwen3:1.7b with its own template, which differs
-from the GGUF's (blank line after `system`, ` /no_think` on the last user turn,
-empty think block). `deploy/llama/qwen3-1.7b-ollama.jinja` reproduces it, so
-both runtimes see the same prompt. llama-server measured faster than Ollama at
-equal accuracy on the dev PC (Nov 2026).
+**Template.** `deploy/llama/gemma4-plain.jinja` renders Gemma 4 turns
+(`<bos><|turn>role\n…<turn|>\n`, assistant is `model`) and ends the prompt at
+`<|turn>model\n`, exactly as Ollama's renderer does. It has no empty thought
+channel (`<|channel>thought\n<channel|>`): with it E4B selected slots Ollama's
+prompt leaves empty and set `incomplete=true`. Without thinking markers
+llama-server applies the grammar from the first token. Prompt token counts and
+selector decisions match Ollama (10/10 questions, three runs each). The GGUF's
+own template lets the model think first, so it is not used. The former
+`deploy/llama/qwen3-1.7b-ollama.jinja` (Ollama's qwen3:1.7b prompt) stays for
+that profile. Dev set on the dev PC (Dec 2026): 91/120 (EN 47/60, DE 44/60).
 
 **Differences.** llama-server never unloads the model, so `ASK_KEEP_MODEL_WARM`
 does not apply. `ASK_WARMUP` and `ASK_TIMINGS` work for both; timings and

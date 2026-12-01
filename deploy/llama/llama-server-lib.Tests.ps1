@@ -70,6 +70,38 @@ Describe 'New-ServerStartInfo' {
   }
 }
 
+Describe 'Set-ProcessPriority' {
+  BeforeAll {
+    $script:Child = {
+      $pwsh = (Get-Process -Id $PID).Path
+      [Diagnostics.Process]::Start($pwsh, '-NoProfile -Command Start-Sleep -Seconds 30')
+    }
+  }
+  It 'raises a process from BelowNormal to High and reports the result' {
+    $child = & $script:Child
+    try {
+      $child.PriorityClass = 'BelowNormal'
+      $result = Set-ProcessPriority -Process $child -Priority 'High'
+      $result | Should -Be 'High'
+      $child.Refresh()
+      $child.PriorityClass | Should -Be 'High'
+    } finally { $child.Kill() }
+  }
+  It 'leaves a process that already has the priority unchanged' {
+    $child = & $script:Child
+    try {
+      $child.PriorityClass = 'High'
+      Set-ProcessPriority -Process $child -Priority 'High' | Should -Be 'High'
+    } finally { $child.Kill() }
+  }
+  It 'rejects an unknown priority name' {
+    $child = & $script:Child
+    try {
+      { Set-ProcessPriority -Process $child -Priority 'Turbo' } | Should -Throw
+    } finally { $child.Kill() }
+  }
+}
+
 Describe 'Get-Sha256Check' {
   BeforeEach {
     $script:File = Join-Path ([IO.Path]::GetTempPath()) "sha-$([guid]::NewGuid()).bin"

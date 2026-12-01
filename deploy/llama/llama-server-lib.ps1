@@ -32,6 +32,17 @@ function New-ServerStartInfo {
   $psi
 }
 
+function Set-ProcessPriority {
+  param(
+    [Diagnostics.Process]$Process,
+    [ValidateSet('Idle', 'BelowNormal', 'Normal', 'AboveNormal', 'High', 'RealTime')]
+    [string]$Priority
+  )
+  $Process.PriorityClass = $Priority
+  $Process.Refresh()
+  [string]$Process.PriorityClass
+}
+
 function Get-Sha256Check {
   param([string]$Path, [string]$Expected)
   $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()

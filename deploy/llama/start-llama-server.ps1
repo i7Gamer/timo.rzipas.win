@@ -1,6 +1,6 @@
-# Starts the production Ask selector runtime (llama-server) on the dev PC.
-# Layout (same folder as this script): bin\, models\, logs\, llama-api-key,
-# qwen3-1.7b-ollama.jinja, llama-server-lib.ps1. Refuses to start when the GGUF
+# Starts the production Ask selector runtime (llama-server, Gemma 4 E4B) on the dev PC.
+# Layout (same folder as this script): bin\, models\gemma4-e4b.gguf, logs\, llama-api-key,
+# gemma4-plain.jinja, llama-server-lib.ps1. Refuses to start when the GGUF
 # hash does not match or the port is held by something other than the verified
 # instance. It never picks another port.
 # Exit codes: 0 = server stopped cleanly or the verified instance already runs,
@@ -12,9 +12,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$ExpectedGgufSha256 = '3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6'
-$ModelAlias = "qwen3-1.7b@sha256-$ExpectedGgufSha256"
-$ContextTokens = 2048
+$ExpectedGgufSha256 = '370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c'
+$ModelAlias = "gemma4-e4b@sha256-$ExpectedGgufSha256"
+$ContextTokens = 4096
 $ParallelSlots = 1
 $GpuLayersAll = 99
 $LogKeepCount = 10
@@ -27,8 +27,10 @@ $ServerPriority = 'High'
 $Root = $PSScriptRoot
 . (Join-Path $Root 'llama-server-lib.ps1')
 $Exe = Join-Path $Root 'bin\llama-server.exe'
-$Gguf = Join-Path $Root 'models\qwen3-1.7b.gguf'
-$Template = Join-Path $Root 'qwen3-1.7b-ollama.jinja'
+$Gguf = Join-Path $Root 'models\gemma4-e4b.gguf'
+# Plain Gemma 4 turn format without the empty thought channel: with it the model
+# selects slots Ollama's prompt leaves empty (see services/ask/README.md).
+$Template = Join-Path $Root 'gemma4-plain.jinja'
 $KeyFile = Join-Path $Root 'llama-api-key'
 $LogDir = Join-Path $Root 'logs'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -43,6 +45,10 @@ function Stop-Refused([string]$Reason) {
   Write-Log "REFUSED: $Reason"
   exit 1
 }
+
+# Task Scheduler starts this script at BelowNormal as well; hashing the 5 GB GGUF
+# at that priority starved for minutes while the CPU was at 100%.
+Set-ProcessPriority -Process ([Diagnostics.Process]::GetCurrentProcess()) -Priority $ServerPriority | Out-Null
 
 Get-ChildItem $LogDir -Filter 'start-*.log' | Sort-Object LastWriteTime -Descending |
   Select-Object -Skip $LogKeepCount | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -72,7 +78,7 @@ $serverArgs = Get-LlamaServerArguments -Gguf $Gguf -Alias $ModelAlias -Template 
   -ParallelSlots $ParallelSlots -GpuLayers $GpuLayersAll
 Write-Log "starting $Exe on port $Port (alias $ModelAlias)"
 $process = [Diagnostics.Process]::Start((New-ServerStartInfo -Exe $Exe -Arguments $serverArgs))
-$process.PriorityClass = $ServerPriority
+Set-ProcessPriority -Process $process -Priority $ServerPriority | Out-Null
 $logFiles = foreach ($stream in @(
     @($process.StandardOutput.BaseStream, "server-$Stamp.out.log"),
     @($process.StandardError.BaseStream, "server-$Stamp.err.log"))) {

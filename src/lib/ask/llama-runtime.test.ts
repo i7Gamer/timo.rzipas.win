@@ -87,8 +87,11 @@ describe('ASK_LLAMA_URL', () => {
 describe('ASK_LLAMA_MODEL_ALIAS', () => {
   it('pins the SHA-256 of the reviewed GGUF by default', () => {
     expect(DEFAULT_LLAMA_MODEL_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(DEFAULT_LLAMA_MODEL_SHA256).toBe(
+      '370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c',
+    );
     expect(DEFAULT_LLAMA_ALIAS).toBe(
-      'qwen3-1.7b@sha256-3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6',
+      'gemma4-e4b@sha256-370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c',
     );
     expect(llamaModelAlias({})).toBe(DEFAULT_LLAMA_ALIAS);
     expect(llamaModelAlias({ ASK_LLAMA_MODEL_ALIAS: '' })).toBe(
@@ -99,7 +102,7 @@ describe('ASK_LLAMA_MODEL_ALIAS', () => {
   it('is plain ASCII, built from the SHA-256 constant', () => {
     expect(DEFAULT_LLAMA_ALIAS).toMatch(/^[!-~]+$/);
     expect(DEFAULT_LLAMA_ALIAS).toBe(
-      'qwen3-1.7b@sha256-' + DEFAULT_LLAMA_MODEL_SHA256,
+      'gemma4-e4b@sha256-' + DEFAULT_LLAMA_MODEL_SHA256,
     );
   });
 
