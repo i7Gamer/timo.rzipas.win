@@ -434,6 +434,19 @@ export function createGateway({
   return server;
 }
 
+/**
+ * The selector deadline the gateway accepts: unset (its default), the reviewed
+ * 6,000 ms, or the experimental 8,000 ms. A release attests exactly 6,000 ms
+ * separately, in its receipt.
+ */
+export function parseSelectorTimeout(value: string | undefined) {
+  if (!value) return undefined;
+  const allowed = [UPSTREAM_TIMEOUT, EXPERIMENTAL_SELECTOR_TIMEOUT_MS];
+  if (!allowed.map(String).includes(value))
+    throw new Error('ASK_SELECTOR_TIMEOUT_MS must be 6000 or 8000');
+  return Number(value);
+}
+
 if (import.meta.main) {
   const { ASK_ORIGIN } = process.env;
   // The container has a private interface to nginx and shares Ollama's
@@ -443,15 +456,9 @@ if (import.meta.main) {
     throw new Error('Set ASK_ORIGIN to the site origin in container mode');
   if (container && graniteLocal)
     throw new Error('The Granite profile requires a native loopback gateway');
-  const configuredTimeout = process.env.ASK_SELECTOR_TIMEOUT_MS;
-  if (
-    configuredTimeout &&
-    ![
-      String(UPSTREAM_TIMEOUT),
-      String(EXPERIMENTAL_SELECTOR_TIMEOUT_MS),
-    ].includes(configuredTimeout)
-  )
-    throw new Error('ASK_SELECTOR_TIMEOUT_MS must be 6000 or 8000');
+  const configuredTimeout = parseSelectorTimeout(
+    process.env.ASK_SELECTOR_TIMEOUT_MS,
+  );
   const bind = container ? '0.0.0.0' : LOOPBACK;
   const privatePets =
     !container && !ASK_ORIGIN && graniteLocal
@@ -466,7 +473,7 @@ if (import.meta.main) {
     origins: ASK_ORIGIN ? [ASK_ORIGIN] : LOCAL_ORIGINS,
     rank: graniteLocal ? rankWithGranite : undefined,
     privatePets: privatePets ?? undefined,
-    selectorTimeout: configuredTimeout ? Number(configuredTimeout) : undefined,
+    selectorTimeout: configuredTimeout,
     warmup: process.env.ASK_WARMUP === 'on' ? warmSelector : undefined,
   }).listen(localPorts.gateway, bind, () =>
     console.log('Ask gateway on http://' + bind + ':' + localPorts.gateway),

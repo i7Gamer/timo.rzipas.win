@@ -33,6 +33,8 @@ const image = (id = IMAGE_ID, revision: string | null = SHA): RunningImage => ({
 
 const gateEvidence = (): PhaseEvidence => ({
   phase: 'gate',
+  attemptId: 'attempt-test',
+  deadline: { selectorMs: 6_000 },
   requestedSha: SHA,
   checkout: { commit: SHA, status: 'clean' },
   running: { site: image(), gateway: image() },
@@ -75,6 +77,7 @@ function release(
 ) {
   const order: string[] = [];
   return runRelease({
+    attemptId: 'attempt-test',
     runPhase: async (phase: PhaseName) => {
       order.push(`start:${phase}`);
       await Promise.resolve();
@@ -281,12 +284,27 @@ describe('runRelease', () => {
     expect(receipt.releasable).toBe(true);
   });
 
-  it('does not mistake an unobserved recovery weight for a mismatch', async () => {
+  it('does not mistake an unobserved recovery weight for a mismatch when the process is the same', async () => {
+    const instance = { pid: 4242, startTime: '2026-12-01T10:00:00Z' };
+    const withInstance = (e: PhaseEvidence): PhaseEvidence => ({
+      ...e,
+      backend: { ...e.backend, instance },
+    });
+    const { receipt } = await release(withInstance, (e) => ({
+      ...withInstance(e),
+      weights: { ...e.weights, observedSha256: null },
+    }));
+    expect(receipt.releasable).toBe(true);
+  });
+
+  it('blocks an unobserved recovery weight when the process cannot be shown to be the gate’s', async () => {
     const { receipt } = await release(undefined, (e) => ({
       ...e,
       weights: { ...e.weights, observedSha256: null },
     }));
-    expect(receipt.releasable).toBe(true);
+    expect(receipt.blockers.join('\n')).toMatch(
+      /recovery phase: the weights were not observed/,
+    );
   });
 
   it('rejects a report labelled as the wrong phase', async () => {

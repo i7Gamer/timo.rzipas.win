@@ -64,6 +64,7 @@ const en = {
   'ask.newChat': 'New chat',
   'ask.wait': 'Let me look…',
   'ask.offline': 'I had trouble looking that up. Try again in a moment.',
+  'ask.retry': 'Try again',
   'ask.partial': 'The sources only support part of an answer.',
   'ask.related': 'Related detail from the site.',
   'ask.seePage':
@@ -232,6 +233,7 @@ const de: Partial<Record<UIKey, string>> = {
   'ask.wait': 'Ich schaue nach…',
   'ask.offline':
     'Da ist beim Nachschauen etwas schiefgelaufen. Versuch es gleich noch einmal.',
+  'ask.retry': 'Noch einmal versuchen',
   'ask.partial': 'Die Quellen belegen nur einen Teil der Antwort.',
   'ask.related': 'Passende Information von der Website.',
   'ask.seePage':

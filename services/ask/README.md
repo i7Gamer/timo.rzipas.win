@@ -611,15 +611,38 @@ Settings, read once at startup:
   The former profile was `qwen3-1.7b@sha256-3d0b79…6ab6` with
   `qwen3-1.7b-ollama.jinja` and `-c 2048`.
 
+**Profiles.** One versioned JSON file per runtime in `deploy/llama/profiles/`
+(`gemma4-e4b.json`, `qwen3-1.7b.json`) holds every setting of a launch, and the
+start script holds none: `schemaVersion` (1), `name`, `backend`
+(`llama-server`), `ggufFile`, `ggufSha256`, `alias`, `template`,
+`templateSha256`, `contextTokens`, `parallelSlots`, `gpuLayers` and `priority`.
+`start-llama-server.ps1 -Profile <name>` (default `gemma4-e4b`) refuses a
+missing or unknown field, a wrong type, a file name that leaves the install
+folder, and an alias that is not `<name>@sha256-<ggufSha256>`. Gemma runs with
+context 4096 and one slot, Qwen with 2048 and one slot, both with `-ngl 99` at
+High priority. The profiles are read by the evaluator too, so they are the one
+source of these numbers.
+
 **Pin and start-script contract.** llama-server cannot report a file digest, so
-the alias is the pin. The start script on the dev PC must hash the GGUF
-(SHA-256), compare it with the one in the alias, and only then start
-llama-server with `--alias <alias>`, `--api-key-file <file>`, `--jinja`,
-`--chat-template-file deploy/llama/gemma4-plain.jinja`, `-c 4096`, `-np 1`, `-ngl 99` and the fixed port 8091. The script raises its own
-priority to High before it hashes the GGUF (Task Scheduler starts it at
-BelowNormal, where hashing starved while the CPU was busy). Before every call the gateway requires `/v1/models`
-to list exactly that id; a different or missing id is a failure like an
-unpinned Ollama model.
+the alias is the pin. The start script on the dev PC hashes the GGUF and the
+chat template (SHA-256), refuses to start when either differs from the profile,
+and only then starts llama-server with `--alias <alias>`, `--api-key-file
+<file>`, `--jinja`, `--chat-template-file <template>`, `-c`, `-np` and `-ngl`
+from the profile and the fixed port 8091. It raises its own priority to the
+profile's before it hashes (Task Scheduler starts it at BelowNormal, where
+hashing starved while the CPU was busy). Before every call the gateway requires
+`/v1/models` to list exactly that id; a different or missing id is a failure
+like an unpinned Ollama model.
+
+**Reuse.** The script leaves a running server alone only when it is the process
+it launched itself. At start it writes `launch-record.json` (PID, process start
+time, profile name and profile file digest; no secrets). A listener on 8091 is
+reused only if its exe and alias match, the record names the same PID and
+start time (a reused PID has another start time), the record's profile name and
+digest are the current profile's, and the running template, `-c`, `-np`, `-ngl`
+and priority equal the profile. Anything else, including a server with the
+right alias but no record, is refused with the reason in the start log, never
+reused on the alias alone, and the script never picks another port.
 
 **Template.** `deploy/llama/gemma4-plain.jinja` renders Gemma 4 turns
 (`<bos><|turn>role\n…<turn|>\n`, assistant is `model`) and ends the prompt at
@@ -630,7 +653,7 @@ llama-server applies the grammar from the first token. Prompt token counts and
 selector decisions match Ollama (10/10 questions, three runs each). The GGUF's
 own template lets the model think first, so it is not used. The former
 `deploy/llama/qwen3-1.7b-ollama.jinja` (Ollama's qwen3:1.7b prompt) stays for
-that profile. Dev set on the dev PC (Dec 2026): 91/120 (EN 47/60, DE 44/60).
+that profile. Latest dev-PC run (1 Dec 2026, `.local-ask/g3-dev.json` / `g3-old.json`): dev set 93/120 (EN 49, DE 44), old set 88/88. An author-reported native run, not a packaged receipt.
 
 **Differences.** llama-server never unloads the model, so `ASK_KEEP_MODEL_WARM`
 does not apply. `ASK_WARMUP` and `ASK_TIMINGS` work for both; timings and

@@ -60,6 +60,16 @@ const INTENT_PHRASES: Record<
       files: [],
       answer: 'C1 (Cambridge CAE)',
     },
+    {
+      question: 'Give me the German CV and tell me which languages are in it',
+      files: ['de'],
+      answer: 'C1 (Cambridge CAE)',
+    },
+    {
+      question: "Don't send me your CV. Which languages do you speak?",
+      files: [],
+      answer: 'C1 (Cambridge CAE)',
+    },
   ],
   de: [
     {
@@ -72,6 +82,18 @@ const INTENT_PHRASES: Record<
     },
     {
       question: 'Welche Sprachen stehen im Lebenslauf?',
+      files: [],
+      answer: 'Niveau C1 (Cambridge CAE)',
+    },
+    {
+      question:
+        'Gib mir den deutschen Lebenslauf und sag mir, welche Sprachen darin stehen',
+      files: ['de'],
+      answer: 'Niveau C1 (Cambridge CAE)',
+    },
+    {
+      question:
+        'Schick mir deinen Lebenslauf nicht. Welche Sprachen sprichst du?',
       files: [],
       answer: 'Niveau C1 (Cambridge CAE)',
     },

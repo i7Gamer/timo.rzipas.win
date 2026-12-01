@@ -35,12 +35,12 @@ describe('latencyReport', () => {
     expect(latencyLines(report)[0]).toMatch(/over the 4000 ms gate/);
   });
 
-  it('counts exactly the target as meeting it', () => {
+  it('does not count exactly the target as meeting it', () => {
     const report = latencyReport({
       warmP95Ms: TARGET_WARM_P95_MS,
       coldMs: COLD,
     });
-    expect(report.meetsTarget).toBe(true);
+    expect(report.meetsTarget).toBe(false);
   });
 
   it('says not measured without a warm value', () => {
@@ -49,8 +49,9 @@ describe('latencyReport', () => {
     expect(report.meetsGate).toBeNull();
     expect(latencyLines(report)).toEqual([
       'warm p95: not measured',
-      'cold, first request after ready: not measured',
+      'cold, restart to ready: not measured',
       'cold, restart to first answer: not measured',
+      'cold, first request after ready: not measured',
     ]);
   });
 
@@ -63,7 +64,7 @@ describe('latencyReport', () => {
     expect(report.coldAfterReadyMs).toBe(COLD);
     expect(report.coldRestartToAnswerMs).toBe(RESTART);
     expect(latencyLines(report).join('\n')).toMatch(
-      /after ready: 3000 ms[\s\S]*restart to first answer: 9000 ms/,
+      /restart to first answer: 9000 ms[\s\S]*first request after ready: 3000 ms/,
     );
   });
 });

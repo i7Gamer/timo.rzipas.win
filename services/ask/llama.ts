@@ -139,6 +139,14 @@ const count = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? value : 0;
 const toNs = (ms: number) => Math.round(ms * NS_PER_MS);
 
+/** Message fields llama-server fills with a model's reasoning text. */
+const REASONING_FIELDS = ['reasoning_content', 'reasoning'] as const;
+const hasReasoning = (message: Record<string, unknown>) =>
+  REASONING_FIELDS.some((field) => {
+    const text = message[field];
+    return typeof text === 'string' && text.trim() !== '';
+  });
+
 /** Rewrites a llama-server completion in the shape of an Ollama chat reply. */
 export function llamaToOllamaResponse(reply: unknown) {
   const top = record(reply);
@@ -153,6 +161,9 @@ export function llamaToOllamaResponse(reply: unknown) {
     typeof choice.finish_reason !== 'string'
   )
     throw new Error('Invalid local model response');
+  // The shipped template disables thinking; reasoning text means a different
+  // template or settings are active. Its content is never put in the error.
+  if (hasReasoning(message)) throw new Error('Local model returned reasoning');
   const usage = record(top.usage);
   const timings = record(top.timings);
   const promptMs = count(timings?.prompt_ms);

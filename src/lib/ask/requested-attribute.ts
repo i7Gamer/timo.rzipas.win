@@ -322,6 +322,22 @@ export function supportsRequest(
     : !namesUnsupportedQualifier(terms, vocabulary);
 }
 
+/** Words that open a prepositional phrase naming a place or owner, not a relation. */
+const placeMarkers = new Set('in on at of for von im am bei fuer'.split(' '));
+
+/** The question without its prepositional phrases ("in the browser", "von Timos Bachelorarbeit"). */
+function withoutPlaces(terms: string) {
+  const kept: string[] = [];
+  let open = false;
+  for (const word of terms.split(' ')) {
+    if (placeMarkers.has(word)) open = true;
+    // The place is the first content word after its marker.
+    else if (open && !eventFunctionWords.has(word)) open = false;
+    else if (!open) kept.push(word);
+  }
+  return kept.join(' ');
+}
+
 /** Verbs that only link a subject to the object a yes/no question asks about. */
 const relationVerbs = new Set(
   (
@@ -343,13 +359,24 @@ export function namesUnestablishedRelation(
   ids: readonly string[],
   relations: readonly string[] = [],
 ) {
-  // A question that requests a noun is judged by that noun.
-  if (requestedWords(terms).length) return false;
   const vocabulary = [...supportedVocabulary(ids), ...relations];
-  return contentWords(terms, eventFunctionWords).some(
+  // The requested noun is judged by `supportsRequest`; the rest of the
+  // question ("… that require a subscription") is its relation, judged here.
+  // Qualifiers and places ("of the thesis", "in the browser") are not.
+  const requested = requestedWords(terms);
+  const words = requested.length
+    ? withoutPlaces(
+        terms.slice(fronted.exec(terms)?.[0].length ?? 0).replace(opening, ''),
+      )
+    : terms;
+  return contentWords(words, eventFunctionWords).some(
     (word) =>
-      !relationVerbs.has(word) &&
+      ![...relationVerbs].some((verb) => sameWord(word, verb)) &&
       !statesNumber.test(word) &&
+      !qualifiers.test(word) &&
+      // "wurde … geschrieben" restates the requested attribute (the language).
+      !(requested.length && participle.test(word)) &&
+      !requested.some((noun) => sameWord(word, noun)) &&
       !vocabulary.some((known) => sameWord(word, known)),
   );
 }

@@ -70,7 +70,8 @@ import {
   ROUTE_CONTROL_FLAG,
   ROUTE_CONTROL_IPC,
 } from './release-route.ts';
-import { CANDIDATE_FLAG } from './release-run.ts';
+import { ATTEMPT_FLAG, CANDIDATE_FLAG } from './release-run.ts';
+import { assertReleaseSuite } from './suite-selection.ts';
 import { browserRequest, identityFromEnvironment } from './transport.ts';
 import heldOut from './held-out.json' with { type: 'json' };
 import paraphrases from './paraphrases.json' with { type: 'json' };
@@ -78,12 +79,15 @@ import questions from './questions.json' with { type: 'json' };
 import routing from './routing.json' with { type: 'json' };
 import { assertRoutingExpectations } from '../../src/lib/ask/routing-gate.ts';
 import {
+  callTimings,
   coldGate,
+  coldPreferenceNotes,
   gateLabel,
   MODEL_GATE,
   modelGate,
   publishedPortMatches,
   RECOVERY_DEADLINE_MS,
+  selectorDeadlineFromEnv,
   type ColdMeasurement,
   type ColdProbe,
   type RecoverySample,
@@ -107,7 +111,7 @@ import {
   modelSettingsEnv,
   modelSettings,
   readApiKey,
-  EXPECTED_LLAMA_PROFILE,
+  expectedProfileFor,
   restartAndWait,
   runInstanceProbe,
   runRestartCommand,
@@ -228,6 +232,9 @@ if ((coldOnly || warmOnly || suiteOnly) && !httpOrigin)
   throw new Error('The packaged check options require --http');
 const gate = process.argv.includes('--gate');
 const recovery = process.argv.includes('--recovery');
+// A release phase credits only its own manifest; a suite switch changes
+// nothing it credits, so it is refused before anything runs.
+assertReleaseSuite(process.argv.slice(2));
 // Recovery runs alone so earlier requests do not use up its quota.
 if (recovery && (gate || coldOnly || warmOnly || suiteOnly))
   throw new Error('--recovery runs on its own');
@@ -796,7 +803,7 @@ async function restartLlamaServer(
       }),
     api: llamaApi({ url: llama.url, key: llamaKey }),
     alias: llama.alias,
-    expectedProfile: EXPECTED_LLAMA_PROFILE,
+    expectedProfile: expectedProfileFor(llama.alias),
     timeoutMs: COLD_RESTART_READY_TIMEOUT_MS,
     pollMs: COLD_RESTART_POLL_MS,
     sleep: (ms) => delay(ms),
@@ -1300,7 +1307,13 @@ const phaseEvidence: PhaseEvidence | null =
         const live = await observedLlamaProfile();
         const profile: ProfileEvidence = llama
           ? {
-              requested: { alias: llama.alias, ...EXPECTED_LLAMA_PROFILE },
+              requested: {
+                alias: llama.alias,
+                contextTokens:
+                  expectedProfileFor(llama.alias)?.contextTokens ?? null,
+                parallelSlots:
+                  expectedProfileFor(llama.alias)?.parallelSlots ?? null,
+              },
               observed: {
                 alias: live?.alias ?? null,
                 contextTokens: live?.contextTokens ?? null,
@@ -1311,8 +1324,14 @@ const phaseEvidence: PhaseEvidence | null =
               requested: { contextTokens: SELECTOR_CONTEXT_TOKENS },
               observed: { contextTokens: ollamaContext(ps, ollama.model) },
             };
+        const gatewayEnv = resetProject
+          ? await output(compose('exec', '-T', 'ask', 'printenv')).catch(
+              () => null,
+            )
+          : null;
         return {
           phase,
+          attemptId: flagValue(process.argv, ATTEMPT_FLAG),
           requestedSha: flagValue(process.argv, CANDIDATE_FLAG) ?? null,
           checkout: await checkoutIdentity(),
           running: {
@@ -1365,8 +1384,15 @@ const phaseEvidence: PhaseEvidence | null =
             matched: rows.filter(({ match }) => match).map(({ key }) => key),
           },
           suite: describeSuite(requiredFixtureKeys),
+          // The Ask mode that ran, and the route(s) the final answers took.
+          askMode: mode,
+          finalRoute: [...new Set(rows.map(({ route }) => route))].join(','),
+          deadline: { selectorMs: selectorDeadlineFromEnv(gatewayEnv) },
+          calls: callTimings(rows),
+          notes: coldMeasurement ? coldPreferenceNotes(coldMeasurement) : [],
           timings: {
             warmP95Ms: gateResult?.p95Ms ?? null,
+            restartToReadyMs: coldMeasurement?.runtimeRestartToReadyMs ?? null,
             coldMs: coldMeasurement?.cold?.ms ?? null,
             coldRestartToAnswerMs: coldMeasurement?.restartToAnswerMs ?? null,
           },

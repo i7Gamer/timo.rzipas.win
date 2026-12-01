@@ -15,11 +15,26 @@ const wantsToHave =
   /\b(?:(?:can|could|may|might) i|(?:kann|koennte|darf|duerfte|kaeme) ich|i (?:d|would) like(?: to)?|i (?:want|need)(?: to)?|ich (?:moechte|brauche|haette gern\w*|will))\b/;
 const haveVerb = /\b(?:have|haben|receive|bekommen|erhalten)\b/;
 const acquires = (text: string) =>
-  acquireVerb.test(text) || (wantsToHave.test(text) && haveVerb.test(text));
+  acquireVerb.test(text) ||
+  (wantsToHave.test(text) && (haveVerb.test(text) || fileWord.test(text)));
 
 const english = /\b(?:english|englisch\w*)\b/;
 const german = /\b(?:german|deutsch\w*)\b/;
 const both = /\b(?:both|beide\w*)\b/;
+/** "in both languages": the edition, not a question about Timo's languages. */
+const editionOfAll =
+  /\b(?:in|auf)\s+(?:both|all|beiden?|allen?)\s+(?:languages|sprachen)\b/;
+/** Languages the CV does not exist in: no file, and the reply says so. */
+const otherLanguage =
+  /\b(?:french|spanish|italian|portuguese|dutch|polish|russian|chinese|japanese|turkish|arabic|franzoesisch\w*|spanisch\w*|italienisch\w*|portugiesisch\w*|niederlaendisch\w*|polnisch\w*|russisch\w*|chinesisch\w*|japanisch\w*|tuerkisch\w*|arabisch\w*)\b/;
+/** "Don't send me the CV", "Bitte keinen Lebenslauf schicken": the file is refused. */
+const refusedLead =
+  /^(?:(?:please|bitte) )?(?:do not|don t|dont|never)\b|\bkein\w*\b/;
+const trailingNegation = /\b(?:nicht|nie)$/;
+/** "…which languages are in it": a pronoun that stands for the file just named. */
+const inItEn = /\b(?:in|on|from) (?:it|that|them)\b/i;
+const itEn = /\bit\b/i;
+const inItDe = /\b(?:darin|drin|daraus)\b/i;
 
 const ALL_FILES: readonly Locale[] = ['en', 'de'];
 /** "Where is the German CV?": asks for the file's place, not its content. */
@@ -50,6 +65,8 @@ export type CvClause =
       languages: Locale[];
       /** The languages the visitor ruled out ("but not the German one"). */
       excluded: Locale[];
+      /** A language the CV does not exist in was named ("in French"). */
+      unsupported: boolean;
     }
   | { type: 'fact'; text: string };
 
@@ -59,6 +76,10 @@ export type CvRequest = {
    * when the request excludes every file.
    */
   documents: Locale[];
+  /** The visitor refused the file ("Don't send me the CV"): offer none. */
+  declined?: true;
+  /** Only languages the CV does not exist in were named: no file exists. */
+  unavailable?: true;
   /** The ordered document and fact clauses of the turn. */
   clauses: CvClause[];
   /**
@@ -69,13 +90,20 @@ export type CvRequest = {
 };
 
 const mentioned = (text: string): Locale[] => {
-  if (both.test(text)) return [...ALL_FILES];
+  if (both.test(text) || editionOfAll.test(text)) return [...ALL_FILES];
   return ALL_FILES.filter((file) =>
     (file === 'en' ? english : german).test(text),
   );
 };
 
 const terminated = (text: string) => text.replace(/[.?!;\s]+$/, '') + '?';
+
+/** The clause with a pronoun for the file just named replaced by the CV. */
+const resolveFileReference = (clause: string) => {
+  if (inItDe.test(clause)) return clause.replace(inItDe, 'im Lebenslauf');
+  if (inItEn.test(clause)) return clause.replace(inItEn, 'in the CV');
+  return clause.replace(itEn, 'the CV');
+};
 
 /**
  * Per clause: a file request or something else (a fact question). The
@@ -90,6 +118,7 @@ export function cvRequest(
 ): CvRequest | null {
   const clauses: CvClause[] = [];
   let previousWasFile = false;
+  let declined = false;
   const parts = questionClauses(question).flatMap((part) =>
     part.split(extraBreak),
   );
@@ -100,8 +129,26 @@ export function cvRequest(
     const excluded = tail ? mentioned(tail[0]) : [];
     const languages = mentioned(kept);
     const handsOver = acquires(kept) || whereIs.test(kept);
+    // "in both languages" names the edition; it is not a question.
+    const content = kept.replace(editionOfAll, ' ');
+    const refuses =
+      cv.test(text) &&
+      acquires(text) &&
+      (refusedLead.test(text) || trailingNegation.test(text));
+    if (refuses) {
+      declined = true;
+      previousWasFile = false;
+      // "Do not send me the CV, which languages do you speak?": the rest asks.
+      const rest = clause
+        .split(/\s*,\s+/)
+        .slice(1)
+        .join(', ')
+        .trim();
+      if (rest) clauses.push({ type: 'fact', text: rest });
+      continue;
+    }
     const asksFile: boolean = cv.test(kept)
-      ? !factSignal.test(kept) &&
+      ? !factSignal.test(content) &&
         (handsOver ||
           startsWithDownload.test(kept) ||
           (existsAsFile.test(kept) && fileWord.test(kept)) ||
@@ -109,26 +156,46 @@ export function cvRequest(
       : previousWasFile &&
         languages.length > 0 &&
         handsOver &&
-        !factSignal.test(kept);
+        !factSignal.test(content);
+    const followsFile = previousWasFile;
     previousWasFile = asksFile;
-    if (asksFile) clauses.push({ type: 'document', languages, excluded });
-    else if (clause.trim())
+    if (asksFile)
+      clauses.push({
+        type: 'document',
+        languages,
+        excluded,
+        unsupported: otherLanguage.test(kept),
+      });
+    else if (clause.trim()) {
+      const text = clause.trim().replace(questionLeadIn, '');
       clauses.push({
         type: 'fact',
-        text: clause.trim().replace(questionLeadIn, ''),
+        text: followsFile ? resolveFileReference(text) : text,
       });
+    }
   }
   const requests = clauses.filter(
     (clause): clause is Extract<CvClause, { type: 'document' }> =>
       clause.type === 'document',
   );
-  if (!requests.length) return null;
+  if (!requests.length) {
+    const asked = clauses.flatMap((clause) =>
+      clause.type === 'fact' ? [clause.text] : [],
+    );
+    return declined && asked.length
+      ? { documents: [], declined: true, clauses, fact: asked.join(' ') }
+      : null;
+  }
   const named = new Set(requests.flatMap(({ languages }) => languages));
   const ruledOut = new Set(requests.flatMap(({ excluded }) => excluded));
   const wanted = named.size
     ? ALL_FILES.filter((file) => named.has(file))
     : [pageLocale, ...ALL_FILES.filter((file) => file !== pageLocale)];
-  const documents = wanted.filter((file) => !ruledOut.has(file));
+  const unavailable =
+    !named.size && requests.some(({ unsupported }) => unsupported);
+  const documents = unavailable
+    ? []
+    : wanted.filter((file) => !ruledOut.has(file));
   const factTexts = clauses.flatMap((clause) =>
     clause.type === 'fact' ? [clause.text] : [],
   );
@@ -137,7 +204,12 @@ export function cvRequest(
       index < factTexts.length - 1 ? terminated(text) : text,
     )
     .join(' ');
-  return { documents, clauses, ...(fact ? { fact } : {}) };
+  return {
+    documents,
+    ...(unavailable ? { unavailable: true as const } : {}),
+    clauses,
+    ...(fact ? { fact } : {}),
+  };
 }
 
 /**

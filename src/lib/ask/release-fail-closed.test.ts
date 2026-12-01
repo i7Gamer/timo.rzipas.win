@@ -28,6 +28,8 @@ const evidence = (
   backend: Partial<PhaseEvidence['backend']> = {},
 ): PhaseEvidence => ({
   phase,
+  attemptId: 'attempt-test',
+  deadline: { selectorMs: 6_000 },
   requestedSha: SHA,
   checkout: { commit: SHA, status: 'clean' },
   running: { site: IMAGE, gateway: IMAGE },
@@ -113,6 +115,7 @@ describe('phase exit status', () => {
 describe('runRelease keeps a failed phase failed', () => {
   const run = (exits: Record<PhaseName, number | null>) =>
     runRelease({
+      attemptId: 'attempt-test',
       runPhase: async (phase): Promise<PhaseRun> => ({
         evidence: evidence(phase),
         exitCode: exits[phase],
@@ -133,6 +136,7 @@ describe('runRelease keeps a failed phase failed', () => {
 
   it('treats a missing report as a missing phase even at exit 0', async () => {
     const receipt = await runRelease({
+      attemptId: 'attempt-test',
       runPhase: async (): Promise<PhaseRun> => ({
         evidence: null,
         exitCode: 0,
@@ -329,7 +333,11 @@ describe('the release-owned route', () => {
 
   it('opens once before the gate, reuses it and closes after recovery', async () => {
     const { events, startRoute } = route();
-    const receipt = await runRelease({ startRoute, runPhase: phases(events) });
+    const receipt = await runRelease({
+      attemptId: 'attempt-test',
+      startRoute,
+      runPhase: phases(events),
+    });
     expect(events).toEqual(['open', 'phase:gate', 'phase:recovery', 'close']);
     expect(receipt.releasable).toBe(true);
   });
@@ -338,6 +346,7 @@ describe('the release-owned route', () => {
     const seen: unknown[] = [];
     const shared = { close: () => undefined };
     await runRelease({
+      attemptId: 'attempt-test',
       startRoute: async () => shared,
       runPhase: async (phase, given) => {
         seen.push(given);
@@ -350,6 +359,7 @@ describe('the release-owned route', () => {
   it('closes the route when a phase throws', async () => {
     const { events, startRoute } = route();
     const receipt = await runRelease({
+      attemptId: 'attempt-test',
       startRoute,
       runPhase: async () => {
         throw new Error('boom');
@@ -362,6 +372,7 @@ describe('the release-owned route', () => {
   it('runs nothing and blocks when the route cannot be set up', async () => {
     const ran: string[] = [];
     const receipt = await runRelease({
+      attemptId: 'attempt-test',
       startRoute: async () => {
         throw new Error('port busy');
       },
@@ -378,6 +389,7 @@ describe('the release-owned route', () => {
 
   it('blocks when the route does not close cleanly', async () => {
     const receipt = await runRelease({
+      attemptId: 'attempt-test',
       startRoute: async () => ({
         close: () => {
           throw new Error('still open');
@@ -392,7 +404,10 @@ describe('the release-owned route', () => {
   });
 
   it('runs without a route when none is wanted', async () => {
-    const receipt = await runRelease({ runPhase: phases([]) });
+    const receipt = await runRelease({
+      attemptId: 'attempt-test',
+      runPhase: phases([]),
+    });
     expect(receipt.releasable).toBe(true);
   });
 });

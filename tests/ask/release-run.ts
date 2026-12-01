@@ -2,10 +2,17 @@
 // separate, quota-isolated phases; their evidence is joined into one receipt
 // only when both describe the same candidate, images, weights, profile, host
 // and fixture manifest. Anything else is a blocker.
+import { randomBytes } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { latencyReport, type LatencyReport } from './latency.ts';
 import { RESERVED_ROUTE_FLAGS } from './release-route.ts';
+import { assertReleaseSuite } from './suite-selection.ts';
 import {
+  backendBlockers,
   buildReceipt,
+  imageBlockers,
+  profileBlockers,
+  type CleanupRecord,
   type PhaseEvidence,
   type PhaseName,
   type Receipt,
@@ -15,13 +22,31 @@ import {
 
 export const PHASES: readonly PhaseName[] = ['gate', 'recovery'];
 export const CANDIDATE_FLAG = '--candidate-sha';
+export const ATTEMPT_FLAG = '--attempt-id';
 /** Flags the release command owns; callers must not choose them. */
 export const RESERVED_PHASE_FLAGS = [
   '--gate',
   '--recovery',
   '--report',
+  ATTEMPT_FLAG,
   ...RESERVED_ROUTE_FLAGS,
 ];
+
+const ATTEMPT_ID_BYTES = 4;
+
+/** A unique, path-safe ID: one per release attempt, made before preflight. */
+export const newAttemptId = () =>
+  `attempt-${new Date().toISOString().replace(/[-:.]/g, '')}-${randomBytes(ATTEMPT_ID_BYTES).toString('hex')}`;
+
+/** Every report an attempt writes, under its own name: nothing is shared. */
+export function attemptPaths(receiptPath: string, attemptId: string) {
+  const dir = dirname(receiptPath);
+  return {
+    gate: join(dir, `release-${attemptId}-gate.json`),
+    recovery: join(dir, `release-${attemptId}-recovery.json`),
+    receipt: receiptPath,
+  };
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -77,6 +102,7 @@ export function phaseArgs(
   reportPath: string,
   extra: readonly string[] = [],
 ) {
+  assertReleaseSuite([...common, `--${phase}`]);
   const reserved = RESERVED_PHASE_FLAGS.find((flag) => common.includes(flag));
   if (reserved)
     throw new Error(
@@ -159,6 +185,67 @@ function identityBlockers(gate: PhaseEvidence, recovery: PhaseEvidence) {
     .map(([name]) => `${name} between phases`);
 }
 
+/**
+ * Only stable properties (backend, offloaded layers, weights) are carried from
+ * the gate, and only across a model process proven to be the same one.
+ */
+function carriedFromGate(gate: PhaseEvidence, recovery: PhaseEvidence) {
+  const same = sameInstance(gate.backend.instance, recovery.backend.instance);
+  return {
+    same,
+    backend: {
+      ...recovery.backend,
+      observed:
+        recovery.backend.observed ?? (same ? gate.backend.observed : null),
+      gpuLayers:
+        recovery.backend.gpuLayers ?? (same ? gate.backend.gpuLayers : null),
+    },
+    weightsObserved:
+      recovery.weights.observedSha256 ??
+      (same ? gate.weights.observedSha256 : null),
+  };
+}
+
+const RECOVERY_PREFIX = 'recovery phase: ';
+
+/**
+ * The recovery phase checked on its own, not through the gate: its checkout,
+ * images, profile, weights and backend. What it did not observe is carried
+ * from the gate only across the same proven model process; otherwise it is a
+ * blocker.
+ */
+function recoveryBlockers(gate: PhaseEvidence, recovery: PhaseEvidence) {
+  const { requestedSha, checkout } = recovery;
+  const carried = carriedFromGate(gate, recovery);
+  const found = [
+    ...(checkout.commit && requestedSha && checkout.commit !== requestedSha
+      ? [
+          `the checkout is at ${checkout.commit}, not the requested ${requestedSha}`,
+        ]
+      : []),
+    ...(checkout.status === 'dirty'
+      ? ['the checkout has uncommitted changes']
+      : checkout.status === 'unknown'
+        ? ['the checkout status is unknown']
+        : []),
+    ...imageBlockers('site', recovery.running.site, requestedSha),
+    ...imageBlockers('gateway', recovery.running.gateway, requestedSha),
+    ...profileBlockers(recovery.target.profile),
+    ...(carried.weightsObserved ? [] : ['the weights were not observed']),
+    ...backendBlockers(carried.backend),
+    ...(gate.backend.gpuLayers !== null &&
+    carried.backend.gpuLayers !== null &&
+    gate.backend.gpuLayers !== carried.backend.gpuLayers
+      ? [
+          `GPU layers differ between phases (${gate.backend.gpuLayers} vs ${carried.backend.gpuLayers})`,
+        ]
+      : []),
+  ];
+  return found.map((text) =>
+    text.startsWith('GPU layers differ') ? text : RECOVERY_PREFIX + text,
+  );
+}
+
 /** What the recovery phase did not independently observe, said plainly. */
 function observationNotes(gate: PhaseEvidence, recovery: PhaseEvidence) {
   if (recovery.backend.observed) return [];
@@ -168,7 +255,7 @@ function observationNotes(gate: PhaseEvidence, recovery: PhaseEvidence) {
         `${recovery.backend.instance?.pid}) was running, so the gate observation is carried`,
     ];
   return [
-    "backend not independently observed in the recovery phase, and the model process could not be shown to be the gate's; the gate's observation is carried, not inferred from host or alias",
+    "backend not independently observed in the recovery phase, and the model process could not be shown to be the gate's; the gate's observation is not carried",
   ];
 }
 
@@ -230,6 +317,7 @@ export function joinPhases(
     ...exitBlockers('gate', gate, status),
     ...exitBlockers('recovery', recovery, status),
     ...(gate && recovery ? identityBlockers(gate, recovery) : []),
+    ...(gate && recovery ? recoveryBlockers(gate, recovery) : []),
     ...joined.blockers,
   ];
   return {
@@ -251,23 +339,77 @@ export interface ReleaseRoute {
   close(): Promise<void> | void;
 }
 
+const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/** A receipt for an attempt that did not finish: diagnostics only. */
+export function unfinishedReceipt(attemptId: string, reason: string) {
+  const receipt = joinPhases(null, null);
+  return {
+    ...receipt,
+    attemptId,
+    blockers: [`attempt ${attemptId} ${reason}`, ...receipt.blockers],
+    releasable: false,
+  };
+}
+
+/** A phase report belongs to this attempt only if it names it. */
+function attemptMismatch(evidence: PhaseEvidence, attemptId: string) {
+  if (!evidence.attemptId) return 'it reported no attempt';
+  return evidence.attemptId === attemptId
+    ? null
+    : `it reported attempt ${evidence.attemptId}, not ${attemptId}`;
+}
+
+const DIAGNOSTIC_BLOCKER =
+  'a diagnostic Docker adapter cannot qualify as production evidence';
+
+/** Cleanup records of every call, folded into the one the receipt carries. */
+function foldCleanup(records: CleanupRecord[], thrown: string[]) {
+  if (!records.length && !thrown.length) return undefined;
+  const last = records[records.length - 1];
+  const folded: CleanupRecord = {
+    adapter: records.some((record) => record.adapter === 'diagnostic')
+      ? 'diagnostic'
+      : (last?.adapter ?? 'diagnostic'),
+    restored: records.flatMap((record) => record.restored),
+    failures: [...records.flatMap((record) => record.failures), ...thrown],
+  };
+  return folded;
+}
+
 /**
  * The one release entry point: the route (if any) is set up once before the
  * gate and closed on every exit, then the gate and the recovery each run in
- * their own isolated process, then the join. A phase that throws, or reports
- * the wrong phase, counts as missing; one that exits nonzero blocks even with
- * a diagnostic report.
+ * their own isolated process, then the join. A phase that throws, reports the
+ * wrong phase or another attempt counts as missing; one that exits nonzero
+ * blocks even with a diagnostic report. The parent owns cleanup: it runs after
+ * every phase, and after a failed route start, however the child ended.
  */
 export async function runRelease<Route extends ReleaseRoute | undefined>({
+  attemptId,
   startRoute,
+  cleanup,
   runPhase,
 }: {
+  attemptId: string;
   startRoute?: () => Promise<Route>;
+  cleanup?: () => Promise<CleanupRecord>;
   runPhase: (phase: PhaseName, route: Route) => Promise<PhaseRun>;
 }) {
   const evidence: Partial<Record<PhaseName, PhaseEvidence>> = {};
   const missing: Partial<Record<PhaseName, string>> = {};
   const status: PhaseStatus = {};
+  const cleanups: CleanupRecord[] = [];
+  const cleanupErrors: string[] = [];
+  const runCleanup = async () => {
+    if (!cleanup) return;
+    try {
+      cleanups.push(await cleanup());
+    } catch (error) {
+      cleanupErrors.push(errorText(error));
+    }
+  };
   let route: Route | undefined;
   let closeError: string | null = null;
   try {
@@ -276,41 +418,50 @@ export async function runRelease<Route extends ReleaseRoute | undefined>({
       try {
         const made = await runPhase(phase, route as Route);
         status[phase] = { exitCode: made.exitCode };
-        if (made.evidence && made.evidence.phase === phase)
-          evidence[phase] = made.evidence;
-        else if (made.evidence)
+        const stale =
+          made.evidence && attemptMismatch(made.evidence, attemptId);
+        if (made.evidence && made.evidence.phase !== phase)
           missing[phase] = `it reported ${made.evidence.phase}`;
+        else if (stale) missing[phase] = stale;
+        else if (made.evidence) evidence[phase] = made.evidence;
         else missing[phase] = 'it wrote no usable report';
       } catch (error) {
-        missing[phase] = error instanceof Error ? error.message : String(error);
+        missing[phase] = errorText(error);
+      } finally {
+        await runCleanup();
       }
     }
   } catch (error) {
-    const reason = `the release route could not be set up: ${
-      error instanceof Error ? error.message : String(error)
-    }`;
+    const reason = `the release route could not be set up: ${errorText(error)}`;
     for (const phase of PHASES) missing[phase] = reason;
+    await runCleanup();
   } finally {
     try {
       await route?.close();
     } catch (error) {
-      closeError = error instanceof Error ? error.message : String(error);
+      closeError = errorText(error);
     }
   }
-  const receipt = joinPhases(
+  const joined = joinPhases(
     evidence.gate ?? null,
     evidence.recovery ?? null,
     missing,
     status,
   );
-  return closeError
-    ? {
-        ...receipt,
-        blockers: [
-          ...receipt.blockers,
-          `the release route did not close cleanly: ${closeError}`,
-        ],
-        releasable: false,
-      }
-    : receipt;
+  const record = foldCleanup(cleanups, cleanupErrors);
+  const blockers = [
+    ...joined.blockers,
+    ...(closeError
+      ? [`the release route did not close cleanly: ${closeError}`]
+      : []),
+    ...(record?.adapter === 'diagnostic' ? [DIAGNOSTIC_BLOCKER] : []),
+    ...(record?.failures ?? []).map((failure) => `cleanup failed: ${failure}`),
+  ];
+  return {
+    ...joined,
+    attemptId,
+    ...(record ? { cleanup: record } : {}),
+    blockers,
+    releasable: blockers.length === 0,
+  };
 }

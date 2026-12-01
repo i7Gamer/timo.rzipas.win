@@ -3,8 +3,9 @@
 // observed to be running and what the run covered; any gap is a blocker, and a
 // receipt with a blocker is diagnostics only, never a release pass.
 import { createHash } from 'node:crypto';
+import { selectorDeadlineBlockers } from './gate.ts';
 
-export const RECEIPT_VERSION = 2;
+export const RECEIPT_VERSION = 3;
 const SHA256_PATTERN = /[0-9a-f]{64}/;
 const MODELFILE_BLOB_PATTERN = /^FROM\s+\S*sha256-([0-9a-f]{64})\s*$/m;
 const REVISION_LABEL = 'org.opencontainers.image.revision';
@@ -27,7 +28,23 @@ export interface ProfileEvidence {
   observed: Record<string, ProfileValue | null>;
 }
 
+/** End-to-end call timings; selector time is recorded apart (see gate.ts). */
+export interface CallTimingRecord {
+  endToEnd: { calls: number; maxMs: number | null; slowestKey: string | null };
+  timeouts: { key?: string; ms: number; httpStatus: number | null }[];
+  selector: { reported: boolean; note: string };
+}
+
+/** What the parent release process did to put Docker back as it found it. */
+export interface CleanupRecord {
+  adapter: 'production' | 'diagnostic';
+  restored: string[];
+  failures: string[];
+}
+
 export interface ReceiptInput {
+  /** The release attempt this evidence belongs to. */
+  attemptId?: string;
   /** The candidate commit the operator asked to test. */
   requestedSha: string | null;
   /** The evaluator's own checkout: informational, never the tested build. */
@@ -66,8 +83,17 @@ export interface ReceiptInput {
     /** The answer met its declared expectation. */
     matched: readonly string[];
   };
+  /** The selector deadline the gateway ran with; null = not attested. */
+  deadline?: { selectorMs: number | null };
+  /** Every call's end-to-end time, maximum and failed calls. */
+  calls?: CallTimingRecord;
+  /** The Ask mode the evaluator ran, and the route the final answers took. */
+  askMode?: string;
+  finalRoute?: string;
   timings: {
     warmP95Ms: number | null;
+    /** Restart command until the server reported ready (llama-server only). */
+    restartToReadyMs?: number | null;
     /** The first request after the model reported ready. */
     coldMs: number | null;
     /** Restart command to the first answer (llama-server only). */
@@ -89,6 +115,7 @@ export type PhaseEvidence = ReceiptInput & { phase: PhaseName };
 
 export type Receipt = ReceiptInput & {
   version: typeof RECEIPT_VERSION;
+  cleanup?: CleanupRecord;
   blockers: string[];
   releasable: boolean;
 };
@@ -148,9 +175,22 @@ export interface SuiteDescription {
   name: string;
   total: number;
   cases: Record<string, number>;
+  /** Order-independent digest of the exact required keys. */
+  manifestDigest: string;
   covers: string[];
   notCovered: string[];
 }
+
+/** The size of the final question set a release can credit. */
+export const FINAL_SET_SIZE = 240;
+const FINAL_SET_LINE = 'the 240-question final set';
+const MANDATORY_SUITES = ['packaged-warm', 'packaged-abstention', 'sentinel'];
+
+/** The same digest for the same keys in any order. */
+export const manifestDigest = (keys: readonly string[]) =>
+  createHash('sha256')
+    .update(JSON.stringify([...keys].sort()))
+    .digest('hex');
 
 const SUITE_COVERS = [
   'reviewed packaged answers in both languages (English and German)',
@@ -160,7 +200,7 @@ const SUITE_COVERS = [
 ];
 const BROADER_SUITES = ['original', 'paraphrases', 'routing', 'held-out'];
 const OTHER_NOT_COVERED = [
-  'the 240-question final set',
+  FINAL_SET_LINE,
   'browser and UI behaviour',
   'sustained concurrent load',
 ];
@@ -176,12 +216,22 @@ export function describeSuite(required: readonly string[]): SuiteDescription {
     name: RELEASE_SUITE_NAME,
     total: required.length,
     cases,
-    covers: SUITE_COVERS,
+    manifestDigest: manifestDigest(required),
+    covers: [
+      ...SUITE_COVERS,
+      ...Object.entries(cases)
+        .filter(([suite]) => !MANDATORY_SUITES.includes(suite))
+        .map(([suite, count]) => `${suite} (${count} questions)`),
+    ],
     notCovered: [
       ...BROADER_SUITES.filter((suite) => !(suite in cases)).map(
         (suite) => `the ${suite} question suite`,
       ),
-      ...OTHER_NOT_COVERED,
+      ...OTHER_NOT_COVERED.filter(
+        (line) =>
+          line !== FINAL_SET_LINE ||
+          !Object.values(cases).includes(FINAL_SET_SIZE),
+      ),
     ],
   };
 }
@@ -273,7 +323,7 @@ export function ollamaContext(ps: unknown, model: string): number | null {
 export const isSha256 = (text: string) =>
   text.length === 64 && SHA256_PATTERN.test(text);
 
-function imageBlockers(
+export function imageBlockers(
   name: string,
   image: RunningImage | null,
   requested: string | null,
@@ -291,7 +341,7 @@ function imageBlockers(
 }
 
 /** Every requested field must be observed, and observed must equal it. */
-function profileBlockers(profile: ProfileEvidence | null) {
+export function profileBlockers(profile: ProfileEvidence | null) {
   if (!profile) return ['the effective profile was not observed'];
   const unseen: string[] = [];
   const wrong: string[] = [];
@@ -327,7 +377,7 @@ function weightBlockers({
   return [];
 }
 
-function backendBlockers({
+export function backendBlockers({
   claimed,
   observed,
   gpuLayers,
@@ -396,6 +446,7 @@ export function receiptBlockers(input: ReceiptInput) {
     ...weightBlockers(input.weights),
     ...backendBlockers(input.backend),
     ...fixtureBlockers(input.fixtures),
+    ...selectorDeadlineBlockers(input.deadline?.selectorMs ?? null),
     ...(timings.warmP95Ms === null || timings.coldMs === null
       ? ['the warm or cold timings are missing']
       : []),

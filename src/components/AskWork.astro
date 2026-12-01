@@ -18,6 +18,7 @@ const localPets = import.meta.env.ASK_LOCAL_PETS ? 'true' : undefined;
 const messagesFor = (locale: Locale) => ({
   wait: t(locale, 'ask.wait'),
   offline: t(locale, 'ask.offline'),
+  retry: t(locale, 'ask.retry'),
   partial: t(locale, 'ask.partial'),
   evidence: t(locale, 'ask.evidence'),
   topic: t(locale, 'ask.topic'),

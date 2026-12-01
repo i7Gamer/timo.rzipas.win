@@ -5,9 +5,10 @@ import { createServer, type Server } from 'node:http';
 import { createConnection } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SELECTOR_CONTEXT_TOKENS } from '../../../services/ask/ollama.ts';
 import {
-  EXPECTED_LLAMA_PROFILE,
   llamaApi,
+  profileByName,
   observedProfile,
   profileFailures,
   restartAndWait,
@@ -16,6 +17,9 @@ import {
 } from '../../../tests/ask/llama-server.ts';
 
 const ALIAS = `qwen3-1.7b@sha256-${'c'.repeat(64)}`;
+const QWEN = profileByName('qwen3-1.7b');
+const GEMMA = profileByName('gemma4-e4b');
+const EXPECTED_LLAMA_PROFILE = QWEN;
 const FAKE_KEY = 'fake-test-key-0123456789';
 const LOOPBACK = '127.0.0.1';
 const TIMEOUT_MS = 100;
@@ -230,18 +234,20 @@ describe('live profile (O3)', () => {
     });
   });
 
-  it('passes a matching profile and a profile that is not observable', () => {
+  it('passes a matching profile', () => {
     expect(profileFailures(GOOD_PROPS, ALIAS, EXPECTED_LLAMA_PROFILE)).toEqual(
       [],
     );
-    expect(profileFailures({}, ALIAS, EXPECTED_LLAMA_PROFILE)).toEqual([]);
   });
 
   it.each([
     [
       'context',
-      { ...GOOD_PROPS, default_generation_settings: { n_ctx: 4096 } },
-      /context 4096/,
+      {
+        ...GOOD_PROPS,
+        default_generation_settings: { n_ctx: GEMMA.contextTokens },
+      },
+      new RegExp(`context ${GEMMA.contextTokens}`),
     ],
     ['slots', { ...GOOD_PROPS, total_slots: 4 }, /4 parallel slots/],
     [
@@ -491,5 +497,80 @@ describe('one absolute deadline from the start (lane 1, restart timer)', () => {
       },
     });
     expect(result.ready && result.ms).toBe(20);
+  });
+});
+
+describe('restart check against the reviewed profile', () => {
+  const props = (contextTokens: number | undefined, slots = 1) => ({
+    model_alias: ALIAS,
+    total_slots: slots,
+    default_generation_settings:
+      contextTokens === undefined ? {} : { n_ctx: contextTokens },
+  });
+
+  it.each([
+    ['Gemma', GEMMA],
+    ['Qwen', QWEN],
+  ])('passes %s at its own context and one slot', (_name, profile) => {
+    expect(
+      profileFailures(
+        props(profile.contextTokens, profile.parallelSlots),
+        ALIAS,
+        profile,
+      ),
+    ).toEqual([]);
+  });
+
+  it('fails Gemma at the request budget as server context', () => {
+    const failures = profileFailures(
+      props(SELECTOR_CONTEXT_TOKENS),
+      ALIAS,
+      GEMMA,
+    );
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(
+      new RegExp(
+        `context ${SELECTOR_CONTEXT_TOKENS}, not ${GEMMA.contextTokens}`,
+      ),
+    );
+  });
+
+  it('fails a missing context instead of skipping the comparison', () => {
+    const failures = profileFailures(props(undefined), ALIAS, QWEN);
+    expect(failures.join()).toMatch(/did not report its context/);
+    expect(profileFailures({}, ALIAS, QWEN).join()).toMatch(
+      /did not report its context/,
+    );
+  });
+
+  it('restarts to ready with Gemma at its context', async () => {
+    const clock = clockHarness();
+    const { api } = fakeApi(clock, {
+      props: { props: props(GEMMA.contextTokens, GEMMA.parallelSlots) },
+    });
+    const result = await run(clock, { api, expectedProfile: GEMMA });
+    expect(result.ready).toBe(true);
+  });
+
+  it('never ends ready when the server context is missing', async () => {
+    const clock = clockHarness();
+    const { api } = fakeApi(clock, { props: { props: props(undefined) } });
+    const result = await run(clock, { api });
+    expect(result.ready).toBe(false);
+    expect(!result.ready && result.error).toMatch(/did not report its context/);
+  });
+
+  it('fails an alias with no reviewed profile before restarting anything', async () => {
+    const clock = clockHarness();
+    const { api } = fakeApi(clock);
+    let restarted = false;
+    const result = await run(clock, {
+      api,
+      expectedProfile: null,
+      restart: async () => void (restarted = true),
+    });
+    expect(result.ready).toBe(false);
+    expect(!result.ready && result.error).toMatch(/no reviewed profile/);
+    expect(restarted).toBe(false);
   });
 });

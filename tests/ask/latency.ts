@@ -9,7 +9,9 @@ export interface LatencyReport {
   /** null when there is no warm measurement. */
   meetsTarget: boolean | null;
   meetsGate: boolean | null;
-  /** The first request after the model reported ready (what the gate budgets). */
+  /** Restart command until the server reported ready (llama-server only). */
+  restartToReadyMs: number | null;
+  /** The first request after the model reported ready. */
   coldAfterReadyMs: number | null;
   /** Restart command to the first answer (llama-server only). */
   coldRestartToAnswerMs: number | null;
@@ -18,6 +20,7 @@ export interface LatencyReport {
 export function latencyReport(timings: {
   warmP95Ms: number | null;
   coldMs: number | null;
+  restartToReadyMs?: number | null;
   coldRestartToAnswerMs?: number | null;
 }): LatencyReport {
   const { warmP95Ms } = timings;
@@ -25,8 +28,10 @@ export function latencyReport(timings: {
     warmP95Ms,
     targetMs: TARGET_WARM_P95_MS,
     gateMs: MODEL_GATE.warmP95Ms,
-    meetsTarget: warmP95Ms === null ? null : warmP95Ms <= TARGET_WARM_P95_MS,
+    // Strictly under: exactly at the target does not meet it.
+    meetsTarget: warmP95Ms === null ? null : warmP95Ms < TARGET_WARM_P95_MS,
     meetsGate: warmP95Ms === null ? null : warmP95Ms <= MODEL_GATE.warmP95Ms,
+    restartToReadyMs: timings.restartToReadyMs ?? null,
     coldAfterReadyMs: timings.coldMs,
     coldRestartToAnswerMs: timings.coldRestartToAnswerMs ?? null,
   };
@@ -42,7 +47,8 @@ export function latencyLines(report: LatencyReport) {
     value === null ? 'not measured' : `${value} ms`;
   return [
     warm,
-    `cold, first request after ready: ${ms(report.coldAfterReadyMs)}`,
+    `cold, restart to ready: ${ms(report.restartToReadyMs)}`,
     `cold, restart to first answer: ${ms(report.coldRestartToAnswerMs)}`,
+    `cold, first request after ready: ${ms(report.coldAfterReadyMs)}`,
   ];
 }

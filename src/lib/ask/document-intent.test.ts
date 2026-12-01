@@ -136,7 +136,7 @@ describe('cvRequest keeps inclusion, exclusion and no-file apart', () => {
         EN,
       )?.clauses,
     ).toEqual([
-      { type: 'document', languages: [DE], excluded: [] },
+      { type: 'document', languages: [DE], excluded: [], unsupported: false },
       { type: 'fact', text: 'what does Timo do at Abacus' },
       { type: 'fact', text: 'how is this website hosted?' },
     ]);
@@ -231,7 +231,14 @@ const mixedTurns: readonly (readonly [
     'Gib mir den deutschen Lebenslauf und sag mir, welche Sprachen darin stehen',
     DE,
     [DE],
-    [],
+    [SPOKEN],
+    1,
+  ],
+  [
+    'Give me the German CV and tell me which languages are in it',
+    EN,
+    [DE],
+    [SPOKEN],
     1,
   ],
 ];

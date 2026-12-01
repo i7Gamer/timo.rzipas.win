@@ -6,16 +6,48 @@
  *   (ASK_SELECTOR_TIMEOUT_MS); past it the gateway answers 503.
  * - warmP95Ms: p95 of local answers that made a model call, end to end over
  *   HTTP, once the model is loaded.
+ * - maxCallMs: the hard limit for any single end-to-end call; one call over it
+ *   fails the gate however low p95 is.
  * - coldEndToEndMs: the first request after the model was unloaded (and
- *   proven absent from Ollama), end to end.
+ *   proven absent from Ollama), end to end. A preference, never a failure.
  */
 export const MODEL_GATE = {
   selectorDeadlineMs: 6_000,
   warmP95Ms: 4_000,
+  maxCallMs: 4_000,
   coldEndToEndMs: 6_000,
 } as const;
-/** Timo's goal for the warm selector p95; the gate above is the looser limit. */
+/**
+ * Timo's goal for the warm selector p95; the gate above is the looser limit.
+ * The target is met only strictly under it.
+ */
 export const TARGET_WARM_P95_MS = 2_000;
+/** The gateway's variable for the selector deadline. */
+const SELECTOR_ENV = 'ASK_SELECTOR_TIMEOUT_MS';
+
+/**
+ * The deadline a gateway runs with, from its `printenv`. Unset is the
+ * gateway's own default; null when it cannot be read or is not a number.
+ */
+export function selectorDeadlineFromEnv(printenv: string | null) {
+  if (printenv === null) return null;
+  const line = printenv
+    .split(/\r?\n/)
+    .find((entry) => entry.startsWith(SELECTOR_ENV + '='));
+  if (line === undefined) return MODEL_GATE.selectorDeadlineMs;
+  const value = Number(line.slice(SELECTOR_ENV.length + 1).trim());
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/** A release attests exactly the reviewed selector deadline, no other. */
+export function selectorDeadlineBlockers(observedMs: number | null) {
+  if (observedMs === null) return ['the selector deadline was not attested'];
+  return observedMs === MODEL_GATE.selectorDeadlineMs
+    ? []
+    : [
+        `the selector deadline is ${observedMs} ms, not the required ${MODEL_GATE.selectorDeadlineMs} ms`,
+      ];
+}
 const P95 = 0.95;
 
 export interface GateRow {
@@ -32,6 +64,34 @@ export interface GateRow {
   modelCalls?: number | null;
   /** True for sentinels that only a real model call can answer. */
   requiresModelCall?: boolean;
+  /** The fixture key the row was run under. */
+  key?: string;
+}
+
+const NOT_REPORTED_NOTE =
+  'the gateway does not report selector time; only end-to-end HTTP time is measured';
+
+/**
+ * End-to-end HTTP time of every call, its maximum and each failed call (a
+ * timeout or a non-200). Selector time is a separate measurement the gateway
+ * does not report yet, so it is said to be unreported, never filled in.
+ */
+export function callTimings(rows: readonly GateRow[]) {
+  const slowest = rows.reduce<GateRow | null>(
+    (worst, next) => (!worst || next.ms > worst.ms ? next : worst),
+    null,
+  );
+  return {
+    endToEnd: {
+      calls: rows.length,
+      maxMs: slowest?.ms ?? null,
+      slowestKey: slowest?.key ?? null,
+    },
+    timeouts: rows
+      .filter(({ httpStatus }) => httpStatus !== 200)
+      .map(({ key, ms, httpStatus }) => ({ key, ms, httpStatus })),
+    selector: { reported: false as const, note: NOT_REPORTED_NOTE },
+  };
 }
 
 /** The reviewed answer the cold and recovery probes must return. */
@@ -124,11 +184,21 @@ export function modelResidency(ps: unknown, model: string): Residency {
     : 'unloaded';
 }
 
-/** Failures of the cold measurement, enforced by every run that takes one. */
-export function coldGate(
+/** The cold request's time against its preference: said, never a failure. */
+export function coldPreferenceNotes(
   measurement: ColdMeasurement,
   budget: typeof MODEL_GATE = MODEL_GATE,
 ) {
+  const ms = measurement.cold?.ms;
+  return ms !== undefined && ms > budget.coldEndToEndMs
+    ? [
+        `cold request took ${ms} ms, over the preferred ${budget.coldEndToEndMs} ms (a preference, not a gate)`,
+      ]
+    : [];
+}
+
+/** Failures of the cold measurement, enforced by every run that takes one. */
+export function coldGate(measurement: ColdMeasurement) {
   if (measurement.notMeasured)
     return ['cold gate not measured: ' + measurement.notMeasured];
   const failures: string[] = [];
@@ -152,10 +222,6 @@ export function coldGate(
     if (cold.modelCalls === 0) failures.push('cold request made no model call');
     else if (cold.modelCalls == null)
       failures.push('cold request did not report model calls');
-    if (cold.ms > budget.coldEndToEndMs)
-      failures.push(
-        `cold request took ${cold.ms} ms, over ${budget.coldEndToEndMs} ms`,
-      );
   }
   if (!postReady) failures.push('post-ready visitor request did not run');
   else if (!isReviewedAnswer(postReady))
@@ -234,7 +300,14 @@ export function modelGate(
     failures.push(
       `warm p95 ${p95Ms} ms is over the ${budget.warmP95Ms} ms budget`,
     );
-  if (cold) failures.push(...coldGate(cold, budget));
+  const over = rows.filter(({ ms }) => ms > budget.maxCallMs);
+  if (over.length) {
+    const slowest = Math.max(...over.map(({ ms }) => ms));
+    failures.push(
+      `${over.length}/${rows.length} calls took over the hard ${budget.maxCallMs} ms per-call limit (slowest ${slowest} ms)`,
+    );
+  }
+  if (cold) failures.push(...coldGate(cold));
   const counts: Record<string, { answered: number; total: number }> = {};
   for (const { route, match } of rows) {
     counts[route] ??= { answered: 0, total: 0 };

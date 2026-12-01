@@ -113,6 +113,12 @@ const cvNone: Record<Locale, string> = {
   de: 'Keine passende Datei: Die Anfrage schließt alle verfügbaren Lebensläufe aus.',
 };
 
+/** The CV exists in English and German only; another language gets no file. */
+const cvUnavailable: Record<Locale, string> = {
+  en: 'No matching file: the CV exists in English and German only.',
+  de: 'Keine passende Datei: Den Lebenslauf gibt es nur auf Englisch und Deutsch.',
+};
+
 function citation(href: string, label: string) {
   if (!isPortfolioPageHref(href) && !isReviewedSourceHref(href)) {
     const attribution = document.createElement('span');
@@ -209,7 +215,7 @@ export function setupAskWork(panel: HTMLElement) {
   const replyDocuments = new WeakMap<HTMLElement, Locale[]>();
   const mixedDocuments = new WeakMap<
     HTMLElement,
-    { files: Locale[]; labelLocale: Locale }
+    { files: Locale[]; labelLocale: Locale; unavailable?: true }
   >();
   let subjects: SiteSubject[] = [];
   let pending:
@@ -302,6 +308,18 @@ export function setupAskWork(panel: HTMLElement) {
     reply.textContent = unknownReply(locale, unknownCount++);
     suggestTopics = true;
   };
+  /** The question to offer again after the content index was unavailable. */
+  let retryLine: string | undefined;
+  // A missing index is an outage, not an absent fact: it never says "not found".
+  const sayMissing = (
+    reply: HTMLElement,
+    indexAvailable: boolean,
+    line: string,
+  ) => {
+    if (indexAvailable) return sayUnknown(reply);
+    reply.textContent = messages.offline;
+    retryLine = line;
+  };
   const indexOnly = panel.dataset.mode === 'index';
   const canShowSiteImmediately = (answer: SiteAnswer) =>
     indexOnly ||
@@ -365,6 +383,18 @@ export function setupAskWork(panel: HTMLElement) {
         : [];
     const topics =
       !suggestions.length && suggestTopics ? TOPIC_PROMPTS[locale] : [];
+    if (retryLine) {
+      const again = retryLine;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-muted text-sm';
+      retry.lang = locale;
+      retry.setAttribute('data-ask-retry', '');
+      retry.textContent = messages.retry;
+      retry.addEventListener('click', () => submitPrompt(again));
+      actions.replaceChildren(retry);
+      return;
+    }
     actions.replaceChildren(
       ...(choices ?? (suggestions.length ? suggestions : topics)).map(
         (label) => {
@@ -389,7 +419,11 @@ export function setupAskWork(panel: HTMLElement) {
       mixedDocuments.delete(reply);
       if (mixed.files.length)
         showDocuments(reply, mixed.files, mixed.labelLocale);
-      else addParagraph(reply, cvNone[mixed.labelLocale]);
+      else
+        addParagraph(
+          reply,
+          (mixed.unavailable ? cvUnavailable : cvNone)[mixed.labelLocale],
+        );
     }
     const answer = answerText(reply)
       .replace(/[\s\p{Cc}]+/gu, ' ')
@@ -687,6 +721,7 @@ export function setupAskWork(panel: HTMLElement) {
     if (controls) controls.hidden = false;
     if (starters) starters.hidden = true;
     actions?.replaceChildren();
+    retryLine = undefined;
     const speaker = (name: string) => {
       const label = document.createElement('span');
       label.className = 'sr-only';
@@ -726,10 +761,19 @@ export function setupAskWork(panel: HTMLElement) {
 
     const cvLocales = plan.documents;
     if (cvLocales && plan.factQuestion)
-      mixedDocuments.set(reply, { files: cvLocales, labelLocale: locale });
+      mixedDocuments.set(reply, {
+        files: cvLocales,
+        labelLocale: locale,
+        ...(plan.unavailable ? { unavailable: true as const } : {}),
+      });
     if (cvLocales && !plan.factQuestion) {
       pending = undefined;
-      addParagraph(reply, cvLocales.length ? cvLead[locale] : cvNone[locale]);
+      addParagraph(
+        reply,
+        cvLocales.length
+          ? cvLead[locale]
+          : (plan.unavailable ? cvUnavailable : cvNone)[locale],
+      );
       setSubjects([]);
       showDocuments(reply, cvLocales, locale);
       rememberReply(line, reply);
@@ -1034,7 +1078,7 @@ export function setupAskWork(panel: HTMLElement) {
             ));
         if ((pageAnswer && canShowSiteImmediately(pageAnswer)) || indexOnly) {
           if (pageAnswer) showSite(reply, pageAnswer, focus);
-          else sayUnknown(reply);
+          else sayMissing(reply, Boolean(index), line);
           return;
         }
         const context = ' (' + focus.label + ')';
@@ -1074,7 +1118,7 @@ export function setupAskWork(panel: HTMLElement) {
       }
       if (indexOnly) {
         if (pageAnswer) showSite(reply, pageAnswer, undefined, true);
-        else sayUnknown(reply);
+        else sayMissing(reply, Boolean(index), line);
         return;
       }
       const history = selectChatHistory(

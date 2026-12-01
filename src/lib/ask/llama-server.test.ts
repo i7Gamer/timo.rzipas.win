@@ -23,7 +23,7 @@ import {
   withGatewayUrl,
   type Instance,
   type LlamaSettings,
-  EXPECTED_LLAMA_PROFILE,
+  profileByName,
 } from '../../../tests/ask/llama-server.ts';
 import {
   DEFAULT_LLAMA_ALIAS,
@@ -37,9 +37,16 @@ const LOOPBACK = '127.0.0.1';
 const FAKE_KEY = 'fake-test-key-0123456789';
 const DIGEST = 'c'.repeat(64);
 const ALIAS = `qwen3-1.7b@sha256-${DIGEST}`;
+const EXPECTED_LLAMA_PROFILE = profileByName('qwen3-1.7b');
+const BUILD = 'b12867-fake';
+/** What the reviewed profile's server reports on /props. */
+const PROPS = {
+  build_info: BUILD,
+  total_slots: EXPECTED_LLAMA_PROFILE.parallelSlots,
+  default_generation_settings: { n_ctx: EXPECTED_LLAMA_PROFILE.contextTokens },
+};
 const LAN_URL = 'http://192.0.2.55:8080';
 const KEY_FILE = '/run/secrets/llama-key';
-const BUILD = 'b12867-fake';
 const SHORT_TIMEOUT_MS = 300;
 
 const llamaEnv = (extra: Record<string, string | undefined> = {}) => ({
@@ -349,7 +356,7 @@ async function fakeLlama(initial: Partial<FakeState> = {}) {
     health: 200,
     models: [ALIAS],
     authorizations: [],
-    props: { build_info: BUILD },
+    props: PROPS,
     ...initial,
   };
   const server: Server = createServer((req, res) => {
@@ -385,7 +392,7 @@ describe('llamaApi', () => {
   it('sends the bearer key and parses JSON', async () => {
     const fake = await fakeLlama();
     const api = llamaApi({ url: fake.url, key: FAKE_KEY });
-    expect(await api('/props')).toEqual({ build_info: BUILD });
+    expect(await api('/props')).toEqual(PROPS);
     expect(fake.state.authorizations).toEqual([`Bearer ${FAKE_KEY}`]);
   });
 

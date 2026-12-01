@@ -31,6 +31,7 @@ const requestedProfile = {
 };
 
 const good = (): ReceiptInput => ({
+  deadline: { selectorMs: 6_000 },
   requestedSha: SHA,
   checkout: { commit: SHA, status: 'clean' },
   running: {

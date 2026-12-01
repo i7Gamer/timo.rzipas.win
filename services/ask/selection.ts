@@ -52,6 +52,7 @@ import {
 import {
   namesEvent,
   namesUnsupportedMeasure,
+  establishesRelation,
   supportsRequest,
 } from '../../src/lib/ask/requested-attribute.ts';
 import {
@@ -1001,6 +1002,12 @@ function fillClausesByTopic(
 }
 
 /**
+ * A why question presupposes what it asks about ("why does the hosting include
+ * backups"): the facts must state that relation, not only name the subject.
+ */
+const presupposes = /^(?:why|warum|wieso|weshalb)\b/;
+
+/**
  * The selector's "incomplete" flag on a single question stands only when the
  * question requests a detail the selected facts do not state; a small model
  * sets it on limitation and yes/no questions whose facts do answer them.
@@ -1013,7 +1020,11 @@ function modelFlagStands(
   if (clauseCount > 1) return true;
   const terms = normalize(question);
   const ids = matches.map(({ id }) => id);
-  return unrecordedDetail(terms, ids) || !supportsRequest(terms, ids);
+  return (
+    unrecordedDetail(terms, ids) ||
+    !supportsRequest(terms, ids) ||
+    (presupposes.test(terms) && !establishesRelation(terms, ids))
+  );
 }
 
 /**

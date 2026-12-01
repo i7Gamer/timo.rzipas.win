@@ -290,7 +290,7 @@ export function questionClauses(question: string) {
 const CV_WORD = String.raw`(?:cv|resume|lebenslauf)`;
 const SPOKEN_TOPIC = String.raw`(?:languages?|sprachen|sprachkenntnisse|(?:english|german|englisch|deutsch)\w*(?: language)? (?:level|proficiency|skills?|niveau|kenntnisse)|(?:english|german|englisch|deutsch)(?:level|niveau|kenntnisse))`;
 /** Programming languages and the files themselves are another question. */
-const OTHER_TOPIC = String.raw`(?:programm\w*|coding|code|markup|scripting|framework\w*|stack|available|verfuegbar\w*|download\w*|herunter\w*|pdf|files?|datei\w*)`;
+const OTHER_TOPIC = String.raw`(?:programm\w*|coding|code|markup|scripting|framework\w*|stack|available|verfuegbar\w*|download\w*|herunter\w*|pdf|files?|datei\w*|written|geschrieben|verfasst|originally|original\w*|urspruenglich\w*|translated|uebersetzt\w*)`;
 
 const cvLanguageFact = new RegExp(
   String.raw`^(?=.*\b${CV_WORD}\b)(?=.*\b${SPOKEN_TOPIC}\b)(?!.*\b${OTHER_TOPIC}\b)`,
@@ -299,6 +299,17 @@ const cvLanguageFact = new RegExp(
 /** `terms` is a normalized question (lower case, punctuation removed). */
 export const asksCvLanguages = (terms: string): boolean =>
   cvLanguageFact.test(terms);
+
+/**
+ * "Which projects are on your CV?", "Welche Projekte stehen in deinem
+ * Lebenslauf?": what the CV lists, not a file request. The project overview
+ * answers it for the same reason it answers "Which projects are there?".
+ */
+const cvProjects = new RegExp(
+  String.raw`^(?:(?:which|what) projects (?:are|were) (?:listed |included |mentioned )?(?:on|in) (?:(?:your|his|timo s|the) )?${CV_WORD}|welche projekte (?:stehen|sind (?:aufgefuehrt|genannt|enthalten)|werden (?:genannt|aufgefuehrt)) (?:in|auf) (?:(?:deinem|seinem|timos|dem) )?${CV_WORD})$`,
+);
+export const asksCvProjects = (terms: string): boolean =>
+  cvProjects.test(terms);
 
 const shortPitchEn =
   /^(?:(?:give|write|show) me )?(?:an? )?(?:(?:short|quick|brief) )?(?:pitch|intro(?:duction)?|bio) (?:about|on|for) (?:him|timo(?: rzipa)?)$/;
@@ -1255,13 +1266,15 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
     return { ids: ['portfolio-role-location'] };
 
   if (
-    /^(?:(?:what|which) (?:spoken )?languages (?:does (?:timo|he) speak|do you speak)|what is timo s english level|what(?: s| is) (?:his|your) english level|welche sprachen spricht (?:timo|er)|welches (?:sprach|englisch)niveau hat timo(?: in englisch)?|wie gut spricht timo englisch)$/.test(
+    /^(?:(?:what|which) (?:spoken )?languages (?:does (?:timo|he) speak|do you speak)|what is timo s english level|what(?: s| is) (?:his|your) english level|welche sprachen (?:spricht (?:timo|er)|sprichst du)|welches (?:sprach|englisch)niveau hat timo(?: in englisch)?|wie gut spricht timo englisch)$/.test(
       terms,
     ) ||
     languageProficiency.test(terms) ||
     asksCvLanguages(terms)
   )
     return { ids: ['portfolio-spoken-languages'] };
+
+  if (asksCvProjects(terms)) return { ids: [...PROJECT_OVERVIEW_IDS] };
 
   if (
     spotifyTracker.test(terms) &&

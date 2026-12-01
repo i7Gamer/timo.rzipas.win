@@ -90,6 +90,8 @@ describe('an extra that is required but not covered', () => {
     attempted: string[],
   ): PhaseEvidence => ({
     phase: 'gate',
+    attemptId: 'attempt-test',
+    deadline: { selectorMs: 6_000 },
     requestedSha: SHA,
     checkout: { commit: SHA, status: 'clean' },
     running: { site: IMAGE, gateway: IMAGE },

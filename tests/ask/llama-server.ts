@@ -7,13 +7,14 @@
 // Settings are parsed by the gateway's own functions, so the evaluator can
 // never accept or default differently from the gateway it measures.
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   llamaBaseUrl,
   llamaModelAlias,
   modelRuntime as gatewayModelRuntime,
 } from '../../services/ask/llama.ts';
-import { SELECTOR_CONTEXT_TOKENS } from '../../services/ask/ollama.ts';
 import {
   callOllama,
   flagValue,
@@ -32,13 +33,110 @@ export const COLD_RESTART_READY_TIMEOUT_MS = 120_000;
 export const COLD_RESTART_POLL_MS = 500;
 /** A request is never given less than this, so a tiny budget still aborts. */
 const MIN_REQUEST_MS = 1;
-/** Slots the launcher starts llama-server with. */
-const LLAMA_PARALLEL_SLOTS = 1;
-/** The profile deploy/llama/start-llama-server.ps1 starts: context, 1 slot. */
-export const EXPECTED_LLAMA_PROFILE = {
-  contextTokens: SELECTOR_CONTEXT_TOKENS,
-  parallelSlots: LLAMA_PARALLEL_SLOTS,
-} as const;
+export const PROFILE_SCHEMA_VERSION = 1;
+export const PROFILES_DIR = fileURLToPath(
+  new URL('../../deploy/llama/profiles', import.meta.url),
+);
+const PROFILE_FILE_SUFFIX = '.json';
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+
+/**
+ * A reviewed runtime profile (deploy/llama/profiles/<name>.json): what the
+ * launcher starts llama-server with. `contextTokens` is the SERVER context; it
+ * is not the gateway's per-request budget (SELECTOR_CONTEXT_TOKENS).
+ */
+export interface LlamaProfile {
+  schemaVersion: number;
+  name: string;
+  backend: typeof RUNTIME_LLAMA;
+  ggufFile: string;
+  ggufSha256: string;
+  alias: string;
+  template: string;
+  templateSha256: string;
+  contextTokens: number;
+  parallelSlots: number;
+  gpuLayers: number;
+  priority: string;
+}
+
+type FieldCheck = (value: unknown) => boolean;
+const isText: FieldCheck = (value) => typeof value === 'string' && value !== '';
+const isCount: FieldCheck = (value) =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0;
+const isCountOrZero: FieldCheck = (value) =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+const isSha256: FieldCheck = (value) =>
+  typeof value === 'string' && SHA256_PATTERN.test(value);
+const PROFILE_FIELDS: Record<
+  Exclude<keyof LlamaProfile, 'schemaVersion'>,
+  FieldCheck
+> = {
+  name: isText,
+  backend: (value) => value === RUNTIME_LLAMA,
+  ggufFile: isText,
+  ggufSha256: isSha256,
+  alias: isText,
+  template: isText,
+  templateSha256: isSha256,
+  contextTokens: isCount,
+  parallelSlots: isCount,
+  gpuLayers: isCountOrZero,
+  priority: isText,
+};
+
+/** Validates one profile strictly: no unknown or missing field, one version. */
+export function parseLlamaProfile(value: unknown): LlamaProfile {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('a profile must be a JSON object');
+  const record = value as Record<string, unknown>;
+  if (record.schemaVersion !== PROFILE_SCHEMA_VERSION)
+    throw new Error(
+      `schemaVersion must be ${PROFILE_SCHEMA_VERSION}, not ${String(record.schemaVersion)}`,
+    );
+  for (const key of Object.keys(record))
+    if (key !== 'schemaVersion' && !(key in PROFILE_FIELDS))
+      throw new Error(`unknown field ${key}`);
+  for (const [field, valid] of Object.entries(PROFILE_FIELDS))
+    if (!valid(record[field]))
+      throw new Error(`${field} is ${field in record ? 'invalid' : 'missing'}`);
+  return record as unknown as LlamaProfile;
+}
+
+/** Every reviewed profile in the directory; a bad file names itself. */
+export function loadLlamaProfiles(dir: string = PROFILES_DIR): LlamaProfile[] {
+  const profiles: LlamaProfile[] = [];
+  for (const file of readdirSync(dir).sort()) {
+    if (!file.endsWith(PROFILE_FILE_SUFFIX)) continue;
+    try {
+      profiles.push(
+        parseLlamaProfile(JSON.parse(readFileSync(join(dir, file), 'utf8'))),
+      );
+    } catch (error) {
+      throw new Error(
+        `profile ${file}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  const aliases = new Set(profiles.map(({ alias }) => alias));
+  if (aliases.size !== profiles.length)
+    throw new Error('two profiles name the same alias');
+  return profiles;
+}
+
+export function profileByName(name: string, dir?: string): LlamaProfile {
+  const profile = loadLlamaProfiles(dir).find((entry) => entry.name === name);
+  if (!profile) throw new Error(`no reviewed profile named ${name}`);
+  return profile;
+}
+
+/** The profile the alias under test must run with; null = none reviewed. */
+export function expectedProfileFor(
+  alias: string,
+  profiles: readonly LlamaProfile[] = loadLlamaProfiles(),
+): LlamaProfile | null {
+  return profiles.find((profile) => profile.alias === alias) ?? null;
+}
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const ALIAS_DIGEST_PATTERN = /sha256-([0-9a-f]{64})$/;
 const REDACTED = '<redacted>';
@@ -375,8 +473,9 @@ export function observedProfile(props: unknown): ObservedProfile {
 }
 
 /**
- * Differences between the live process and the launcher profile. A field the
- * server does not report is not a failure: only what is observed is judged.
+ * Differences between the live process and the reviewed profile. A server
+ * that reports no context fails: the comparison is never skipped. The slot
+ * count and alias are judged only when reported (the receipt requires them).
  */
 export function profileFailures(
   props: unknown,
@@ -389,10 +488,11 @@ export function profileFailures(
     failures.push(
       `the live server advertises model ${live.alias}, not ${alias}`,
     );
-  if (
-    live.contextTokens !== null &&
-    live.contextTokens !== expected.contextTokens
-  )
+  if (live.contextTokens === null)
+    failures.push(
+      `the live server did not report its context, so ${expected.contextTokens} cannot be confirmed`,
+    );
+  else if (live.contextTokens !== expected.contextTokens)
     failures.push(
       `the live server runs context ${live.contextTokens}, not ${expected.contextTokens}`,
     );
@@ -445,7 +545,8 @@ export async function restartAndWait({
   probe: (budgetMs: number) => Promise<Instance | null>;
   api: LlamaApi;
   alias: string;
-  expectedProfile: ExpectedProfile;
+  /** The reviewed profile of the alias; null = none, so nothing restarts. */
+  expectedProfile: ExpectedProfile | null;
   timeoutMs: number;
   pollMs: number;
   sleep: (ms: number) => Promise<void>;
@@ -465,6 +566,11 @@ export async function restartAndWait({
     ready: false,
     error: `${step} finished after the ${timeoutMs} ms budget`,
   });
+  if (!expectedProfile)
+    return {
+      ready: false,
+      error: `no reviewed profile for the alias ${alias}; its server context cannot be checked`,
+    };
   const before = await probe(left());
   if (!before)
     return {

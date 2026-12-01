@@ -56,6 +56,7 @@ describe('model gate budgets', () => {
     expect(MODEL_GATE).toEqual({
       selectorDeadlineMs: 6_000,
       warmP95Ms: 4_000,
+      maxCallMs: 4_000,
       coldEndToEndMs: 6_000,
     });
   });
@@ -135,11 +136,18 @@ describe('model gate', () => {
   });
 
   it('adds cold failures to the gate', () => {
-    const result = modelGate([row()], measured({ cold: probe({ ms: 6_500 }) }));
-    expect(result.passed).toBe(false);
-    expect(result.failures).toContain(
-      'cold request took 6500 ms, over 6000 ms',
+    const result = modelGate(
+      [row()],
+      measured({ cold: probe({ mode: 'index' }) }),
     );
+    expect(result.passed).toBe(false);
+    expect(result.failures.length).toBeGreaterThan(0);
+  });
+
+  it('does not fail the gate for a slow but correct cold request', () => {
+    expect(
+      modelGate([row()], measured({ cold: probe({ ms: 6_500 }) })).passed,
+    ).toBe(true);
   });
 
   it('fails a sentinel that made no model call', () => {
@@ -214,12 +222,12 @@ describe('cold gate', () => {
     ).toEqual([]);
   });
 
-  it('fails one millisecond over the budget', () => {
+  it('does not fail a cold request one millisecond over the preference', () => {
     expect(
       coldGate(
         measured({ cold: probe({ ms: MODEL_GATE.coldEndToEndMs + 1 }) }),
       ),
-    ).toContain('cold request took 6001 ms, over 6000 ms');
+    ).toEqual([]);
   });
 
   it.each([

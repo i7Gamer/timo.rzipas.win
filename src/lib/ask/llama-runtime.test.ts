@@ -228,6 +228,46 @@ describe('request translation', () => {
     });
   });
 
+  it.each(['reasoning_content', 'reasoning'])(
+    'rejects a valid reply that carries nonempty %s without echoing it',
+    (field) => {
+      const secret = 'private chain of thought';
+      let message = '';
+      try {
+        llamaToOllamaResponse({
+          choices: [
+            {
+              message: { content: '{}', [field]: secret },
+              finish_reason: 'stop',
+            },
+          ],
+        });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toBe('Local model returned reasoning');
+      expect(message).not.toContain(secret);
+    },
+  );
+
+  it.each([
+    ['empty', ''],
+    ['blank', '  \n'],
+    ['absent', undefined],
+    ['null', null],
+  ])('accepts a reply whose reasoning is %s', (_, reasoning) => {
+    expect(() =>
+      llamaToOllamaResponse({
+        choices: [
+          {
+            message: { content: '{}', reasoning_content: reasoning },
+            finish_reason: 'stop',
+          },
+        ],
+      }),
+    ).not.toThrow();
+  });
+
   it.each([
     ['null', null],
     ['no choices', {}],

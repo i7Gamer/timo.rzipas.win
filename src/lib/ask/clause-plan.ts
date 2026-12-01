@@ -18,6 +18,8 @@ export type QuestionPlan = {
   replyLocale: Locale;
   /** The document languages requested, in page order; set for a document. */
   documents?: Locale[];
+  /** Only languages the CV does not exist in were named: no file exists. */
+  unavailable?: true;
   /** A mixed turn: the clauses that are not a file, answered as a fact. */
   factQuestion?: string;
   /** Canonical IDs of the subjects the question names. */
@@ -31,13 +33,18 @@ export function planQuestion(
   previousDocuments?: readonly Locale[],
 ): QuestionPlan {
   const request = cvRequest(question, fallback);
-  const documents =
-    request?.documents ?? cvLanguageSwitch(question, previousDocuments);
+  // A refused file ("Don't send me the CV") offers none, even after a file turn.
+  const documents = request
+    ? request.declined
+      ? undefined
+      : request.documents
+    : cvLanguageSwitch(question, previousDocuments);
   const mixed = request?.fact;
   return {
     action: documents && !mixed ? 'document' : 'fact',
     replyLocale: questionLocale(question, fallback),
     ...(documents ? { documents } : {}),
+    ...(request?.unavailable ? { unavailable: true as const } : {}),
     ...(mixed ? { factQuestion: mixed } : {}),
     subjects: canonicalSubjects(normalize(question)),
   };
