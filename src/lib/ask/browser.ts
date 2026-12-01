@@ -87,6 +87,12 @@ function addParagraph(parent: HTMLElement, text: string, className?: string) {
   return paragraph;
 }
 
+/** The language of a CV file path, or undefined for any other download. */
+const cvFileLocale = (file: string) =>
+  (Object.keys(CV_DOWNLOADS) as Locale[]).find(
+    (code) => CV_DOWNLOADS[code] === file,
+  );
+
 const downloadLabel: Record<Locale, string> = {
   en: 'Download PDF',
   de: 'PDF herunterladen',
@@ -196,6 +202,10 @@ export function setupAskWork(panel: HTMLElement) {
   })[] = [];
   const replySubjects = new WeakMap<HTMLElement, SiteSubject[]>();
   const replyDocuments = new WeakMap<HTMLElement, Locale[]>();
+  const mixedDocuments = new WeakMap<
+    HTMLElement,
+    { files: Locale[]; labelLocale: Locale }
+  >();
   let subjects: SiteSubject[] = [];
   let pending:
     { question: string; subjects: SiteSubject[]; spelling?: true } | undefined;
@@ -368,6 +378,12 @@ export function setupAskWork(panel: HTMLElement) {
     );
   };
   const rememberReply = (question: string, reply: HTMLElement) => {
+    // A mixed turn answers its fact clauses first and always adds its files.
+    const mixed = mixedDocuments.get(reply);
+    if (mixed) {
+      mixedDocuments.delete(reply);
+      showDocuments(reply, mixed.files, mixed.labelLocale);
+    }
     const answer = answerText(reply)
       .replace(/[\s\p{Cc}]+/gu, ' ')
       .toWellFormed()
@@ -542,6 +558,7 @@ export function setupAskWork(panel: HTMLElement) {
         'text-muted',
       );
     }
+    const offered: Locale[] = [];
     for (const file of answer.downloads ?? []) {
       if (!catalogDownload(file)) continue;
       const link = document.createElement('a');
@@ -550,7 +567,12 @@ export function setupAskWork(panel: HTMLElement) {
       link.setAttribute('download', '');
       link.textContent = downloadLabel[locale];
       reply.append(link);
+      // A CV file is the same typed action as in a presented turn: recorded
+      // so a recall or language switch replays it.
+      const cvLocale = cvFileLocale(file);
+      if (cvLocale && !offered.includes(cvLocale)) offered.push(cvLocale);
     }
+    if (offered.length) replyDocuments.set(reply, offered);
     if (answer.subjects?.length) rememberSubjects(reply, answer.subjects);
   };
 
@@ -696,7 +718,9 @@ export function setupAskWork(panel: HTMLElement) {
     pendingChoices = undefined;
 
     const cvLocales = plan.documents;
-    if (cvLocales) {
+    if (cvLocales && plan.factQuestion)
+      mixedDocuments.set(reply, { files: cvLocales, labelLocale: locale });
+    if (cvLocales && !plan.factQuestion) {
       pending = undefined;
       addParagraph(reply, cvLead[locale]);
       setSubjects([]);
@@ -705,7 +729,7 @@ export function setupAskWork(panel: HTMLElement) {
       return;
     }
 
-    const rawQuestion = removeChatPrefix(line);
+    const rawQuestion = removeChatPrefix(plan.factQuestion ?? line);
     const clicked = offeredChoices?.find(
       ({ id, label }) => id === clickedChoice?.id && label === line,
     );

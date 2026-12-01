@@ -17,6 +17,15 @@ export interface RunningImage {
   revision: string | null;
 }
 
+/** A profile field value; null in `observed` means it was not observable. */
+export type ProfileValue = string | number;
+
+/** What the launcher was asked to run and what the live runtime reported. */
+export interface ProfileEvidence {
+  requested: Record<string, ProfileValue>;
+  observed: Record<string, ProfileValue | null>;
+}
+
 export interface ReceiptInput {
   /** The candidate commit the operator asked to test. */
   requestedSha: string | null;
@@ -27,7 +36,10 @@ export interface ReceiptInput {
   target: {
     host: string | null;
     runtime: string;
-    profile: Record<string, unknown> | null;
+    /** Requested and observed stay separate: observed is never the config. */
+    profile: ProfileEvidence | null;
+    /** Process-instance evidence from the launcher; null = not applicable. */
+    launcherEvidence: boolean | null;
   };
   weights: {
     /** The reviewed SHA-256 of the weights file (GGUF). */
@@ -52,6 +64,11 @@ export interface ReceiptInput {
   /** The model gate's verdict; null when it was not evaluated. */
   gatePassed: boolean | null;
 }
+
+export type PhaseName = 'gate' | 'recovery';
+
+/** What one quota-isolated phase observed; the release entry point joins them. */
+export type PhaseEvidence = ReceiptInput & { phase: PhaseName };
 
 export type Receipt = ReceiptInput & {
   version: typeof RECEIPT_VERSION;
@@ -97,17 +114,30 @@ export function checkoutStatus(reading: {
   return reading.stdout.trim() ? 'dirty' : 'clean';
 }
 
-/** Image id and embedded revision from `docker inspect <container>` output. */
-export function runningImage(inspect: unknown): RunningImage | null {
-  const container = Array.isArray(inspect) ? inspect[0] : null;
-  if (!isRecord(container) || typeof container.Image !== 'string') return null;
+/**
+ * The image a running container was created from, with the revision baked
+ * into that image. `container` is `docker inspect <container>`, `image` is
+ * `docker image inspect <that image id>`. Labels on the container are ignored
+ * (a shell variable can set any value): only the image's own label counts, and
+ * only when the inspected image is the one the container runs.
+ */
+export function runningImage(
+  container: unknown,
+  image: unknown,
+): RunningImage | null {
+  const running = Array.isArray(container) ? container[0] : null;
+  if (!isRecord(running) || typeof running.Image !== 'string') return null;
+  const built = Array.isArray(image) ? image[0] : null;
   const labels =
-    isRecord(container.Config) && isRecord(container.Config.Labels)
-      ? container.Config.Labels
+    isRecord(built) &&
+    built.Id === running.Image &&
+    isRecord(built.Config) &&
+    isRecord(built.Config.Labels)
+      ? built.Config.Labels
       : {};
   const revision = labels[REVISION_LABEL];
   return {
-    imageId: container.Image,
+    imageId: running.Image,
     revision: typeof revision === 'string' && revision ? revision : null,
   };
 }
@@ -126,6 +156,19 @@ export function ollamaBackend(ps: unknown, model: string): Backend | null {
   );
   if (!isRecord(entry) || typeof entry.size_vram !== 'number') return null;
   return entry.size_vram > 0 ? 'gpu' : 'cpu';
+}
+
+/** The context length of the resident model in /api/ps; null if not shown. */
+export function ollamaContext(ps: unknown, model: string): number | null {
+  if (!isRecord(ps) || !Array.isArray(ps.models)) return null;
+  const entry = (ps.models as unknown[]).find(
+    (candidate) => isRecord(candidate) && candidate.name === model,
+  );
+  return isRecord(entry) &&
+    typeof entry.context_length === 'number' &&
+    Number.isFinite(entry.context_length)
+    ? entry.context_length
+    : null;
 }
 
 /** Whether `text` is a SHA-256 hex digest. */
@@ -147,6 +190,27 @@ function imageBlockers(
       `the running ${name} image ${image.imageId} embeds revision ${image.revision}, not the requested ${requested}`,
     ];
   return [];
+}
+
+/** Every requested field must be observed, and observed must equal it. */
+function profileBlockers(profile: ProfileEvidence | null) {
+  if (!profile) return ['the effective profile was not observed'];
+  const unseen: string[] = [];
+  const wrong: string[] = [];
+  for (const [field, requested] of Object.entries(profile.requested)) {
+    const observed = profile.observed[field];
+    if (observed === null || observed === undefined) unseen.push(field);
+    else if (observed !== requested)
+      wrong.push(`${field} observed ${observed}, requested ${requested}`);
+  }
+  return [
+    ...unseen.map(
+      (field) => `the effective profile field ${field} was not observed`,
+    ),
+    ...(wrong.length
+      ? [`the effective profile differs: ${wrong.join('; ')}`]
+      : []),
+  ];
 }
 
 function weightBlockers({
@@ -216,7 +280,10 @@ export function receiptBlockers(input: ReceiptInput) {
     ...imageBlockers('site', input.running.site, requestedSha),
     ...imageBlockers('gateway', input.running.gateway, requestedSha),
     ...(target.host ? [] : ['the target host was not identified']),
-    ...(target.profile ? [] : ['the effective profile was not observed']),
+    ...profileBlockers(target.profile),
+    ...(target.launcherEvidence === false
+      ? ['the launcher evidence (process instance) is missing']
+      : []),
     ...weightBlockers(input.weights),
     ...backendBlockers(input.backend),
     ...fixtureBlockers(input.fixtures),

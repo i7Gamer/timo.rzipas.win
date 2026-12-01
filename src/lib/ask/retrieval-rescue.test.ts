@@ -39,6 +39,27 @@ const rescueClauses = (question: string) =>
 const rescuePool = (question: string) =>
   rescueClauses(question).flatMap(({ pool }) => pool);
 
+const SUPERVISOR_DONE_DE =
+  'Wenn ein Hearthcoil-Coding-Agent meldet, er sei fertig, zählt das dann als bestandener Test im Supervisor?';
+const SUPERVISOR_COORDINATION =
+  'How does the Hearthcoil supervisor handle coding agents that are blocked?';
+
+describe('rescue pool when a subject match leaves the relation open', () => {
+  it.each([
+    ['en' as const, SUPERVISOR_DONE],
+    ['de' as const, SUPERVISOR_DONE_DE],
+  ])('offers the verification fact for %s', (locale, question) => {
+    const pool = (prepareQuestion(question, locale).rescuePool ?? []).flatMap(
+      ({ pool: ids }) => ids,
+    );
+    expect(pool).toContain(SUPERVISOR);
+  });
+
+  it('adds no rescue facts when the subject match answers the relation', () => {
+    expect(rescuePool(SUPERVISOR_COORDINATION)).toEqual([]);
+  });
+});
+
 describe('rescue pool for weak keyword evidence', () => {
   it.each([
     [HTL_CHAT, HTL_SITE, ['spotify-', 'hearthcoil-']],

@@ -390,3 +390,106 @@ describe('pre-occupied port and exited child (G4)', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 });
+
+describe('one absolute deadline from the start (lane 1, restart timer)', () => {
+  const fastApi = (clock: ReturnType<typeof clockHarness>) =>
+    fakeApi(clock).api;
+
+  it('rejects a slow restart hook although every probe is instant', async () => {
+    const clock = clockHarness();
+    const HOOK_MS = TIMEOUT_MS + 30;
+    const result = await run(clock, {
+      api: fastApi(clock),
+      restart: async () => void (clock.state.clock += HOOK_MS),
+    });
+    expect(result.ready).toBe(false);
+    expect(!result.ready && result.error).toMatch(/after the 100 ms budget/);
+  });
+
+  it('passes the remaining budget to the restart hook', async () => {
+    const clock = clockHarness();
+    const PROBE_MS = 60;
+    const seen: number[] = [];
+    const flip = { restarted: false };
+    await run(clock, {
+      api: fastApi(clock),
+      probe: async () => {
+        clock.state.clock += flip.restarted ? 0 : PROBE_MS;
+        return flip.restarted ? NEW : OLD;
+      },
+      restart: async (budgetMs?: number) => {
+        seen.push(budgetMs ?? -1);
+        flip.restarted = true;
+      },
+    });
+    expect(seen).toEqual([TIMEOUT_MS - PROBE_MS]);
+  });
+
+  it('does not restart when the first probe used the whole budget', async () => {
+    const clock = clockHarness();
+    const restart = vi.fn(async () => undefined);
+    const result = await run(clock, {
+      api: fastApi(clock),
+      probe: async () => {
+        clock.state.clock += TIMEOUT_MS;
+        return OLD;
+      },
+      restart,
+    });
+    expect(restart).not.toHaveBeenCalled();
+    expect(result.ready).toBe(false);
+    expect(!result.ready && result.error).toMatch(/budget/);
+  });
+
+  it('counts the first probe against the same deadline', async () => {
+    const clock = clockHarness();
+    const flip = { restarted: false };
+    const result = await run(clock, {
+      api: fastApi(clock),
+      probe: async () => {
+        clock.state.clock += flip.restarted ? 0 : TIMEOUT_MS - 10;
+        return flip.restarted ? NEW : OLD;
+      },
+      restart: async () => {
+        flip.restarted = true;
+        clock.state.clock += 20;
+      },
+    });
+    expect(result.ready).toBe(false);
+    expect(!result.ready && result.error).toMatch(/after the 100 ms budget/);
+  });
+
+  it('is ready when probe, hook and polls all fit in the budget', async () => {
+    const clock = clockHarness();
+    const flip = { restarted: false };
+    const result = await run(clock, {
+      api: fastApi(clock),
+      probe: async () => {
+        clock.state.clock += 10;
+        return flip.restarted ? NEW : OLD;
+      },
+      restart: async () => {
+        flip.restarted = true;
+        clock.state.clock += 20;
+      },
+    });
+    expect(result.ready).toBe(true);
+  });
+
+  it('measures the reported time from the restart, not the first probe', async () => {
+    const clock = clockHarness();
+    const flip = { restarted: false };
+    const result = await run(clock, {
+      api: fastApi(clock),
+      probe: async () => {
+        clock.state.clock += flip.restarted ? 0 : 30;
+        return flip.restarted ? NEW : OLD;
+      },
+      restart: async () => {
+        flip.restarted = true;
+        clock.state.clock += 20;
+      },
+    });
+    expect(result.ready && result.ms).toBe(20);
+  });
+});

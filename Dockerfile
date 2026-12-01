@@ -22,6 +22,10 @@ RUN node scripts/build.mjs && \
 
 # The full image includes njs for weighted Accept-Language negotiation.
 FROM nginx:1.31-alpine
+# The revision lives in the image itself (read back by `docker image inspect`
+# for the release receipt), not in a container label. CI already passes it.
+ARG PUBLIC_BUILD_SHA=""
+LABEL org.opencontainers.image.revision=$PUBLIC_BUILD_SHA
 RUN sed -i '1i load_module modules/ngx_http_js_module.so;' /etc/nginx/nginx.conf
 COPY deploy/language.js /etc/nginx/language.js
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

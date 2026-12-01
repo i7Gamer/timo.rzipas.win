@@ -97,6 +97,27 @@ jobs:
       - if: always()
         run: docker compose -p ask-ci -f deploy/docker-compose.ask.yml down
 
+  # The Ask chunk race in real Chromium, against the real EN and DE build
+  # trees of an Ask index build, served with the locale picked by cookie as
+  # nginx does. Checks document language, localized text, download URLs, the
+  # chunk request, focus and Tab behaviour, in normal and reduced motion.
+  browser-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+        env:
+          ASK_WORK: index
+      - run: pnpm exec playwright-core install --with-deps chromium
+      - run: pnpm vitest run src/lib/ask/chunk-race-chromium.test.ts
+        env:
+          ASK_RACE_DIST: dist/ask-index
+
   docker:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, smoke]

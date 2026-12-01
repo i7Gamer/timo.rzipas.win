@@ -16,7 +16,7 @@ import {
 } from './catalog.ts';
 import { acknowledgement, removeChatPrefix, type ChatTurn } from './history.ts';
 import { unrecordedDetail } from './recorded-details.ts';
-import { supportsRequest } from './requested-attribute.ts';
+import { establishesRelation } from './requested-attribute.ts';
 import { canonicalSubjects, withCanonicalNames } from './subjects.ts';
 import { isSingleTypo } from './spelling.ts';
 import {
@@ -57,7 +57,7 @@ function lacksRequest(terms: string, answer: ReviewedAnswer) {
     unrecordedDetail(terms, answer.ids) ||
     Boolean(
       answer.keyword &&
-      !supportsRequest(terms, answer.ids, answer.keyword.requests),
+      !establishesRelation(terms, answer.ids, answer.keyword.requests),
     )
   );
 }
@@ -917,7 +917,7 @@ function namedTopics(terms: string) {
 
 /** A reference back to an earlier subject ("for it", "dafür"). */
 const backReference =
-  /\b(?:it|that|them|dafuer|dazu|damit|daran|darauf|davon)\b|\b(?:for|about|on|of|with|to) this$|\b(?:hat|hast|hatte|hatten|wurde|wurden|wird) (?:er|sie|du|man|timo) (?:das|dies|dieses|es)\b/;
+  /\b(?:it|that|them|dafuer|dazu|damit|daran|darauf|davon)\b|\b(?:for|about|on|of|with|to|fix|solve|resolve|address|handle|debug|test|verify) this\b|\bthis$|\b(?:hat|hast|hatte|hatten|wurde|wurden|wird) (?:er|sie|du|man|timo) (?:das|dies|dieses|es)\b|\b(?:das|dies|dieses) (?:\w+ )?(?:loesen|geloest|beheben|behoben|testen|getestet|pruefen|geprueft)\b/;
 
 /**
  * The scope each clause is judged in. A clause naming a subject is about that
@@ -1275,6 +1275,21 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
       'compatible compatibility kompatibel kompatibilitaet'.split(' '),
     );
 
+  // The play modes Tutto offers: one capability route for the browser index
+  // and the gateway. Other relations (technology, protocol) stay unestablished.
+  if (
+    tutto.test(terms) &&
+    /\b(?:online (?:mode|modus|modi|play|spiel\w*|rooms?|spielraeume\w*)|multiplayer|mehrspieler\w*|(?:online|mode|modus) (?:mode|modus))\b/.test(
+      terms,
+    )
+  )
+    return keywordRoute(
+      'tutto-modes',
+      'online mode modes modus modi rooms room spielraeume multiplayer mehrspieler lokal local play spiel spielen'.split(
+        ' ',
+      ),
+    );
+
   if (
     /^(?:(?:does|can) ask otto (?:use|run on) (?:an? )?(?:llm|language model|ai)|is ask otto (?:an? )?(?:llm|language model|ai)|(?:nutzt|verwendet) ask otto (?:ein )?(?:llm|sprachmodell|ki)|ist ask otto (?:ein )?(?:llm|sprachmodell|ki))$/.test(
       terms,
@@ -1359,7 +1374,13 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
     /\b(?:cv|lebenslauf)\b/.test(terms) &&
     /\b(?:lists?|mentions?|aufgefuehrt|steht|nennt)\b/.test(terms)
   )
-    return keywordRoute('cv-masters-listing');
+    return keywordRoute(
+      'cv-masters-listing',
+      // Relations reviewed: which degrees the CV's education section lists.
+      'list lists listed listing aufgefuehrt aufgelistet steht nennt degree abschluss master masterabschluss bachelor bsc after nach fh vorarlberg education ausbildung'.split(
+        ' ',
+      ),
+    );
 
   if (carini.test(terms)) {
     if (
@@ -1393,7 +1414,13 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
     /^(?:can|does|kann|bietet|unterstuetzt)\b/.test(terms) &&
     /\b(?:bandwidth|bandbreit\w*|bill|rechnung)\b/.test(terms)
   )
-    return keywordRoute('myspeed-forecast-scope');
+    return keywordRoute(
+      'myspeed-forecast-scope',
+      // Relations reviewed: whether a forecast of bandwidth need or bill exists.
+      'predict forecast vorhersagen prognose prognostizieren next naechste naechsten month monat year jahr bandwidth bandbreite bandbreitenbedarf bill rechnung kosten need needs bedarf'.split(
+        ' ',
+      ),
+    );
 
   if (
     kniffel.test(terms) &&

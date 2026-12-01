@@ -6,24 +6,25 @@
 # docker-compose.ask.yml stays the loopback smoke profile; this file never
 # replaces it. Every name below is a placeholder (RFC 5737 / RFC 2606).
 #
-# The release receipt reads org.opencontainers.image.revision from the running
-# containers. Set GIT_REVISION to the full commit SHA you built from, in the same
-# shell as `up --build`; a missing value fails the config on purpose.
+# The release receipt reads org.opencontainers.image.revision from the built
+# image (docker image inspect by image ID), never from a container label. Both
+# Dockerfiles write the build arg below to that label. Set GIT_REVISION to the
+# full commit SHA you built from, in the same shell as `up --build`; a missing
+# value fails the config on purpose. Image tags stay unpinned.
 services:
   website:
     build:
       args:
         ASK_WORK: local
         PUBLIC_BUILD_SHA: ${GIT_REVISION:?set GIT_REVISION}
-    labels:
-      org.opencontainers.image.revision: ${GIT_REVISION:?set GIT_REVISION}
     ports:
       !override # Terminate TLS in your own reverse proxy and forward to this port.
       - '127.0.0.1:8080:80'
 
   ask:
-    labels:
-      org.opencontainers.image.revision: ${GIT_REVISION:?set GIT_REVISION}
+    build:
+      args:
+        GIT_REVISION: ${GIT_REVISION:?set GIT_REVISION}
     environment:
       # The public site origin the gateway accepts requests from.
       ASK_ORIGIN: https://ask.example.org

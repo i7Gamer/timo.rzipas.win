@@ -245,17 +245,17 @@ const starters = [
     transform: rotate(225deg);
   }
 
-  .ask-details::details-content {
-    interpolate-size: allow-keywords;
-    block-size: 0;
-    overflow: clip;
-    transition:
-      block-size 240ms ease,
-      content-visibility 240ms allow-discrete;
+  /* Only the inner wrapper fades in: the disclosure content itself is never
+     hidden or collapsed, so its children are focusable the moment it opens. */
+  .ask-details[open] > .ask-body-inner {
+    animation: ask-open 240ms ease;
   }
 
-  .ask-details[open]::details-content {
-    block-size: auto;
+  @keyframes ask-open {
+    from {
+      opacity: 0;
+      transform: translateY(-0.25rem);
+    }
   }
 
   [data-ask-result] {
@@ -263,8 +263,8 @@ const starters = [
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ask-details::details-content {
-      transition: none;
+    .ask-details[open] > .ask-body-inner {
+      animation: none;
     }
   }
 </style>

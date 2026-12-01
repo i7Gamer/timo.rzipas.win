@@ -342,18 +342,56 @@ const missingDetails = [
     patterns: [/\b(?:master(?: s)? degree|masterabschluss|masterstudium)\b/],
   },
 ];
+/** Shortest word whose German inflection ending is stripped. */
+const MIN_STEMMED_WORD = 5;
+/** Letters that must remain after an ending is stripped. */
+const MIN_STEM = 5;
+/** German noun, adjective and plural endings, longest first. */
+const INFLECTION_ENDINGS = ['en', 'em', 'es', 'e', 'n', 's'];
+/** The declined forms of “this” (diese, diesem, dieser, …). */
+const DECLINED_THIS = /^dies(?:e|es|em|en|er)$/;
+
+/** A word without its inflection ending, so both forms compare equal. */
+function stemWord(word: string) {
+  if (DECLINED_THIS.test(word)) return 'dies';
+  if (word.length < MIN_STEMMED_WORD) return word;
+  const ending = INFLECTION_ENDINGS.find(
+    (suffix) =>
+      word.endsWith(suffix) && word.length - suffix.length >= MIN_STEM,
+  );
+  return ending ? word.slice(0, -ending.length) : word;
+}
+
+const stemmedPhrase = (phrase: string) =>
+  phrase.split(' ').map(stemWord).join(' ');
+/** Questions whose compared form is kept; the cache is reset when full. */
+const MAX_CACHED_QUESTIONS = 500;
+const questionForms = new Map<string, string>();
+function questionStems(terms: string) {
+  let forms = questionForms.get(terms);
+  if (forms === undefined) {
+    if (questionForms.size >= MAX_CACHED_QUESTIONS) questionForms.clear();
+    forms = terms.split(' ').map(stemWord).join(' ');
+    questionForms.set(terms, forms);
+  }
+  return forms;
+}
+
 function matchingLength(terms: string, aliases: readonly string[]) {
-  const haystack = ' ' + terms + ' ';
+  const haystack = ' ' + questionStems(terms) + ' ';
   return Math.max(
     0,
     ...aliases.map((alias) => {
-      const phrase = normalize(alias);
+      const phrase = stemmedPhrase(normalize(alias));
       return haystack.includes(' ' + phrase + ' ')
         ? phrase.split(' ').length
         : 0;
     }),
   );
 }
+
+/** The fact a CV question about (spoken) languages is answered from. */
+const SPOKEN_LANGUAGES_ID = 'portfolio-spoken-languages';
 
 export function shortlist(question: string) {
   const terms = normalize(question);
@@ -366,6 +404,10 @@ export function shortlist(question: string) {
     /\b(?:schedul(?:e|es|ing)|terminanalyse|terminplan\w*|netzplan\w*)\b/.test(
       terms,
     );
+  const cvLanguages =
+    /\b(?:languages?|sprachen)\b/.test(terms) &&
+    /\b(?:cv|resume|lebenslauf)\b/.test(terms) &&
+    !/\b(?:programming|coding|code|markup|scripting)\b/.test(terms);
   return facts
     .filter(({ id }) => !development || id !== 'tutto-coach')
     .map((fact) => {
@@ -373,7 +415,9 @@ export function shortlist(question: string) {
       const facet =
         matchingLength(terms, fact.aliases) ||
         Number(fact.id === 'bachelor-methods' && thesisMethods);
-      const standalone = matchingLength(terms, fact.standalone ?? []);
+      const standalone =
+        matchingLength(terms, fact.standalone ?? []) ||
+        Number(cvLanguages && fact.id === SPOKEN_LANGUAGES_ID);
       const score = topic && facet ? 3 * topic + facet : standalone;
       return { fact, score };
     })
@@ -643,6 +687,20 @@ function withoutSubjects(terms: string) {
 /** The head noun of a fact's facet: "methods" in "schedule analysis methods". */
 const facetHead = (facet: string) => normalize(facet).split(' ').at(-1) ?? '';
 
+/**
+ * Whether an alias or facet head names the request in the words the visitor
+ * used. A match that exists only after inflection stemming ("coding agent"
+ * for the topic "coding agents") names the subject, not the relation asked
+ * about ("counts as a passed test"), so it never suppresses the rescue.
+ */
+function namesRequest(request: string, heads: readonly string[]) {
+  const words = ` ${request} `;
+  return heads.some((head) => {
+    const phrase = normalize(head);
+    return phrase !== '' && words.includes(` ${phrase} `);
+  });
+}
+
 /** One part of a question no strict hit answers, with the facts a ranker may add for it. */
 export interface RescueClause {
   query: string;
@@ -683,7 +741,7 @@ function rescuePool(
         ({ sourceId, aliases, facet }) =>
           (!named.length ||
             matchingLength(clauseTerms, sources[sourceId].topics)) &&
-          matchingLength(request, [...aliases, facetHead(facet)]),
+          namesRequest(request, [...aliases, facetHead(facet)]),
       )
     )
       return [];

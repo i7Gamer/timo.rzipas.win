@@ -1,6 +1,6 @@
 import type { Locale } from '../../i18n';
 import { questionLocale } from './conversation.ts';
-import { cvDownloadRequest, cvLanguageSwitch } from './cv-download.ts';
+import { cvLanguageSwitch, cvRequest } from './cv-download.ts';
 import { canonicalSubjects } from './subjects.ts';
 import { normalize } from './catalog.ts';
 
@@ -18,6 +18,8 @@ export type QuestionPlan = {
   replyLocale: Locale;
   /** The document languages requested, in page order; set for a document. */
   documents?: Locale[];
+  /** A mixed turn: the clauses that are not a file, answered as a fact. */
+  factQuestion?: string;
   /** Canonical IDs of the subjects the question names. */
   subjects: string[];
 };
@@ -28,13 +30,15 @@ export function planQuestion(
   /** The documents the previous presented turn offered, if any. */
   previousDocuments?: readonly Locale[],
 ): QuestionPlan {
+  const request = cvRequest(question, fallback);
   const documents =
-    cvDownloadRequest(question) ??
-    cvLanguageSwitch(question, previousDocuments);
+    request?.documents ?? cvLanguageSwitch(question, previousDocuments);
+  const mixed = request?.fact;
   return {
-    action: documents ? 'document' : 'fact',
+    action: documents && !mixed ? 'document' : 'fact',
     replyLocale: questionLocale(question, fallback),
     ...(documents ? { documents } : {}),
+    ...(mixed ? { factQuestion: mixed } : {}),
     subjects: canonicalSubjects(normalize(question)),
   };
 }

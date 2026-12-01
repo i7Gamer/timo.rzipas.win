@@ -1,4 +1,8 @@
 FROM node:24-alpine
+# The revision lives in the image itself (read back by `docker image inspect`
+# for the release receipt); pass --build-arg GIT_REVISION=<full commit SHA>.
+ARG GIT_REVISION=""
+LABEL org.opencontainers.image.revision=$GIT_REVISION
 WORKDIR /app
 COPY package.json ./
 COPY services/ask/base-url.ts services/ask/granite.ts services/ask/llama.ts services/ask/local-profile.ts services/ask/ollama.ts services/ask/selection.ts services/ask/server.ts ./services/ask/

@@ -47,16 +47,21 @@ import {
 } from './approved-expectations.ts';
 import { expectationsLabel, runIdentity } from './identity.ts';
 import {
-  buildReceipt,
   checkoutStatus,
   fixtureKey,
   ollamaBackend,
+  ollamaContext,
   ollamaWeightBlob,
   runningImage,
   withExtras,
   type Backend,
+  type PhaseEvidence,
+  type PhaseName,
+  type ProfileEvidence,
   type RunningImage,
 } from './receipt.ts';
+import { CANDIDATE_FLAG } from './release-run.ts';
+import { browserRequest, identityFromEnvironment } from './transport.ts';
 import heldOut from './held-out.json' with { type: 'json' };
 import paraphrases from './paraphrases.json' with { type: 'json' };
 import questions from './questions.json' with { type: 'json' };
@@ -86,6 +91,7 @@ import {
   gatewayModelFailures,
   instanceProbeCommand,
   llamaApi,
+  observedProfile,
   llamaIdentity,
   modelSettingsEnv,
   modelSettings,
@@ -342,15 +348,13 @@ const selectedFixtures: Fixture[] = process.argv.includes('--routing')
       : process.argv.includes('--original')
         ? original
         : suite;
-const baselineFixtures: Fixture[] = questionsFile
-  ? withExtras(
-      selectedFixtures,
-      parseQuestionSet(
-        JSON.parse(readFileSync(questionsFile, 'utf8')),
-        basename(questionsFile, extname(questionsFile)),
-      ),
+const extraFixtures: Fixture[] = questionsFile
+  ? parseQuestionSet(
+      JSON.parse(readFileSync(questionsFile, 'utf8')),
+      basename(questionsFile, extname(questionsFile)),
     )
-  : selectedFixtures;
+  : [];
+const baselineFixtures: Fixture[] = withExtras(selectedFixtures, extraFixtures);
 const allFixtures = process.argv.includes('--answers')
   ? basicFixtures('approved-answers', approvedAnswers)
   : baselineFixtures.map((fixture) => {
@@ -372,12 +376,18 @@ const routingExpectations = allFixtures.filter(
 if (routingExpectations.length && !baseline) {
   assertRoutingExpectations(routingExpectations);
 }
+// The gate's mandatory cases plus any reviewed extras; chosen once, before
+// any phase runs, and the same for the gate and the recovery.
+const gateFixtures: Fixture[] = withExtras(
+  [...PACKAGED_WARM_FIXTURES, ...MODEL_SENTINELS],
+  extraFixtures,
+);
 const fixtures =
   mode === 'http'
     ? coldOnly || recovery
       ? []
       : gate
-        ? [...PACKAGED_WARM_FIXTURES, ...MODEL_SENTINELS]
+        ? gateFixtures
         : warmOnly
           ? PACKAGED_WARM_FIXTURES
           : allFixtures
@@ -386,10 +396,13 @@ if (process.argv.includes('--misses') && mode !== 'http' && !questionsFile)
   assert.equal(fixtures.length, misses.size);
 // The cases a release run must cover, whatever flags or extras were given.
 const requiredFixtureKeys = (
-  mode === 'http' && gate
-    ? [...PACKAGED_WARM_FIXTURES, ...MODEL_SENTINELS]
-    : suite
+  mode === 'http' ? gateFixtures : withExtras(suite, extraFixtures)
 ).map(fixtureKey);
+// Prints the required manifest and stops: nothing is contacted or run.
+if (process.argv.includes('--manifest-only')) {
+  console.log(JSON.stringify({ required: requiredFixtureKeys }));
+  process.exit(0);
+}
 
 const compose = (...args: string[]) =>
   execFileAsync('docker', [
@@ -460,9 +473,17 @@ async function runningServiceImage(
   if (!resetProject) return null;
   const id = await output(compose('ps', '-q', service));
   if (!id) return null;
-  const inspect = await output(execFileAsync('docker', ['inspect', id]));
   try {
-    return runningImage(JSON.parse(inspect));
+    const container: unknown = JSON.parse(
+      await output(execFileAsync('docker', ['inspect', id])),
+    );
+    // The revision comes from the image the container runs, by its ID.
+    const imageId = Array.isArray(container) ? container[0]?.Image : null;
+    if (typeof imageId !== 'string') return null;
+    const image: unknown = JSON.parse(
+      await output(execFileAsync('docker', ['image', 'inspect', imageId])),
+    );
+    return runningImage(container, image);
   } catch {
     return null;
   }
@@ -564,6 +585,21 @@ async function resetPackagedGateway() {
   }
 }
 
+let browser: ReturnType<typeof identityFromEnvironment> | undefined;
+/**
+ * The Host and Origin a visitor's browser sends. The transport stays the
+ * (loopback) --http URL; the identity is the candidate's own ASK_ORIGIN.
+ */
+async function browserIdentityOnce() {
+  browser ??= identityFromEnvironment(
+    httpOrigin!,
+    resetProject
+      ? await output(compose('exec', '-T', 'ask', 'printenv'))
+      : null,
+  );
+  return browser;
+}
+
 /** One gateway request over HTTP; the model-call count comes from its header. */
 async function postAsk(
   question: string,
@@ -574,23 +610,30 @@ async function postAsk(
 ) {
   const started = performance.now();
   try {
-    const response = await fetch(new URL('/api/ask', httpOrigin!), {
+    const response = await browserRequest({
+      transport: new URL(httpOrigin!),
+      identity: await browserIdentityOnce(),
       method: 'POST',
-      headers: { Origin: httpOrigin!, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         question,
         locale,
         ...(history.length ? { history } : {}),
       }),
-      signal: AbortSignal.timeout(Math.min(CLIENT_TIMEOUT, budgetMs)),
+      timeoutMs: Math.min(CLIENT_TIMEOUT, budgetMs),
     });
-    const body: unknown = await response.json().catch(() => null);
-    const reported = Number(response.headers.get(MODEL_CALLS_HEADER));
+    let body: unknown = null;
+    try {
+      body = JSON.parse(response.text);
+    } catch {
+      /* a non-JSON body stays null */
+    }
+    const header = response.headers[MODEL_CALLS_HEADER.toLowerCase()];
+    const reported = Number(header);
     return {
       httpStatus: response.status as number | null,
       body,
       modelCalls:
-        response.headers.has(MODEL_CALLS_HEADER) && Number.isInteger(reported)
+        typeof header === 'string' && Number.isInteger(reported)
           ? reported
           : null,
       ms: performance.now() - started,
@@ -683,7 +726,11 @@ async function restartLlamaServer(
 ): Promise<Residency> {
   if (!llama || !llamaKey || !coldRestart || !instanceProbe) return 'unknown';
   const result = await restartAndWait({
-    restart: () => runRestartCommand(coldRestart),
+    restart: (budgetMs) =>
+      runRestartCommand({
+        ...coldRestart,
+        timeoutMs: Math.min(COLD_RESTART_COMMAND_TIMEOUT_MS, budgetMs),
+      }),
     probe: (budgetMs) =>
       runInstanceProbe({
         ...instanceProbe,
@@ -695,7 +742,7 @@ async function restartLlamaServer(
     timeoutMs: COLD_RESTART_READY_TIMEOUT_MS,
     pollMs: COLD_RESTART_POLL_MS,
     sleep: (ms) => delay(ms),
-    now: Date.now,
+    now: () => performance.now(),
     secret: llamaKey,
   });
   if (!result.ready) {
@@ -1139,94 +1186,110 @@ const benchmarkIdentity = runIdentity({
   evaluated: fixtures,
 });
 
-// Contract 4: a measured fact is not a releasable result. The receipt is
-// always written as diagnostics; --release also fails the run when anything
-// blocks it.
+// Lane 1: this run is one quota-isolated phase. It writes its own evidence;
+// tests/ask/release.ts joins the gate and recovery phases into the receipt.
 const WEIGHTS_FLAG = '--weights-sha256';
-const CANDIDATE_FLAG = '--candidate-sha';
-const releaseReceipt = usesHttp
-  ? await (async () => {
-      const checkout = await checkoutIdentity();
-      const after = coldMeasurement?.instance?.after;
-      const requestedSha = flagValue(process.argv, CANDIDATE_FLAG) ?? null;
-      const reviewedWeights = flagValue(process.argv, WEIGHTS_FLAG);
-      const claimed: Backend =
-        flagValue(process.argv, '--backend-claim') === 'gpu' ? 'gpu' : 'cpu';
-      const ollamaWeights = llama
-        ? null
-        : ollamaWeightBlob(
-            await ollamaApi('/api/show', { model: ollama.model }),
-          );
-      return buildReceipt({
-        requestedSha,
-        checkout,
-        running: {
-          site: await runningServiceImage('website'),
-          gateway: await runningServiceImage('ask'),
-        },
-        target: {
-          host: llama ? llama.host : ollama.host,
-          runtime: model.runtime,
-          profile: llama
-            ? {
-                ...EXPECTED_LLAMA_PROFILE,
-                ...(coldMeasurement?.profile ?? {}),
-              }
-            : { contextTokens: SELECTOR_CONTEXT_TOKENS },
-        },
-        weights: llama
-          ? {
-              expectedSha256: reviewedWeights ?? llama.aliasDigest,
-              observedSha256: after?.ggufSha256 ?? null,
-              manifestDigest: null,
-            }
-          : {
-              expectedSha256: reviewedWeights ?? null,
-              observedSha256: ollamaWeights,
-              manifestDigest: ollama.digest.replace(/^sha256:/, ''),
-            },
-        backend: llama
-          ? {
-              claimed,
-              observed: after?.backend ?? null,
-              gpuLayers: after?.gpuLayers ?? null,
-            }
-          : {
-              claimed,
-              observed: ollamaBackend(await ollamaApi('/api/ps'), ollama.model),
-              gpuLayers: null,
-            },
-        fixtures: {
-          required: requiredFixtureKeys,
-          attempted: rows.map(fixtureKey),
-          completed: rows
-            .filter(({ httpStatus }) => httpStatus === 200)
-            .map(fixtureKey),
-        },
-        timings: {
-          warmP95Ms: gateResult?.p95Ms ?? null,
-          coldMs: coldMeasurement?.cold?.ms ?? null,
-        },
-        recovery: {
-          recovered:
-            typeof recoveryReport?.recovered === 'boolean'
-              ? recoveryReport.recovered
-              : null,
-        },
-        gatePassed: gateResult
-          ? gateResult.passed && !coldFailures.length
-          : null,
-      });
-    })()
-  : null;
-if (releaseReceipt) {
-  console.log(
-    releaseReceipt.releasable
-      ? 'release receipt: releasable'
-      : 'release receipt: diagnostics only, not a release',
-  );
-  for (const blocker of releaseReceipt.blockers) console.log(' - ' + blocker);
+const phase: PhaseName | null = gate ? 'gate' : recovery ? 'recovery' : null;
+/** The live server's own report of its profile; unreadable fields are null. */
+async function observedLlamaProfile() {
+  if (!llama || !llamaKey) return null;
+  try {
+    return observedProfile(
+      await llamaApi({ url: llama.url, key: llamaKey })('/props'),
+    );
+  } catch {
+    return observedProfile(null);
+  }
 }
+const phaseEvidence: PhaseEvidence | null =
+  phase && usesHttp
+    ? await (async () => {
+        const after = coldMeasurement?.instance?.after;
+        const reviewedWeights = flagValue(process.argv, WEIGHTS_FLAG);
+        const claimed: Backend =
+          flagValue(process.argv, '--backend-claim') === 'gpu' ? 'gpu' : 'cpu';
+        const ps = llama ? null : await ollamaApi('/api/ps');
+        const live = await observedLlamaProfile();
+        const profile: ProfileEvidence = llama
+          ? {
+              requested: { alias: llama.alias, ...EXPECTED_LLAMA_PROFILE },
+              observed: {
+                alias: live?.alias ?? null,
+                contextTokens: live?.contextTokens ?? null,
+                parallelSlots: live?.parallelSlots ?? null,
+              },
+            }
+          : {
+              requested: { contextTokens: SELECTOR_CONTEXT_TOKENS },
+              observed: { contextTokens: ollamaContext(ps, ollama.model) },
+            };
+        return {
+          phase,
+          requestedSha: flagValue(process.argv, CANDIDATE_FLAG) ?? null,
+          checkout: await checkoutIdentity(),
+          running: {
+            site: await runningServiceImage('website'),
+            gateway: await runningServiceImage('ask'),
+          },
+          target: {
+            host: llama ? llama.host : ollama.host,
+            runtime: model.runtime,
+            // Requested (the launcher's profile) and observed (the live
+            // server's report) stay separate; a field it did not report is
+            // null, never filled from the request.
+            profile,
+            // llama-server: the cold restart produced a new process instance.
+            launcherEvidence: llama && phase === 'gate' ? Boolean(after) : null,
+          },
+          weights: llama
+            ? {
+                expectedSha256: reviewedWeights ?? llama.aliasDigest,
+                observedSha256: after?.ggufSha256 ?? null,
+                manifestDigest: null,
+              }
+            : {
+                expectedSha256: reviewedWeights ?? null,
+                observedSha256: ollamaWeightBlob(
+                  await ollamaApi('/api/show', { model: ollama.model }),
+                ),
+                manifestDigest: ollama.digest.replace(/^sha256:/, ''),
+              },
+          backend: llama
+            ? {
+                claimed,
+                observed: after?.backend ?? null,
+                gpuLayers: after?.gpuLayers ?? null,
+              }
+            : {
+                claimed,
+                observed: ollamaBackend(ps, ollama.model),
+                gpuLayers: null,
+              },
+          fixtures: {
+            required: requiredFixtureKeys,
+            attempted: rows.map(fixtureKey),
+            completed: rows
+              .filter(({ httpStatus }) => httpStatus === 200)
+              .map(fixtureKey),
+          },
+          timings: {
+            warmP95Ms: gateResult?.p95Ms ?? null,
+            coldMs: coldMeasurement?.cold?.ms ?? null,
+          },
+          recovery: {
+            recovered:
+              typeof recoveryReport?.recovered === 'boolean'
+                ? recoveryReport.recovered
+                : null,
+          },
+          gatePassed: gateResult
+            ? gateResult.passed &&
+              Boolean(coldMeasurement) &&
+              !coldGate(coldMeasurement!).length
+            : null,
+        };
+      })()
+    : null;
 
 if (reportPath)
   await writeFile(
@@ -1243,7 +1306,7 @@ if (reportPath)
         coldFailures,
         gate: gateResult,
         recovery: recoveryReport,
-        receipt: releaseReceipt,
+        phaseEvidence,
         summary,
         missReasons,
         rows,
@@ -1259,5 +1322,3 @@ if (mode === 'http' && rows.some(({ match }) => !match)) process.exitCode = 1;
 if (coldMeasurement && coldGate(coldMeasurement).length) process.exitCode = 1;
 if (gateResult && !gateResult.passed) process.exitCode = 1;
 if (recoveryReport && !recoveryReport.recovered) process.exitCode = 1;
-if (process.argv.includes('--release') && !releaseReceipt?.releasable)
-  process.exitCode = 1;

@@ -6,6 +6,7 @@ import {
   checkoutStatus,
   fixtureKey,
   ollamaBackend,
+  ollamaContext,
   ollamaWeightBlob,
   runningImage,
   withExtras,
@@ -20,6 +21,14 @@ const IMAGE_ID = `sha256:${'1'.repeat(64)}`;
 const WEIGHTS = 'c'.repeat(64);
 const MANIFEST = 'd'.repeat(64);
 const REQUIRED = ['routing:q1', 'routing:q2', 'held-out:q3'];
+const ALIAS = `qwen3-1.7b@sha256-${'c'.repeat(64)}`;
+const CONTEXT = 2048;
+const SLOTS = 1;
+const requestedProfile = {
+  alias: ALIAS,
+  contextTokens: CONTEXT,
+  parallelSlots: SLOTS,
+};
 
 const good = (): ReceiptInput => ({
   requestedSha: SHA,
@@ -31,7 +40,8 @@ const good = (): ReceiptInput => ({
   target: {
     host: '192.0.2.55:8091',
     runtime: 'llama-server',
-    profile: { contextTokens: 2048, parallelSlots: 1 },
+    profile: { requested: requestedProfile, observed: { ...requestedProfile } },
+    launcherEvidence: true,
   },
   weights: {
     expectedSha256: WEIGHTS,
@@ -122,6 +132,50 @@ describe('buildReceipt', () => {
       'no profile',
       { target: { ...good().target, profile: null } },
       /effective profile/,
+    ],
+    [
+      'no /props: every observed profile field missing',
+      {
+        target: {
+          ...good().target,
+          profile: {
+            requested: requestedProfile,
+            observed: { alias: null, contextTokens: null, parallelSlots: null },
+          },
+        },
+      },
+      /profile field contextTokens was not observed/,
+    ],
+    [
+      'a profile field missing from the observation',
+      {
+        target: {
+          ...good().target,
+          profile: {
+            requested: requestedProfile,
+            observed: { alias: ALIAS, contextTokens: CONTEXT },
+          },
+        },
+      },
+      /profile field parallelSlots was not observed/,
+    ],
+    [
+      'correct alias but the wrong slot count',
+      {
+        target: {
+          ...good().target,
+          profile: {
+            requested: requestedProfile,
+            observed: { ...requestedProfile, parallelSlots: SLOTS + 1 },
+          },
+        },
+      },
+      /profile differs: parallelSlots observed 2, requested 1/,
+    ],
+    [
+      'missing launcher evidence',
+      { target: { ...good().target, launcherEvidence: false } },
+      /launcher evidence/,
     ],
     [
       'weights never observed',
@@ -316,34 +370,88 @@ describe('checkoutStatus', () => {
   });
 });
 
-describe('runningImage', () => {
+describe('runningImage (revision from the image, not the container)', () => {
   const REVISION_LABEL = 'org.opencontainers.image.revision';
-  it('reads the image id and embedded revision of a running container', () => {
-    expect(
-      runningImage([
-        { Image: IMAGE_ID, Config: { Labels: { [REVISION_LABEL]: SHA } } },
-      ]),
-    ).toEqual({ imageId: IMAGE_ID, revision: SHA });
-  });
-  it('has a null revision without the label', () => {
-    expect(runningImage([{ Image: IMAGE_ID, Config: { Labels: {} } }])).toEqual(
-      { imageId: IMAGE_ID, revision: null },
+  const container = (labels: Record<string, string> = {}) => [
+    { Image: IMAGE_ID, Config: { Labels: labels } },
+  ];
+  const image = (labels: Record<string, string> | null, id = IMAGE_ID) => [
+    { Id: id, Config: labels ? { Labels: labels } : {} },
+  ];
+  it('reads the revision baked into the image the container runs', () => {
+    expect(runningImage(container(), image({ [REVISION_LABEL]: SHA }))).toEqual(
+      { imageId: IMAGE_ID, revision: SHA },
     );
-    expect(runningImage([{ Image: IMAGE_ID }])).toEqual({
+  });
+  it('rejects a stale image under a current container label', () => {
+    const running = runningImage(
+      container({ [REVISION_LABEL]: SHA }),
+      image({ [REVISION_LABEL]: OTHER_SHA }),
+    );
+    expect(running).toEqual({ imageId: IMAGE_ID, revision: OTHER_SHA });
+    const receipt = buildReceipt({
+      ...good(),
+      running: { site: running, gateway: good().running.gateway },
+    });
+    expect(receipt.releasable).toBe(false);
+    expect(receipt.blockers.join()).toMatch(/site image .*revision/);
+  });
+  it('ignores a revision label that only the container carries', () => {
+    expect(
+      runningImage(container({ [REVISION_LABEL]: SHA }), image({})),
+    ).toEqual({ imageId: IMAGE_ID, revision: null });
+  });
+  it('has no revision when the image inspected is another image', () => {
+    expect(
+      runningImage(
+        container(),
+        image({ [REVISION_LABEL]: SHA }, `sha256:${'9'.repeat(64)}`),
+      ),
+    ).toEqual({ imageId: IMAGE_ID, revision: null });
+  });
+  it('has no revision without the image or with no config', () => {
+    expect(runningImage(container(), null)).toEqual({
+      imageId: IMAGE_ID,
+      revision: null,
+    });
+    expect(runningImage(container(), image(null))).toEqual({
       imageId: IMAGE_ID,
       revision: null,
     });
   });
+  it('has no revision for a blank label', () => {
+    expect(
+      runningImage(container(), image({ [REVISION_LABEL]: '' }))?.revision,
+    ).toBeNull();
+  });
   it.each([[null], [[]], [[{}]], [[{ Image: 5 }]], ['x']])(
-    'is null for %j',
+    'is null for container %j',
     (body) => {
-      expect(runningImage(body)).toBeNull();
+      expect(runningImage(body, image({}))).toBeNull();
     },
   );
 });
 
 describe('ollama evidence', () => {
   const MODEL = 'qwen3:1.7b';
+  it('reads the context length of the resident model', () => {
+    expect(
+      ollamaContext(
+        { models: [{ name: MODEL, context_length: CONTEXT }] },
+        MODEL,
+      ),
+    ).toBe(CONTEXT);
+  });
+  it.each([
+    [null],
+    [{}],
+    [{ models: [] }],
+    [{ models: [{ name: 'other', context_length: 1 }] }],
+    [{ models: [{ name: MODEL }] }],
+    [{ models: [{ name: MODEL, context_length: 'big' }] }],
+  ])('has no context from %j', (body) => {
+    expect(ollamaContext(body, MODEL)).toBeNull();
+  });
   it('reads the weight blob from the modelfile, not the manifest digest', () => {
     expect(
       ollamaWeightBlob({

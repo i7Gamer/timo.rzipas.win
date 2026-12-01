@@ -18,12 +18,18 @@
     },
     "portfolio-projects": {
       "href": "/projects/",
-      "label": { "en": "Portfolio · Projects", "de": "Portfolio · Projekte" },
+      "label": {
+        "en": "Portfolio · Projects",
+        "de": "Portfolio · Projekte"
+      },
       "topics": []
     },
     "homelab": {
       "href": "/homelab/",
-      "label": { "en": "Portfolio · Homelab", "de": "Portfolio · Homelab" },
+      "label": {
+        "en": "Portfolio · Homelab",
+        "de": "Portfolio · Homelab"
+      },
       "topics": [
         "homelab",
         "home lab",
@@ -856,7 +862,7 @@
       "sourceId": "tutoring",
       "facet": "Code Base Camp tutoring",
       "aliases": ["beginners", "courses", "anfaenger", "module"],
-      "standalone": ["code base camp", "tutor", "tutoring"],
+      "standalone": ["code base camp", "tutor", "tutoring", "einsteiger"],
       "answer": {
         "en": "As a Code Base Camp tutor at FH Vorarlberg, Timo supported programming beginners from November 2017 to February 2018 and again in August 2018.",
         "de": "Als Tutor beim Code Base Camp an der FH Vorarlberg betreute Timo Programmiereinsteiger von November 2017 bis Februar 2018 und nochmals im August 2018."
@@ -1083,7 +1089,9 @@
         "ci",
         "continuous integration",
         "build server",
-        "integration"
+        "integration",
+        "build infrastructure",
+        "build infrastruktur"
       ],
       "standalone": ["jenkins"],
       "answer": {
@@ -1438,7 +1446,15 @@
         "en": "German is Timo’s native language. His English is C1 (Cambridge CAE).",
         "de": "Deutsch ist Timos Muttersprache. Seine Englischkenntnisse entsprechen dem Niveau C1 (Cambridge CAE)."
       },
-      "evidence": ["about.spokenLanguages"]
+      "evidence": ["about.spokenLanguages"],
+      "standalone": [
+        "languages on timo s cv",
+        "languages on his cv",
+        "languages on the cv",
+        "languages in the cv",
+        "sprachen im lebenslauf",
+        "sprachen in timos lebenslauf"
+      ]
     },
     {
       "id": "spotify-compare-performance",
@@ -1453,7 +1469,10 @@
         "spotifytracker vergleich",
         "vergleichsansicht sortieren",
         "vergleichsansicht benchmark",
-        "vergleich abfragen schneller"
+        "vergleich abfragen schneller",
+        "benchmark",
+        "gemessen",
+        "messung"
       ],
       "answer": {
         "en": "When the sort order changed, SpotifyTracker’s Compare page used to calculate statistics it didn’t display. For sort-only refreshes, it now fetches just the displayed lists. In a warm offline benchmark on a read-only database with three users, data gathering was 31–68% faster with identical results. The benchmark did not measure live page load times.",
@@ -1481,7 +1500,14 @@
         "typescript",
         "framework",
         "programming language",
-        "programmiersprache"
+        "programmiersprache",
+        "language switch",
+        "sprachwechsel",
+        "sprachfassung",
+        "hosting",
+        "architecture",
+        "architektur",
+        "url"
       ],
       "answer": {
         "en": "Timo built this portfolio with Astro and TypeScript and hosts it on his own hardware. English and German use the same URLs. nginx serves the matching static build using the visitor’s saved language choice or browser preference.",
@@ -1623,7 +1649,7 @@
       "id": "homelab-motivation",
       "sourceId": "homelab",
       "facet": "why Timo self-hosts",
-      "aliases": [],
+      "aliases": ["goals", "motivation", "ziele"],
       "answer": {
         "en": "Timo self-hosts to understand the whole stack hands-on, from DNS and TLS to proxies, backups and monitoring. He also keeps his data on his own hardware so he can query and analyse it himself.",
         "de": "Timo betreibt seine Dienste selbst, um den ganzen Stack praktisch zu verstehen, von DNS und TLS bis zu Proxys, Backups und Monitoring. Seine Daten bleiben auf seiner eigenen Hardware, wo er sie selbst abfragen und auswerten kann."

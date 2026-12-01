@@ -157,6 +157,34 @@ export function selectChatHistory(
   return [...selected].sort(([a], [b]) => a - b).map(([, turn]) => turn);
 }
 
+const FIRST_ORDINAL = '(?:first|erste[nr]?)';
+const LAST_ORDINAL = '(?:last|previous|latest|letzte[nr]?|vorherige[nr]?)';
+const ANSWER_NOUN = '(?:answer|reply|antwort)';
+const POSSESSIVE = '(?:your|the|deine|die)';
+const POLITE = '(?:(?:please|bitte) )?';
+const REPEAT_VERB =
+  '(?:repeat|show|say|give me|wiederhole|zeig(?: mir)?|nenn(?: mir)?|sag(?: mir)?)';
+const REPEAT_INFINITIVE = '(?:wiederholen|zeigen|nennen|sagen)';
+const AGAIN = '(?: (?:again|nochmal|noch einmal|bitte))*';
+
+/**
+ * The ways to ask for an earlier answer of this chat: "What was your last
+ * answer?", "Can you repeat the first answer you gave?", "Wie lautete deine
+ * letzte Antwort?", "Wiederhole deine erste Antwort". Always the whole
+ * question: a fact about a "last project" is not a recall.
+ */
+function answerRecall(ordinal: string, extra: readonly string[]) {
+  const answer = `${POSSESSIVE} ${ordinal} ${ANSWER_NOUN}`;
+  const forms = [
+    `(?:what|which|was|wie) (?:was|were|is|war|lautete|ist) ${answer}(?: you (?:gave|wrote))?`,
+    `what ${ordinal} ${ANSWER_NOUN} did you give`,
+    `${POLITE}(?:(?:can|could) you ${POLITE})?${REPEAT_VERB} ${answer}(?: you (?:gave|wrote))?${AGAIN}`,
+    `(?:kannst|koenntest) du ${POLITE}${answer}${AGAIN} ${REPEAT_INFINITIVE}${AGAIN}`,
+    ...extra,
+  ];
+  return new RegExp(`^(?:${forms.join('|')})$`);
+}
+
 export function recallChat<T extends TaggedTurn>(question: string, turns: T[]) {
   const text = normalize(question);
   if (
@@ -171,16 +199,13 @@ export function recallChat<T extends TaggedTurn>(question: string, turns: T[]) {
     )
   )
     return { field: 'question', turn: turns.at(-1) } as const;
-  if (
-    /^(?:what was your first (?:answer|reply)|what did you say first|was war deine erste antwort)$/.test(
-      text,
-    )
-  )
+  if (answerRecall(FIRST_ORDINAL, ['what did you say first']).test(text))
     return { field: 'answer', turn: turns[0] } as const;
   if (
-    /^(?:what was your (?:last|previous) (?:answer|reply)|what did you just say|was war deine letzte antwort|was hast du gerade gesagt)$/.test(
-      text,
-    )
+    answerRecall(LAST_ORDINAL, [
+      'what did you just say',
+      'was hast du (?:gerade|zuletzt) (?:gesagt|geantwortet)',
+    ]).test(text)
   )
     return { field: 'answer', turn: turns.at(-1) } as const;
   const earlierProject =

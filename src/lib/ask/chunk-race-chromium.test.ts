@@ -1,161 +1,334 @@
-// Real-Chromium checks for the lazy Ask chunk (gate G3). Runs only when
-// ASK_RACE_URL points at a page served with ASK_WORK=index (or a build of it):
+// Real-Chromium gate for the lazy Ask chunk and the open animation (G3), run
+// against the real per-locale build trees of an ASK_WORK=index build, with the
+// locale chosen by cookie as nginx does. Runs when one of these is set:
 //
-//   ASK_WORK=index pnpm exec astro dev --port 4391
-//   ASK_RACE_URL=http://127.0.0.1:4391 pnpm exec vitest run chunk-race-chromium
+//   ASK_RACE_DIST  dist/ask-index; the test serves it itself (CI job)
+//   ASK_RACE_URL   an already running locale-negotiating server
 //
-// ASK_CHROMIUM_PATH selects an installed browser.
-import { chromium, type Browser, type Page, type Route } from 'playwright-core';
+//   ASK_WORK=index pnpm build
+//   ASK_RACE_DIST=dist/ask-index pnpm vitest run chunk-race-chromium
+//
+// ASK_CHROMIUM_PATH selects an installed browser. Every case runs for both
+// locales and for normal and reduced motion.
+import {
+  chromium,
+  type Browser,
+  type Locator,
+  type Page,
+  type Request,
+  type Route,
+} from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startLocaleServer } from '../../../scripts/locale-server.ts';
+import { CV_DOWNLOADS } from '../../data/cv';
+import { t, type Locale } from '../../i18n';
 import { MAX_QUESTION } from './catalog';
 
 const raceUrl = process.env.ASK_RACE_URL;
-const LOCALES = ['en', 'de'] as const;
+const raceDist = process.env.ASK_RACE_DIST;
+const enabled = Boolean(raceUrl || raceDist);
+const LOCALES: Locale[] = ['en', 'de'];
+const MOTIONS = ['no-preference', 'reduce'] as const;
 const CHUNK = /\/ask\/browser\.ts|\/_astro\/browser[^/]*\.js/;
-const CHUNK_DELAY_MS = 1_500;
+const GATEWAY = '/api/ask';
+const OK = 200;
 const SETTLE_MS = 5_000;
 const TEST_TIMEOUT_MS = 45_000;
-const FIELD_ERROR: Record<(typeof LOCALES)[number], RegExp> = {
-  en: /500/,
-  de: /500/,
+const FIELD_ERROR: Record<Locale, RegExp> = {
+  en: /^Enter a question of 1–500 characters\.$/,
+  de: /^Gib eine Frage mit 1–500 Zeichen ein\.$/,
 };
+const FILE_REQUEST: Record<Locale, { question: string; file: Locale }> = {
+  en: { question: 'Download the English CV', file: 'en' },
+  de: { question: 'Lade den deutschen Lebenslauf herunter', file: 'de' },
+};
+const PANEL = '[data-ask-work]';
 
 let browser: Browser;
+let origin = '';
+let stopServer: (() => Promise<void>) | undefined;
 beforeAll(async () => {
-  if (!raceUrl) return;
+  if (!enabled) return;
+  if (raceUrl) origin = new URL(raceUrl).origin;
+  else {
+    const server = await startLocaleServer(raceDist!);
+    origin = server.origin;
+    stopServer = server.close;
+  }
   browser = await chromium.launch({
     executablePath: process.env.ASK_CHROMIUM_PATH || undefined,
   });
 });
 afterAll(async () => {
   await browser?.close();
+  await stopServer?.();
 });
 
-async function open(locale: string, javaScriptEnabled = true) {
-  const origin = new URL(raceUrl!).origin;
+async function open(
+  locale: Locale,
+  motion: (typeof MOTIONS)[number],
+  javaScriptEnabled = true,
+) {
   const context = await browser.newContext({
     baseURL: origin,
     javaScriptEnabled,
+    reducedMotion: motion,
   });
   await context.addCookies([{ name: 'lang', value: locale, url: origin }]);
   const page = await context.newPage();
+  const requests: string[] = [];
+  page.on('request', (request: Request) => requests.push(request.url()));
   await page.goto('/');
-  return { context, page };
+  return { context, page, requests };
+}
+
+const isOpen = (node: Locator) =>
+  node.evaluate((element) => (element as HTMLDetailsElement).open);
+const isFocused = (node: Locator) =>
+  node.evaluate((element) => element === document.activeElement);
+
+/** Moves focus to `node` and returns once it really holds it. */
+async function focusWhenReady(node: Locator) {
+  await expect
+    .poll(
+      async () => {
+        await node.focus();
+        return isFocused(node);
+      },
+      { timeout: SETTLE_MS },
+    )
+    .toBe(true);
 }
 
 /** Opens the chat panel and the first static example by keyboard. */
 async function openExample(page: Page) {
-  const panel = page.locator('[data-ask-work]');
+  const panel = page.locator(PANEL);
   await panel.locator('summary.ask-summary').first().click();
   const example = panel.locator('[data-ask-static-examples] details').first();
-  await example.locator('summary').focus();
+  await focusWhenReady(example.locator('summary'));
   await page.keyboard.press('Enter');
+  await expect.poll(() => isOpen(example), { timeout: SETTLE_MS }).toBe(true);
   const citation = example.locator('a').first();
-  await citation.focus();
+  await focusWhenReady(citation);
   return { panel, example, citation };
 }
 
-describe.skipIf(!raceUrl)('Chromium chunk race', () => {
-  it.each(LOCALES)(
-    '%s: a delayed chunk keeps an opened example and its focused citation',
-    async (locale) => {
-      const { context, page } = await open(locale);
-      try {
-        let release: () => void = () => {};
-        const held = new Promise<void>((resolve) => (release = resolve));
-        await page.route(CHUNK, async (route: Route) => {
-          await held;
-          await route.continue();
-        });
-        const { panel, example, citation } = await openExample(page);
-        const href = await citation.getAttribute('href');
-        await page.waitForTimeout(CHUNK_DELAY_MS);
-        release();
-        const input = panel.locator('textarea');
-        await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
-        expect(
-          await example.evaluate((node) => (node as HTMLDetailsElement).open),
-        ).toBe(true);
-        expect(
-          await citation.evaluate((node) => node === document.activeElement),
-        ).toBe(true);
-        expect(await citation.isVisible()).toBe(true);
-        await Promise.all([page.waitForURL(`**${href}`), citation.click()]);
-      } finally {
-        await context.close();
-      }
-    },
-    TEST_TIMEOUT_MS,
-  );
+describe.skipIf(!enabled).each(MOTIONS)(
+  'Chromium chunk race (%s motion)',
+  (motion) => {
+    describe.each(LOCALES)('%s', (locale) => {
+      it(
+        'serves this locale: document language, localized text, real downloads',
+        async () => {
+          const { context, page } = await open(locale, motion);
+          try {
+            expect(await page.locator('html').getAttribute('lang')).toBe(
+              locale,
+            );
+            expect(
+              await page.locator('#ask-work-title').first().innerText(),
+            ).toBe(t(locale, 'ask.title'));
+            expect(
+              (await page.locator(`${PANEL} [data-ask-body]`).textContent()) ??
+                '',
+            ).toContain(t(locale, 'ask.privacy.index'));
+            const hrefs = await page
+              .locator('a[download]')
+              .evaluateAll((links) =>
+                links.map((link) => link.getAttribute('href')),
+              );
+            expect(hrefs).toEqual([CV_DOWNLOADS[locale]]);
+            for (const href of hrefs) {
+              const response = await page.request.get(href!);
+              expect(response.status()).toBe(OK);
+              expect(response.headers()['content-type']).toBe(
+                'application/pdf',
+              );
+            }
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
 
-  it.each(LOCALES)(
-    '%s: a failed chunk leaves the static examples usable',
-    async (locale) => {
-      const { context, page } = await open(locale);
-      try {
-        await page.route(CHUNK, (route) => route.abort());
-        const { example, citation } = await openExample(page);
-        await page.waitForTimeout(CHUNK_DELAY_MS);
-        expect(
-          await example.evaluate((node) => (node as HTMLDetailsElement).open),
-        ).toBe(true);
-        expect(await citation.isVisible()).toBe(true);
-        const href = await citation.getAttribute('href');
-        await Promise.all([page.waitForURL(`**${href}`), citation.click()]);
-      } finally {
-        await context.close();
-      }
-    },
-    TEST_TIMEOUT_MS,
-  );
+      it(
+        'loads the chunk on the first open and answers a file request locally',
+        async () => {
+          const { context, page, requests } = await open(locale, motion);
+          try {
+            const chunk = page.waitForRequest(CHUNK, { timeout: SETTLE_MS });
+            const panel = page.locator(PANEL);
+            await panel.locator('summary.ask-summary').first().click();
+            expect(CHUNK.test((await chunk).url())).toBe(true);
+            const input = panel.locator('textarea');
+            await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
+            const { question, file } = FILE_REQUEST[locale];
+            await input.fill(question);
+            await input.press('Enter');
+            const downloads = panel.locator('[data-ask-result] a[download]');
+            await downloads.first().waitFor({ timeout: SETTLE_MS });
+            expect(
+              await downloads.evaluateAll((links) =>
+                links.map((link) => link.getAttribute('href')),
+              ),
+            ).toEqual([CV_DOWNLOADS[file]]);
+            expect(
+              requests.filter((url) => new URL(url).pathname === GATEWAY),
+            ).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
 
-  it.each(LOCALES)(
-    '%s: without script the examples open and cite',
-    async (locale) => {
-      const { context, page } = await open(locale, false);
-      try {
-        const panel = page.locator('[data-ask-work]');
-        await panel.locator('summary.ask-summary').first().click();
-        const example = panel
-          .locator('[data-ask-static-examples] details')
-          .first();
-        await example.locator('summary').click();
-        expect(
-          await example.evaluate((node) => (node as HTMLDetailsElement).open),
-        ).toBe(true);
-        expect(await example.locator('a').first().isVisible()).toBe(true);
-      } finally {
-        await context.close();
-      }
-    },
-    TEST_TIMEOUT_MS,
-  );
+      it(
+        'a delayed chunk keeps an opened example and its focused citation',
+        async () => {
+          const { context, page } = await open(locale, motion);
+          try {
+            let release: () => void = () => {};
+            const held = new Promise<void>((resolve) => (release = resolve));
+            const requested = new Promise<void>((resolve) =>
+              page.route(CHUNK, async (route: Route) => {
+                resolve();
+                await held;
+                await route.continue();
+              }),
+            );
+            const { panel, example, citation } = await openExample(page);
+            const href = await citation.getAttribute('href');
+            // The chunk is asked for and still pending while the example is open.
+            await requested;
+            expect(await isOpen(example)).toBe(true);
+            expect(await isFocused(citation)).toBe(true);
+            release();
+            await panel
+              .locator('textarea')
+              .waitFor({ state: 'visible', timeout: SETTLE_MS });
+            expect(await isOpen(example)).toBe(true);
+            expect(await isFocused(citation)).toBe(true);
+            expect(await citation.isVisible()).toBe(true);
+            await Promise.all([page.waitForURL(`**${href}`), citation.click()]);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
 
-  it.each(LOCALES)(
-    '%s: 501 characters fail, an invalid edit keeps the error, 500 clears it',
-    async (locale) => {
-      const { context, page } = await open(locale);
-      try {
-        const panel = page.locator('[data-ask-work]');
-        await panel.locator('summary.ask-summary').first().click();
-        const input = panel.locator('textarea');
-        await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
-        const error = panel.locator('[data-ask-validation]');
-        await input.fill('a'.repeat(MAX_QUESTION + 1));
-        await input.press('Enter');
-        await expect.poll(() => error.innerText()).toMatch(FIELD_ERROR[locale]);
-        const message = await error.innerText();
-        expect(await input.getAttribute('aria-invalid')).toBe('true');
-        await input.fill('a'.repeat(MAX_QUESTION + 2));
-        expect(await error.innerText()).toBe(message);
-        expect(await input.getAttribute('aria-invalid')).toBe('true');
-        await input.fill('a'.repeat(MAX_QUESTION));
-        expect((await error.innerText()).trim()).toBe('');
-        expect(await input.getAttribute('aria-invalid')).toBeNull();
-      } finally {
-        await context.close();
-      }
-    },
-    TEST_TIMEOUT_MS,
-  );
-});
+      it(
+        'a failed chunk leaves the static examples usable',
+        async () => {
+          const { context, page } = await open(locale, motion);
+          try {
+            const failed = page.waitForEvent('requestfailed', {
+              predicate: (request) => CHUNK.test(request.url()),
+              timeout: SETTLE_MS,
+            });
+            await page.route(CHUNK, (route) => route.abort());
+            const { example, citation } = await openExample(page);
+            await failed;
+            expect(await isOpen(example)).toBe(true);
+            expect(await citation.isVisible()).toBe(true);
+            const href = await citation.getAttribute('href');
+            await Promise.all([page.waitForURL(`**${href}`), citation.click()]);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'without script the examples open and cite',
+        async () => {
+          const { context, page } = await open(locale, motion, false);
+          try {
+            const panel = page.locator(PANEL);
+            await panel.locator('summary.ask-summary').first().click();
+            const example = panel
+              .locator('[data-ask-static-examples] details')
+              .first();
+            await example.locator('summary').click();
+            expect(await isOpen(example)).toBe(true);
+            expect(await example.locator('a').first().isVisible()).toBe(true);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'Tab right after opening enters the panel, with the chunk still loading',
+        async () => {
+          const { context, page } = await open(locale, motion);
+          try {
+            await page.route(CHUNK, () => new Promise<void>(() => {}));
+            await page.locator(`${PANEL} summary.ask-summary`).first().click();
+            await page.keyboard.press('Tab');
+            expect(
+              await page
+                .locator(PANEL)
+                .evaluate((panel) => panel.contains(document.activeElement)),
+            ).toBe(true);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'Tab right after opening enters the panel once the chunk has loaded',
+        async () => {
+          const { context, page } = await open(locale, motion);
+          try {
+            await page.locator(`${PANEL} summary.ask-summary`).first().click();
+            await page.keyboard.press('Tab');
+            expect(
+              await page
+                .locator(PANEL)
+                .evaluate((panel) => panel.contains(document.activeElement)),
+            ).toBe(true);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        '501 characters fail, an invalid edit keeps the error, 500 clears it',
+        async () => {
+          const { context, page } = await open(locale, motion);
+          try {
+            const panel = page.locator(PANEL);
+            await panel.locator('summary.ask-summary').first().click();
+            const input = panel.locator('textarea');
+            await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
+            const error = panel.locator('[data-ask-validation]');
+            await input.fill('a'.repeat(MAX_QUESTION + 1));
+            await input.press('Enter');
+            await expect
+              .poll(async () => (await error.innerText()).trim())
+              .toMatch(FIELD_ERROR[locale]);
+            const message = await error.innerText();
+            expect(await input.getAttribute('aria-invalid')).toBe('true');
+            await input.fill('a'.repeat(MAX_QUESTION + 2));
+            expect(await error.innerText()).toBe(message);
+            expect(await input.getAttribute('aria-invalid')).toBe('true');
+            await input.fill('a'.repeat(MAX_QUESTION));
+            expect((await error.innerText()).trim()).toBe('');
+            expect(await input.getAttribute('aria-invalid')).toBeNull();
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+    });
+  },
+);

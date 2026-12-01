@@ -8,32 +8,101 @@ const fileWord =
 /** Verbs that hand the file over ("send me", "gib mir", "where can I find"). */
 const handOver =
   /\b(?:send|give|get|find|gib|schick\w*|show|zeig\w*|finde\w*|bekomm\w*|erhalt\w*)\b/;
-/** Questions and summaries about the CV's content stay on the evidence route. */
-const aboutContent =
-  /\b(?:what|which|who|why|when|does|did|is|are|tell|summari[sz]e|was|wer|welche\w*|warum|wann|erzaehl\w*|fass\w*)\b/;
 const english = /\b(?:english|englisch\w*)\b/;
 const german = /\b(?:german|deutsch\w*)\b/;
 const both = /\b(?:both|beide\w*)\b/;
 
+const ALL_FILES: readonly Locale[] = ['en', 'de'];
+/** "Where is the German CV?": asks for the file's place, not its content. */
+const whereIs = /\b(?:where is|where are|wo ist|wo sind)\b/;
+const existsAsFile = /\b(?:is there|are there|gibt es)\b/;
+const startsWithDownload = /^(?:(?:please|bitte) )?(?:download|lade)\b/;
+/** The content of a CV: what it says, lists or how good a skill on it is. */
+const factSignal =
+  /\b(?:what|which|who|why|when|does|did|tell|summari[sz]e|was|wer|welche\w*|warum|wann|erzaehl\w*|fass\w*|\w*(?:level|niveau|languages|sprachen|sprachkenntnisse|kenntnisse|skills|erfahrung|experience|education|ausbildung|listed|aufgefuehrt|says|steht|stehen))\b/;
+/** "…, not the German one": the language the file must not be. */
+const negatedTail =
+  /(?:^|[,\s])(?:but not|aber nicht|not|nicht|without|ohne|except)\s+[^,.?!;]*/;
+/** A second request after "and": it starts with a verb or a question word. */
+const clauseStarters =
+  '(?:also |auch |noch )?(?:tell|show|zeig|erz[aä]hl|gib|give|send|schick|what|was|wer|wie|how|explain|erkl|list|nenn|summari|fass|download|lade|which|welch|where|wo)';
+const clauseBreak = new RegExp(
+  String.raw`(?<=[.?!;])\s+|\s+(?:and|und)\s+(?=${clauseStarters}\w*\b)`,
+  'i',
+);
+
+export type CvRequest = {
+  /** The files asked for, in page order; a file-only ask has nothing else. */
+  documents: Locale[];
+  /** The clauses that ask for something other than a file, as written. */
+  fact?: string;
+};
+
+const mentioned = (text: string): Locale[] => {
+  if (both.test(text)) return [...ALL_FILES];
+  return ALL_FILES.filter((file) =>
+    (file === 'en' ? english : german).test(text),
+  );
+};
+
 /**
- * The CV files an explicit retrieval request names by language, in page
- * order ("Download the German CV", "Wo lade ich den englischen Lebenslauf
- * herunter?"), or null when the question is not one and the ordinary route
- * answers. "Where/how … download" asks to acquire the file; what the CV says
- * or whether Timo speaks a language stays on the content route. The language
- * is the file's, not the reply's.
+ * Per clause: a file, a fact on the CV, or something else. The document
+ * languages named (and excluded: "only the English, not the German") are the
+ * files', not the reply's. An unqualified hand-over request offers the page's
+ * file first, then the other. Returns null when no clause asks for a file.
  */
-export function cvDownloadRequest(question: string): Locale[] | null {
-  const text = normalize(question);
-  if (!cv.test(text) || aboutContent.test(text)) return null;
-  // "Where/how … CV" without a file word or a verb that hands the file over
-  // is a question about the CV, not a request for it.
-  if (!fileWord.test(text) && !handOver.test(text)) return null;
-  const all = both.test(text);
-  const files: Locale[] = [];
-  if (all || english.test(text)) files.push('en');
-  if (all || german.test(text)) files.push('de');
-  return files.length ? files : null;
+export function cvRequest(
+  question: string,
+  pageLocale: Locale,
+): CvRequest | null {
+  const named = new Set<Locale>();
+  const facts: string[] = [];
+  let offered = false;
+  let previousWasFile = false;
+  for (const clause of question.split(clauseBreak)) {
+    const text = normalize(clause);
+    const tail = negatedTail.exec(text);
+    const kept = tail ? text.slice(0, tail.index) : text;
+    const excluded = tail ? mentioned(tail[0]) : [];
+    const asked = mentioned(kept).filter((file) => !excluded.includes(file));
+    const handsOver = handOver.test(kept) || whereIs.test(kept);
+    const asksFile: boolean = cv.test(kept)
+      ? !factSignal.test(kept) &&
+        (handsOver ||
+          startsWithDownload.test(kept) ||
+          (existsAsFile.test(kept) && fileWord.test(kept)) ||
+          (asked.length > 0 && fileWord.test(kept)))
+      : previousWasFile &&
+        asked.length > 0 &&
+        handsOver &&
+        !factSignal.test(kept);
+    previousWasFile = asksFile;
+    if (!asksFile) {
+      if (clause.trim()) facts.push(clause.trim());
+      continue;
+    }
+    if (asked.length) for (const code of asked) named.add(code);
+    else offered = true;
+  }
+  if (!named.size && !offered) return null;
+  const documents = named.size
+    ? ALL_FILES.filter((file) => named.has(file))
+    : [pageLocale, ...ALL_FILES.filter((file) => file !== pageLocale)];
+  return { documents, ...(facts.length ? { fact: facts.join(' ') } : {}) };
+}
+
+/**
+ * The CV files an explicit retrieval request names, in page order ("Download
+ * the German CV", "Wo lade ich den englischen Lebenslauf herunter?"), or null
+ * when the question is not a file-only request and the ordinary route (or a
+ * mixed plan) takes it. What the CV says stays on the content route.
+ */
+export function cvDownloadRequest(
+  question: string,
+  pageLocale: Locale = 'en',
+): Locale[] | null {
+  const request = cvRequest(question, pageLocale);
+  return request && !request.fact ? request.documents : null;
 }
 
 const switchLead = '^(?:(?:and|und) )?(?:(?:in|auf|the|die|den|das|der) )?';

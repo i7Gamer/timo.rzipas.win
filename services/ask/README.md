@@ -441,24 +441,46 @@ nginx proxy and bilingual reviewed replies without downloading model weights.
 
 ### Release receipt
 
-An HTTP run writes `receipt` into its report: a versioned record that separates
-a measured fact from a release pass. It holds the requested candidate SHA
-(`--candidate-sha`), the checkout commit and state (`clean`, `dirty` or
-`unknown`; a failed `git` call is `unknown`), the image ID and embedded
-`org.opencontainers.image.revision` of the _running_ `website` and `ask`
-containers (read with `docker compose ps -q` and `docker inspect`, so it needs
-`--reset-compose-project`), the target host, runtime and effective profile, the
-weights, the observed backend, the required fixture IDs with attempted and
-completed sets, the warm and cold timings and the recovery result.
+One command makes a release decision. It runs the evaluator twice, as two
+separate quota-isolated phases (the gate, then the recovery), and joins their
+evidence into a versioned receipt; nothing else can say "releasable":
 
-`releasable` is true only when `blockers` is empty. Any of these leaves
-diagnostics only: no candidate SHA, a checkout that is another commit, dirty or
-unknown, an unidentified, unlabelled or stale image, no target host or profile,
-unverified or differing weights, an unobserved backend, a claimed GPU without
-observed offloaded layers, a subset run, no completed fixture, missing timings,
-failed recovery or a failed gate. `--release` exits non-zero when the receipt
-has a blocker.
+```powershell
+node tests/ask/release.ts --candidate-sha <full sha> --http http://127.0.0.1:18093 --reset-compose-project <project> --weights-sha256 <gguf sha256> [--backend-claim cpu|gpu] [--questions <file>] --receipt .local-ask/release-receipt.json
+```
 
+Every evaluator flag goes to both phases; the command chooses `--gate`,
+`--recovery` and the per-phase report paths itself (and refuses them if given).
+Each phase report carries `phaseEvidence`. The join accepts the phases only when
+they match on candidate SHA, site and gateway image (ID and revision), target
+host, runtime, requested and observed profile, weights and fixture manifest. A
+missing, failed or mislabelled phase, or a phase from another run, is a blocker.
+The exit code is 1 unless the receipt is releasable. Running `evaluate.ts
+--gate` or `--recovery` alone still writes `phaseEvidence`, but only
+diagnostics.
+
+`releasable` is true only when `blockers` is empty. The receipt holds the
+requested candidate SHA, the checkout commit and state (`clean`, `dirty` or
+`unknown`), the image ID and revision of the _running_ `website` and `ask`
+containers, the target host, runtime and profile, the weights, the observed
+backend, the required fixtures with attempted and completed sets, the timings and
+the recovery result. Any of these leaves diagnostics only: no candidate SHA, a
+checkout that is another commit, dirty or unknown, an unidentified, unlabelled
+or stale image, no target host, an unobserved profile field or one that differs
+from the request, no launcher evidence, unverified or differing weights, an
+unobserved backend, a claimed GPU without observed offloaded layers, a subset
+run, no completed fixture, missing timings, failed recovery or a failed gate.
+
+- Images: the revision is baked into each final image as the
+  `org.opencontainers.image.revision` label from a build arg (`PUBLIC_BUILD_SHA`
+  for the site image, `GIT_REVISION` for the gateway image). The evaluator reads
+  the container's image ID, then runs `docker image inspect <id>` and reads that
+  image's label, so a stale image under a fresh container label is rejected.
+  Image tags are not pinned.
+- Profile: the requested profile (alias, context, slots) and the observed one
+  (llama-server's `/props`; Ollama's `/api/ps` context) stay separate. A field the
+  runtime did not report is a diagnostic, never evidence, and is never filled in
+  from the request. A GPU claim needs observed offloaded layers.
 - Weights: pass the reviewed GGUF SHA-256 with `--weights-sha256` (llama-server
   falls back to the alias digest). llama-server's observed value is the
   `ggufSha256` the instance probe prints; Ollama's is the blob in the
@@ -467,13 +489,17 @@ has a blocker.
   `backend` (`cpu` or `gpu`) and `gpuLayers` to its JSON next to `pid` and
   `startTime`. Ollama reports CPU or GPU through `size_vram` but not layers, so
   an Ollama GPU claim cannot pass.
-- `--questions <file>` appends to the mandatory set. It never replaces it, so a
-  run of only extras is a subset and cannot release.
-- Images must embed their commit. `deploy/docker-compose.ask-public.example.yml`
-  sets the label from `GIT_REVISION`; no Dockerfile sets it yet, so without it
-  the receipt cannot release.
+- Fixtures: the required manifest is the gate's built-in cases plus the rows of
+  `--questions <file>`, chosen once for both phases (`--manifest-only` prints it
+  and stops). Extras append and count as required; they never replace the built-in
+  cases.
+- Browser identity: the transport stays the loopback `--http` URL, but requests
+  carry the Host and Origin a browser sends, taken from the candidate's own
+  `ASK_ORIGIN` (read from the running `ask` container). The gateway's origin check
+  is not loosened. Without `--reset-compose-project` the transport origin is used.
 - The opt-in public example (placeholder `https://ask.example.org`, model host
   `192.0.2.50`) layers over the loopback smoke profile, which stays unchanged.
+  Build it with `GIT_REVISION` set to the candidate SHA.
 
 ## Remote model
 

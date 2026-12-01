@@ -25,7 +25,9 @@ const link = new Set('of von des der'.split(' '));
 const qualifiers =
   /^(?:exact|precise|full|complete|official|genaue?\w*|exakte?\w*|vollstaendige?\w*|offizielle?\w*)$/;
 const articles = new Set(
-  'the a an der die das den dem des ein eine'.split(' '),
+  'the a an der die das den dem des ein eine einen einem einer eines'.split(
+    ' ',
+  ),
 );
 /** Words that end the requested noun phrase. */
 const stop = new Set(
@@ -201,6 +203,14 @@ const NUMBER_WORDS: Readonly<Record<string, number>> = {
   ten: 10,
   eleven: 11,
   twelve: 12,
+  dozen: 12,
+  dutzend: 12,
+  hundred: 100,
+  hundert: 100,
+  einhundert: 100,
+  thousand: 1000,
+  tausend: 1000,
+  eintausend: 1000,
   ein: 1,
   eins: 1,
   zwei: 2,
@@ -310,6 +320,53 @@ export function supportsRequest(
         vocabulary.some((known) => sameWord(word, known)),
       )
     : whWord.test(terms) || !namesUnsupportedQualifier(terms, vocabulary);
+}
+
+/** Verbs that only link a subject to the object a yes/no question asks about. */
+const relationVerbs = new Set(
+  (
+    'include includes included including contain contains have has offer offers support supports ' +
+    'provide provides use uses used does enthaelt enthalten hat haben bietet ' +
+    'nutzt verwendet gibt unterstuetzt unterstuetzen besitzt auf mit ohne wird werden wurde wurden ' +
+    'seiner seine eigener eigenen my mine mein meine meinen'
+  ).split(' '),
+);
+
+/**
+ * Whether a yes/no question names a predicate or object ("include backups",
+ * "independently verified") that neither the facts nor the route's declared
+ * `relations` ever use. A keyword route recognises its subject only; it
+ * establishes the relations it was reviewed for and nothing else.
+ */
+export function namesUnestablishedRelation(
+  terms: string,
+  ids: readonly string[],
+  relations: readonly string[] = [],
+) {
+  if (whWord.test(terms)) return false;
+  const vocabulary = [...supportedVocabulary(ids), ...relations];
+  return contentWords(terms, functionWords).some(
+    (word) =>
+      !relationVerbs.has(word) &&
+      !statesNumber.test(word) &&
+      !vocabulary.some((known) => sameWord(word, known)),
+  );
+}
+
+/**
+ * Whether a keyword route establishes what the question requests: the facts
+ * support it (`supportsRequest`) and the question's predicate is among the
+ * relations the route was reviewed for.
+ */
+export function establishesRelation(
+  terms: string,
+  ids: readonly string[],
+  relations: readonly string[] = [],
+) {
+  return (
+    supportsRequest(terms, ids, relations) &&
+    !namesUnestablishedRelation(terms, ids, relations)
+  );
 }
 
 /**

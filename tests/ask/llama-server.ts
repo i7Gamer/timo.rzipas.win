@@ -439,7 +439,8 @@ export async function restartAndWait({
   now,
   secret,
 }: {
-  restart: () => Promise<void>;
+  /** Gets the time left to the one deadline; it may not run past it. */
+  restart: (budgetMs: number) => Promise<void>;
   /** The process instance that owns the exact model listener; null if unknown. */
   probe: (budgetMs: number) => Promise<Instance | null>;
   api: LlamaApi;
@@ -452,15 +453,28 @@ export async function restartAndWait({
   /** Removed from every error message. */
   secret?: string;
 }): Promise<RestartResult> {
-  const before = await probe(timeoutMs);
+  // One absolute deadline from the very start: the first probe, the restart
+  // hook and every poll draw on the same remaining time.
+  const deadline = now() + timeoutMs;
+  const left = () => deadline - now();
+  const tooLate = (): RestartResult => ({
+    ready: false,
+    error: `llama-server was ready only after the ${timeoutMs} ms budget`,
+  });
+  const overran = (step: string): RestartResult => ({
+    ready: false,
+    error: `${step} finished after the ${timeoutMs} ms budget`,
+  });
+  const before = await probe(left());
   if (!before)
     return {
       ready: false,
       error: 'cold restart not proven: no instance evidence before the restart',
     };
+  if (left() <= 0) return overran('the first instance probe');
   const started = now();
   try {
-    await restart();
+    await restart(left());
   } catch (error) {
     return {
       ready: false,
@@ -470,12 +484,7 @@ export async function restartAndWait({
       ),
     };
   }
-  const deadline = now() + timeoutMs;
-  const left = () => deadline - now();
-  const tooLate = (): RestartResult => ({
-    ready: false,
-    error: `llama-server was ready only after the ${timeoutMs} ms budget`,
-  });
+  if (left() <= 0) return overran('the restart hook');
   let reached: 'health' | 'alias' = 'health';
   let late = false;
   let badProfile = '';
