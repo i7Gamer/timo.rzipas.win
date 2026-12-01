@@ -53,6 +53,7 @@ const good = (): ReceiptInput => ({
     required: REQUIRED,
     attempted: [...REQUIRED],
     completed: [...REQUIRED],
+    matched: [...REQUIRED],
   },
   timings: { warmP95Ms: 2_000, coldMs: 3_000 },
   recovery: { recovered: true },
@@ -248,6 +249,7 @@ describe('buildReceipt', () => {
           required: REQUIRED,
           attempted: [REQUIRED[0]],
           completed: [REQUIRED[0]],
+          matched: [REQUIRED[0]],
         },
       },
       /2 of 3 required fixtures did not run/,
@@ -259,9 +261,10 @@ describe('buildReceipt', () => {
           required: REQUIRED,
           attempted: [...REQUIRED],
           completed: [],
+          matched: [],
         },
       },
-      /no fixture completed/,
+      /3 of 3 required fixtures did not complete over HTTP/,
     ],
     ['no recovery evidence', { recovery: { recovered: null } }, /recovery/],
     ['recovery failed', { recovery: { recovered: false } }, /recovery/],
@@ -310,17 +313,15 @@ describe('mandatory fixtures (O4)', () => {
     { suite: 'routing', question: 'q2' },
   ];
 
-  it('keys a fixture by suite and question', () => {
-    expect(fixtureKey(required[0])).toBe('routing:q1');
+  it('keys a fixture by suite, question and fingerprint', () => {
+    expect(fixtureKey(required[0])).toMatch(/^routing:q1#[0-9a-f]+$/);
   });
 
   it('appends extras and never replaces the mandatory set', () => {
     const extras = [{ suite: 'custom', question: 'mine' }];
-    expect(withExtras(required, extras).map(fixtureKey)).toEqual([
-      'routing:q1',
-      'routing:q2',
-      'custom:mine',
-    ]);
+    expect(withExtras(required, extras).map(fixtureKey)).toEqual(
+      [...required, ...extras].map(fixtureKey),
+    );
   });
 
   it('does not duplicate an extra that is already mandatory', () => {
@@ -336,19 +337,21 @@ describe('mandatory fixtures (O4)', () => {
         required: required.map(fixtureKey),
         attempted: keys,
         completed: keys,
+        matched: keys,
       },
     });
     expect(receipt.releasable).toBe(true);
   });
 
   it('a run of only the extras is a subset', () => {
-    const keys = ['custom:mine'];
+    const keys = [fixtureKey({ suite: 'custom', question: 'mine' })];
     const receipt = buildReceipt({
       ...good(),
       fixtures: {
         required: required.map(fixtureKey),
         attempted: keys,
         completed: keys,
+        matched: keys,
       },
     });
     expect(receipt.releasable).toBe(false);

@@ -52,6 +52,7 @@ const gateEvidence = (): PhaseEvidence => ({
     required: REQUIRED,
     attempted: [...REQUIRED],
     completed: [...REQUIRED],
+    matched: [...REQUIRED],
   },
   timings: { warmP95Ms: WARM_P95_MS, coldMs: COLD_MS },
   recovery: { recovered: null },
@@ -61,7 +62,7 @@ const gateEvidence = (): PhaseEvidence => ({
 const recoveryEvidence = (): PhaseEvidence => ({
   ...gateEvidence(),
   phase: 'recovery',
-  fixtures: { required: REQUIRED, attempted: [], completed: [] },
+  fixtures: { required: REQUIRED, attempted: [], completed: [], matched: [] },
   timings: { warmP95Ms: null, coldMs: null },
   recovery: { recovered: true },
   gatePassed: null,
@@ -81,7 +82,7 @@ function release(
       const made =
         phase === 'gate' ? gate(gateEvidence()) : recovery(recoveryEvidence());
       if (made instanceof Error) throw made;
-      return made;
+      return { evidence: made, exitCode: 0 };
     },
   }).then((receipt) => ({ receipt, order }));
 }
@@ -131,6 +132,7 @@ describe('runRelease', () => {
           ...e.fixtures,
           attempted: [REQUIRED[0]],
           completed: [REQUIRED[0]],
+          matched: [REQUIRED[0]],
         },
       }),
       /2 of 3 required fixtures did not run/,
@@ -297,7 +299,7 @@ describe('runRelease', () => {
 describe('joinPhases', () => {
   it('keeps the blockers of both phases and of the join', () => {
     const gate = { ...gateEvidence(), requestedSha: null };
-    const receipt = joinPhases(gate, null);
+    const receipt = joinPhases(gate, null, {}, { gate: { exitCode: 0 } });
     expect(receipt.releasable).toBe(false);
     expect(receipt.blockers).toContain('no candidate SHA was requested');
     expect(receipt.blockers.join('\n')).toMatch(/recovery phase is missing/);
@@ -354,6 +356,27 @@ describe('phaseArgs', () => {
       'r.json',
     ]);
   });
+  it('adds phase-only route arguments after the report, per phase', () => {
+    expect(
+      phaseArgs(COMMON, 'recovery', 'r.json', ['--route-control', 'ipc']),
+    ).toEqual([
+      ...COMMON,
+      '--recovery',
+      '--report',
+      'r.json',
+      '--route-control',
+      'ipc',
+    ]);
+    expect(phaseArgs(COMMON, 'gate', 'g.json', [])).toEqual(
+      phaseArgs(COMMON, 'gate', 'g.json'),
+    );
+  });
+  it.each(['--forwarded-model-url', '--route-control'])(
+    'reserves the route flag %s for the release',
+    (flag) => {
+      expect(RESERVED_PHASE_FLAGS).toContain(flag);
+    },
+  );
   it.each(RESERVED_PHASE_FLAGS)('refuses a caller-chosen %s', (flag) => {
     expect(() => phaseArgs([...COMMON, flag], 'gate', 'g.json')).toThrow(
       /chooses the phases/,

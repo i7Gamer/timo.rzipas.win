@@ -497,6 +497,42 @@ run, no completed fixture, missing timings, failed recovery or a failed gate.
   carry the Host and Origin a browser sends, taken from the candidate's own
   `ASK_ORIGIN` (read from the running `ask` container). The gateway's origin check
   is not loosened. Without `--reset-compose-project` the transport origin is used.
+- Suite: the five-case built-in manifest is named the release suite
+  (`describeSuite`); the receipt says which suite ran and whether extras were
+  added. Every required case must match its expectation. Attempted,
+  transport-completed and matched fixtures are counted separately, so a wrong
+  HTTP-200 answer is never a pass, and a passing cold or recovery check never
+  overrides a failing accuracy check.
+- Exit status: a phase that exits nonzero blocks the release even with a
+  complete diagnostic report; a missing exit status blocks too.
+- Route: for llama-server (always remote) the release owns ONE isolated
+  forwarding route. Pass `--recovery-proxy <url> [--recovery-proxy-bind <addr>]`
+  to `release.ts` only; it starts the forwarder before the gate, uncut, hands
+  both phases the same gateway URL (`--forwarded-model-url`), and the recovery
+  asks it over IPC to cut and restore. The cut happens only after a canonical
+  baseline answer, and the forwarder is closed on every exit. The gateway's
+  `ASK_LLAMA_URL` must already point at the proxy URL in both phases. A local
+  Ollama container is paused through Compose instead.
+- Quota: the gateway allows four retrievals per minute and the gate may leave
+  it full, so the recovery resets the isolated gateway once, right before its
+  baseline, and confirms it by a changed container start time. It is never
+  restarted between the outage and the restore.
+- Backend: an observed backend that differs between phases blocks. When the
+  recovery cannot observe the backend, it rechecks the model process
+  non-destructively (instance probe). If the same process is still running the
+  gate's observation is carried and noted; otherwise the receipt says "not
+  independently observed", never inferred from host or alias.
+- Fixture identity: each fixture has a stable id plus a normalized fingerprint
+  of its input and expectation (history included). Only genuine duplicates are
+  rejected.
+- Latency: the receipt and the command print warm p95 against the 2 s target
+  and the 4 s gate, and the llama cold times both ways (after readiness; restart
+  to first answer). The gate thresholds are unchanged.
+- Provenance: the local smoke stack builds without a revision. For a releasable
+  receipt, layer `deploy/docker-compose.ask.provenance.yml` (it only sets the
+  `PUBLIC_BUILD_SHA` and `GIT_REVISION` build args) and build once:
+  `GIT_REVISION=<full sha> docker compose -p <project> -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask.provenance.yml up --build -d`.
+  The ordinary deployment stays Ask-off.
 - The opt-in public example (placeholder `https://ask.example.org`, model host
   `192.0.2.50`) layers over the loopback smoke profile, which stays unchanged.
   Build it with `GIT_REVISION` set to the candidate SHA.

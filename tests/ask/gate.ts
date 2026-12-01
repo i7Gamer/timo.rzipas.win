@@ -14,6 +14,8 @@ export const MODEL_GATE = {
   warmP95Ms: 4_000,
   coldEndToEndMs: 6_000,
 } as const;
+/** Timo's goal for the warm selector p95; the gate above is the looser limit. */
+export const TARGET_WARM_P95_MS = 2_000;
 const P95 = 0.95;
 
 export interface GateRow {
@@ -216,6 +218,14 @@ export function modelGate(
   const failed = rows.filter(({ httpStatus }) => httpStatus !== 200).length;
   if (failed)
     failures.push(`${failed}/${rows.length} requests timed out or failed`);
+  // Every required case must meet its own expectation, not only the sentinels.
+  const wrong = rows.filter(
+    ({ httpStatus, match }) => httpStatus === 200 && !match,
+  ).length;
+  if (wrong)
+    failures.push(
+      `${wrong}/${rows.length} answers did not match their expectation`,
+    );
   const p95Ms = percentile(
     local.map(({ ms }) => ms),
     P95,
@@ -286,7 +296,7 @@ const OUTAGE_STATUS = 503;
 /** The canonical answer must be back within this long of starting restoration. */
 export const RECOVERY_DEADLINE_MS = 120_000;
 
-const isCanonical = (sample: RecoverySample) =>
+export const isCanonical = (sample: RecoverySample) =>
   isReviewedAnswer({
     httpStatus: sample.httpStatus,
     mode: sample.mode,
@@ -314,7 +324,8 @@ export function recoveryOutcome({
   deadlineMs,
 }: {
   before: RecoverySample | null;
-  duringOutage: RecoverySample;
+  /** null: the outage was not exercised (the baseline was not canonical). */
+  duringOutage: RecoverySample | null;
   afterResume: readonly RecoverySample[];
   deadlineMs: number;
 }) {
@@ -325,10 +336,14 @@ export function recoveryOutcome({
     );
   else if (!hasModelCall(before))
     failures.push('the answer before the outage made no model call');
-  const sawOutage =
-    duringOutage.httpStatus === null ||
-    duringOutage.httpStatus === OUTAGE_STATUS;
-  if (!sawOutage)
+  if (!duringOutage)
+    failures.push(
+      'the outage was not exercised: the baseline answer was not canonical',
+    );
+  else if (
+    duringOutage.httpStatus !== null &&
+    duringOutage.httpStatus !== OUTAGE_STATUS
+  )
     failures.push(
       `the outage request did not see an outage (HTTP ${duringOutage.httpStatus})`,
     );

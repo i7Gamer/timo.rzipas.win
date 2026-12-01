@@ -2,8 +2,9 @@
 // result. The receipt records what was requested, what was independently
 // observed to be running and what the run covered; any gap is a blocker, and a
 // receipt with a blocker is diagnostics only, never a release pass.
+import { createHash } from 'node:crypto';
 
-export const RECEIPT_VERSION = 1;
+export const RECEIPT_VERSION = 2;
 const SHA256_PATTERN = /[0-9a-f]{64}/;
 const MODELFILE_BLOB_PATTERN = /^FROM\s+\S*sha256-([0-9a-f]{64})\s*$/m;
 const REVISION_LABEL = 'org.opencontainers.image.revision';
@@ -53,16 +54,32 @@ export interface ReceiptInput {
     claimed: Backend;
     observed: Backend | null;
     gpuLayers: number | null;
+    /** The model process this phase observed (llama-server only). */
+    instance?: { pid: number; startTime: string } | null;
   };
   fixtures: {
     required: readonly string[];
+    /** Sent to the gateway (whatever came back). */
     attempted: readonly string[];
+    /** Transport only: an HTTP 200 came back. Says nothing about the answer. */
     completed: readonly string[];
+    /** The answer met its declared expectation. */
+    matched: readonly string[];
   };
-  timings: { warmP95Ms: number | null; coldMs: number | null };
+  timings: {
+    warmP95Ms: number | null;
+    /** The first request after the model reported ready. */
+    coldMs: number | null;
+    /** Restart command to the first answer (llama-server only). */
+    coldRestartToAnswerMs?: number | null;
+  };
   recovery: { recovered: boolean | null };
   /** The model gate's verdict; null when it was not evaluated. */
   gatePassed: boolean | null;
+  /** What the required fixtures are, and what they leave out. */
+  suite?: SuiteDescription;
+  /** Observation limits that do not block but must not be hidden. */
+  notes?: string[];
 }
 
 export type PhaseName = 'gate' | 'recovery';
@@ -79,17 +96,98 @@ export type Receipt = ReceiptInput & {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object';
 
-/** The key a fixture is required and completed under. */
-export const fixtureKey = ({
-  suite,
-  question,
-}: {
+/** What identifies a fixture: its id, input and expectation, history too. */
+export interface FixtureIdentity {
   suite: string;
   question: string;
-}) => `${suite}:${question}`;
+  id?: string;
+  locale?: string;
+  status?: string;
+  acceptableIds?: readonly (readonly string[])[];
+  expectedMode?: string;
+  requiresModelCall?: boolean;
+  history?: readonly { question: string; answerIds: readonly string[] }[];
+}
+
+const FINGERPRINT_LENGTH = 12;
+const normalizeText = (text: string) => text.trim().replace(/\s+/g, ' ');
+
+/** A hash of the normalized input and expectation, history included. */
+export function fixtureFingerprint(fixture: FixtureIdentity) {
+  const alternatives = (fixture.acceptableIds ?? [])
+    .map((ids) => [...ids].sort())
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  const normalized = {
+    question: normalizeText(fixture.question),
+    locale: fixture.locale ?? null,
+    status: fixture.status ?? null,
+    acceptableIds: alternatives,
+    expectedMode: fixture.expectedMode ?? null,
+    requiresModelCall: fixture.requiresModelCall ?? null,
+    history: (fixture.history ?? []).map((turn) => ({
+      question: normalizeText(turn.question),
+      answerIds: turn.answerIds,
+    })),
+  };
+  return createHash('sha256')
+    .update(JSON.stringify(normalized))
+    .digest('hex')
+    .slice(0, FINGERPRINT_LENGTH);
+}
+
+/**
+ * The key a fixture is required, attempted, completed and matched under:
+ * suite, stable id (or the normalized question) and the fingerprint.
+ */
+export const fixtureKey = (fixture: FixtureIdentity) =>
+  `${fixture.suite}:${fixture.id ?? normalizeText(fixture.question)}#${fixtureFingerprint(fixture)}`;
+
+export const RELEASE_SUITE_NAME = 'packaged release gate';
+
+export interface SuiteDescription {
+  name: string;
+  total: number;
+  cases: Record<string, number>;
+  covers: string[];
+  notCovered: string[];
+}
+
+const SUITE_COVERS = [
+  'reviewed packaged answers in both languages (English and German)',
+  'model answers and abstention through the selector (sentinels)',
+  'warm latency and the cold first request',
+  'the gateway outage and its recovery',
+];
+const BROADER_SUITES = ['original', 'paraphrases', 'routing', 'held-out'];
+const OTHER_NOT_COVERED = [
+  'the 240-question final set',
+  'browser and UI behaviour',
+  'sustained concurrent load',
+];
+
+/** Names the required cases, and what a pass here says nothing about. */
+export function describeSuite(required: readonly string[]): SuiteDescription {
+  const cases: Record<string, number> = {};
+  for (const key of required) {
+    const suite = key.slice(0, key.indexOf(':'));
+    cases[suite] = (cases[suite] ?? 0) + 1;
+  }
+  return {
+    name: RELEASE_SUITE_NAME,
+    total: required.length,
+    cases,
+    covers: SUITE_COVERS,
+    notCovered: [
+      ...BROADER_SUITES.filter((suite) => !(suite in cases)).map(
+        (suite) => `the ${suite} question suite`,
+      ),
+      ...OTHER_NOT_COVERED,
+    ],
+  };
+}
 
 /** The mandatory set followed by extras not already in it: extras only append. */
-export function withExtras<T extends { suite: string; question: string }>(
+export function withExtras<T extends FixtureIdentity>(
   required: readonly T[],
   extras: readonly T[],
 ) {
@@ -248,17 +346,28 @@ function fixtureBlockers({
   required,
   attempted,
   completed,
+  matched,
 }: ReceiptInput['fixtures']) {
+  if (required.length === 0) return ['no required fixtures were defined'];
   const ran = new Set(attempted);
-  const missing = required.filter((key) => !ran.has(key));
   const done = new Set(completed);
+  const right = new Set(matched);
+  const total = required.length;
+  const missing = required.filter((key) => !ran.has(key));
+  const failed = required.filter((key) => ran.has(key) && !done.has(key));
+  const wrong = required.filter((key) => done.has(key) && !right.has(key));
   return [
     ...(missing.length
+      ? [`${missing.length} of ${total} required fixtures did not run`]
+      : []),
+    ...(failed.length
       ? [
-          `${missing.length} of ${required.length} required fixtures did not run`,
+          `${failed.length} of ${total} required fixtures did not complete over HTTP`,
         ]
       : []),
-    ...(required.some((key) => done.has(key)) ? [] : ['no fixture completed']),
+    ...(wrong.length
+      ? [`${wrong.length} of ${total} required fixtures got a wrong answer`]
+      : []),
   ];
 }
 

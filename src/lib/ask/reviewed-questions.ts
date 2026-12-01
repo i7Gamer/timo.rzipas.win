@@ -229,7 +229,7 @@ const maintainerReview =
   /^(?:what did (?:the |its )?maintainer (?:question|flag) (?:in|about|during) |was (?:hinterfragte|beanstandete) (?:der|die) maintainer(?:in)? (?:bei|beim|an) )/;
 const clauseConnector = '(?:and|also|und|sowie|ausserdem|außerdem)';
 const independentClause =
-  '(?:who|what|which|where|how|when|why|did|does|do|is|are|was|were|can|could|has|have|any (?:holes?|gaps?)|explain|summari[sz]e|(?:tell|show|give) me|wer|wie|wo|woran|wofür|wofuer|womit|wann|warum|welch\\p{L}*|hat|gibt|ist|kann|besitzt|hatte|sind|war|waren|wird|werden|wurde|wurden|lief|liefen|laeuft|läuft|gab|dauerte|funktionierte|testete|schrieb|darf|muss|soll|sollte|auf welchem|lücken|erkl(?:ä|ae)r(?:e)?|(?:gib|zeig|erzähl|sag)(?:e)? mir)\\b';
+  '(?:who|what|which|where|how|when|why|did|does|do|is|are|was|were|can|could|has|have|any (?:holes?|gaps?)|explain|summari[sz]e|(?:tell|show|give) me|wer|wie|wo|woran|wofür|wofuer|womit|spricht|sprichst|wann|warum|welch\\p{L}*|hat|gibt|ist|kann|besitzt|hatte|sind|war|waren|wird|werden|wurde|wurden|lief|liefen|laeuft|läuft|gab|dauerte|funktionierte|testete|schrieb|darf|muss|soll|sollte|auf welchem|lücken|erkl(?:ä|ae)r(?:e)?|(?:gib|zeig|erzähl|sag)(?:e)? mir)\\b';
 const sentenceBoundary = /[?!;]\s*(?=\p{L})/u;
 const periodBoundary =
   /(?<!\b(?:e\.g|i\.e|z\.\s*b|u\.\s*a|dr|prof|mr|mrs|ms|bzw|usw|ca|etc|no))\.\s+/u;
@@ -279,6 +279,26 @@ export function questionClauses(question: string) {
     return [opening + '. ' + request, ...later];
   return clauses;
 }
+
+/**
+ * "Which languages are listed on the CV?", "Zeig mir Timos Englischniveau im
+ * deutschen Lebenslauf": a question about the spoken languages the CV states.
+ * It is a fact question (never a download) answered from the one
+ * spoken-languages fact, shared by the browser index and the gateway. It stays
+ * apart from programming languages and from the languages a file exists in.
+ */
+const CV_WORD = String.raw`(?:cv|resume|lebenslauf)`;
+const SPOKEN_TOPIC = String.raw`(?:languages?|sprachen|sprachkenntnisse|(?:english|german|englisch|deutsch)\w*(?: language)? (?:level|proficiency|skills?|niveau|kenntnisse)|(?:english|german|englisch|deutsch)(?:level|niveau|kenntnisse))`;
+/** Programming languages and the files themselves are another question. */
+const OTHER_TOPIC = String.raw`(?:programm\w*|coding|code|markup|scripting|framework\w*|stack|available|verfuegbar\w*|download\w*|herunter\w*|pdf|files?|datei\w*)`;
+
+const cvLanguageFact = new RegExp(
+  String.raw`^(?=.*\b${CV_WORD}\b)(?=.*\b${SPOKEN_TOPIC}\b)(?!.*\b${OTHER_TOPIC}\b)`,
+);
+
+/** `terms` is a normalized question (lower case, punctuation removed). */
+export const asksCvLanguages = (terms: string): boolean =>
+  cvLanguageFact.test(terms);
 
 const shortPitchEn =
   /^(?:(?:give|write|show) me )?(?:an? )?(?:(?:short|quick|brief) )?(?:pitch|intro(?:duction)?|bio) (?:about|on|for) (?:him|timo(?: rzipa)?)$/;
@@ -1238,7 +1258,8 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
     /^(?:(?:what|which) (?:spoken )?languages (?:does (?:timo|he) speak|do you speak)|what is timo s english level|what(?: s| is) (?:his|your) english level|welche sprachen spricht (?:timo|er)|welches (?:sprach|englisch)niveau hat timo(?: in englisch)?|wie gut spricht timo englisch)$/.test(
       terms,
     ) ||
-    languageProficiency.test(terms)
+    languageProficiency.test(terms) ||
+    asksCvLanguages(terms)
   )
     return { ids: ['portfolio-spoken-languages'] };
 

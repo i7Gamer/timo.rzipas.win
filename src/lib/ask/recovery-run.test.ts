@@ -6,6 +6,7 @@ import {
 } from '../../../tests/ask/gate.ts';
 import {
   runRecovery,
+  runScopedRecovery,
   type RecoveryControl,
 } from '../../../tests/ask/recovery.ts';
 
@@ -181,7 +182,8 @@ describe('recovery budget (O6)', () => {
     const report = await runRecovery({
       ask: async (budgetMs) => {
         budgets.push(budgetMs);
-        return outage;
+        // A canonical baseline first, so the outage is exercised.
+        return budgets.length === 1 ? canonical() : outage;
       },
       control: { cut: async () => undefined, restore: async () => undefined },
       now: () => clock,
@@ -198,5 +200,102 @@ describe('recovery budget (O6)', () => {
         (_, i) => TIMEOUT_MS - (i + 1) * POLL_MS,
       ),
     );
+  });
+});
+
+describe('runRecovery only cuts after a canonical baseline', () => {
+  const QUOTA = 429;
+  it.each([
+    ['a quota 429', { httpStatus: QUOTA, mode: null } as RecoverySample],
+    ['an index fallback', fallback],
+    ['a canonical answer with no model call', canonical({ modelCalls: 0 })],
+  ])('never cuts after %s as the baseline', async (_name, baseline) => {
+    const { run, events } = harness([baseline]);
+    const report = await run();
+    expect(events).toEqual(['ask']);
+    expect(report.recovered).toBe(false);
+    expect(report.duringOutage).toBeNull();
+    expect(report.afterResume).toEqual([]);
+    expect(report.failures.join('\n')).toMatch(/outage was not exercised/);
+  });
+
+  it('does not wait for a recovery that was never started', async () => {
+    const { run, events } = harness([{ httpStatus: QUOTA, mode: null }]);
+    await run();
+    expect(events).not.toContain('sleep');
+    expect(events).not.toContain('restore');
+  });
+});
+
+describe('runScopedRecovery quota (P2)', () => {
+  const QUOTA_LIMIT = 4;
+  const QUOTA_RESPONSE = 429;
+
+  /** A gateway with a per-window quota, a restart that resets it and a model route. */
+  function gateway(usedByGate: number) {
+    const events: string[] = [];
+    let used = usedByGate;
+    let routeUp = true;
+    const ask = async (): Promise<RecoverySample> => {
+      events.push('ask');
+      if (used >= QUOTA_LIMIT)
+        return { httpStatus: QUOTA_RESPONSE, mode: null };
+      used += 1;
+      return routeUp ? canonical() : outage;
+    };
+    return {
+      events,
+      ask,
+      reset: async () => {
+        events.push('reset');
+        used = 0;
+      },
+      control: {
+        cut: async () => {
+          events.push('cut');
+          routeUp = false;
+        },
+        restore: async () => {
+          events.push('restore');
+          routeUp = true;
+        },
+      } satisfies RecoveryControl,
+    };
+  }
+
+  const run = (g: ReturnType<typeof gateway>, reset: boolean) => {
+    let clock = 0;
+    return runScopedRecovery({
+      validate: async () => void g.events.push('validate'),
+      startProxy: null,
+      prepare: reset ? g.reset : async () => undefined,
+      controlFor: () => g.control,
+      ask: g.ask,
+      now: () => clock,
+      sleep: async (ms) => void (clock += ms),
+      timeoutMs: TIMEOUT_MS,
+      pollMs: POLL_MS,
+    });
+  };
+
+  it('starts from a full last gate batch only because of the one reset', async () => {
+    const g = gateway(QUOTA_LIMIT);
+    const report = await run(g, true);
+    expect(report.recovered).toBe(true);
+    expect(g.events.filter((e) => e === 'reset')).toHaveLength(1);
+    expect(g.events.indexOf('reset')).toBeLessThan(g.events.indexOf('ask'));
+    // Never restarted between the outage and the restore.
+    const between = g.events.slice(
+      g.events.indexOf('cut'),
+      g.events.indexOf('restore'),
+    );
+    expect(between).not.toContain('reset');
+  });
+
+  it('fails without the reset: the quota baseline is no baseline', async () => {
+    const g = gateway(QUOTA_LIMIT);
+    const report = await run(g, false);
+    expect(report.recovered).toBe(false);
+    expect(g.events).not.toContain('cut');
   });
 });

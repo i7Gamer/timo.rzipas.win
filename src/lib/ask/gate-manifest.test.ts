@@ -15,11 +15,14 @@ const TRANSPORT = 'http://127.0.0.1:18093';
 const PROJECT = 'ask-manifest-check';
 const SUITE = 'reviewed-extras';
 const EXTRA_QUESTION = 'Which hobby does Timo not talk about?';
-const EXTRA_KEY = `${SUITE}:${EXTRA_QUESTION}`;
+// The key carries the stable id and a fingerprint of the input.
+const EXTRA_PREFIX = `${SUITE}:extra-1#`;
+const isExtra = (key: string) => key.startsWith(EXTRA_PREFIX);
 const CLI_TIMEOUT_MS = 60_000;
 const SHA = 'a'.repeat(40);
 const IMAGE = { imageId: `sha256:${'1'.repeat(64)}`, revision: SHA };
 const WEIGHTS = 'c'.repeat(64);
+const EXITED = { gate: { exitCode: 0 }, recovery: { exitCode: 0 } };
 
 let directory = '';
 let extras = '';
@@ -57,14 +60,15 @@ describe('the required fixture manifest (evaluator CLI)', () => {
     const required = manifest('--gate');
     expect(required.length).toBeGreaterThan(0);
     expect(new Set(required).size).toBe(required.length);
-    expect(required).not.toContain(EXTRA_KEY);
+    expect(required.some(isExtra)).toBe(false);
   });
 
   it('appends a distinct extra as one more required row', () => {
     const base = manifest('--gate');
     const withExtra = manifest('--gate', '--questions', extras);
     expect(withExtra).toHaveLength(base.length + 1);
-    expect(withExtra).toEqual([...base, EXTRA_KEY]);
+    expect(withExtra.slice(0, base.length)).toEqual(base);
+    expect(withExtra.at(-1)?.startsWith(EXTRA_PREFIX)).toBe(true);
   });
 
   it('is the same for the recovery phase, so the join accepts them together', () => {
@@ -104,7 +108,7 @@ describe('an extra that is required but not covered', () => {
       manifestDigest: null,
     },
     backend: { claimed: 'cpu', observed: 'cpu', gpuLayers: null },
-    fixtures: { required, attempted, completed: attempted },
+    fixtures: { required, attempted, completed: attempted, matched: attempted },
     timings: { warmP95Ms: 1, coldMs: 1 },
     recovery: { recovered: true },
     gatePassed: true,
@@ -112,10 +116,10 @@ describe('an extra that is required but not covered', () => {
 
   it('counts as required and blocks the release when it did not run', () => {
     const required = manifest('--gate', '--questions', extras);
-    const builtIns = required.filter((key) => key !== EXTRA_KEY);
+    const builtIns = required.filter((key) => !isExtra(key));
     const gate = evidence(required, builtIns);
     const recovery = { ...gate, phase: 'recovery' as const };
-    const receipt = joinPhases(gate, recovery);
+    const receipt = joinPhases(gate, recovery, {}, EXITED);
     expect(receipt.releasable).toBe(false);
     expect(receipt.blockers).toContain(
       `1 of ${required.length} required fixtures did not run`,
@@ -125,7 +129,12 @@ describe('an extra that is required but not covered', () => {
   it('releases when every required row, extra included, ran', () => {
     const required = manifest('--gate', '--questions', extras);
     const gate = evidence(required, required);
-    const receipt = joinPhases(gate, { ...gate, phase: 'recovery' });
+    const receipt = joinPhases(
+      gate,
+      { ...gate, phase: 'recovery' },
+      {},
+      EXITED,
+    );
     expect(receipt.blockers).toEqual([]);
   });
 });

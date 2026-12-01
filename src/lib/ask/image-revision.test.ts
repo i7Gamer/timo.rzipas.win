@@ -46,3 +46,19 @@ describe('the public Compose example', () => {
     expect(compose).toContain('192.0.2.');
   });
 });
+
+describe('the provenance-only Compose override', () => {
+  const compose = read('deploy/docker-compose.ask.provenance.yml');
+  it.each([
+    ['website', 'PUBLIC_BUILD_SHA'],
+    ['ask', 'GIT_REVISION'],
+  ])('sets the %s build arg %s from GIT_REVISION', (service, arg) => {
+    const block = compose.split(new RegExp(`^  ${service}:$`, 'm'))[1] ?? '';
+    expect(block).toContain(`${arg}: ${'$'}{GIT_REVISION:?`);
+  });
+  it('adds nothing but build args: no image, ports, networks or environment', () => {
+    const body = compose.replace(/^#.*$/gm, '');
+    for (const key of ['image:', 'ports:', 'networks:', 'environment:'])
+      expect(body).not.toContain(key);
+  });
+});

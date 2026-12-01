@@ -1,7 +1,7 @@
 // The --recovery run: an outage on one gateway process, then polling until
 // the canonical answer returns. The way Ollama is cut (Compose pause or the
 // remote proxy) and the clock are injected so the sequence is unit-tested.
-import { recoveryOutcome, type RecoverySample } from './gate.ts';
+import { isCanonical, recoveryOutcome, type RecoverySample } from './gate.ts';
 import { withCleanupScope } from './scope.ts';
 
 export interface RecoveryControl {
@@ -10,7 +10,9 @@ export interface RecoveryControl {
 }
 
 /**
- * Asks once before the outage, cuts Ollama, asks once during it (always
+ * Asks once before the outage; only a canonical baseline that made a model
+ * call lets it cut Ollama (a 429 or a fallback baseline proves nothing about
+ * an outage, so nothing is cut and the run fails). Then it cuts Ollama, asks once during it (always
  * restoring afterwards), then asks every `pollMs` until the canonical answer
  * returns. `timeoutMs` is an absolute deadline from the end of restoration:
  * no poll starts at or after it, a sleep never runs beyond it, every poll gets
@@ -34,6 +36,20 @@ export async function runRecovery({
   pollMs: number;
 }) {
   const before = await ask();
+  const afterResume: RecoverySample[] = [];
+  if (!isCanonical(before) || (before.modelCalls ?? 0) <= 0) {
+    return {
+      before,
+      duringOutage: null,
+      afterResume,
+      ...recoveryOutcome({
+        before,
+        duringOutage: null,
+        afterResume,
+        deadlineMs: timeoutMs,
+      }),
+    };
+  }
   await control.cut();
   let duringOutage: RecoverySample;
   try {
@@ -42,7 +58,6 @@ export async function runRecovery({
     await control.restore();
   }
   const resumed = now();
-  const afterResume: RecoverySample[] = [];
   const outcome = () =>
     recoveryOutcome({
       before,

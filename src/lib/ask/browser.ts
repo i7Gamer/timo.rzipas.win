@@ -108,6 +108,11 @@ const cvLead: Record<Locale, string> = {
   de: 'Hier ist der Lebenslauf:',
 };
 
+const cvNone: Record<Locale, string> = {
+  en: 'No matching file: your request rules out every available CV.',
+  de: 'Keine passende Datei: Die Anfrage schließt alle verfügbaren Lebensläufe aus.',
+};
+
 function citation(href: string, label: string) {
   if (!isPortfolioPageHref(href) && !isReviewedSourceHref(href)) {
     const attribution = document.createElement('span');
@@ -382,7 +387,9 @@ export function setupAskWork(panel: HTMLElement) {
     const mixed = mixedDocuments.get(reply);
     if (mixed) {
       mixedDocuments.delete(reply);
-      showDocuments(reply, mixed.files, mixed.labelLocale);
+      if (mixed.files.length)
+        showDocuments(reply, mixed.files, mixed.labelLocale);
+      else addParagraph(reply, cvNone[mixed.labelLocale]);
     }
     const answer = answerText(reply)
       .replace(/[\s\p{Cc}]+/gu, ' ')
@@ -722,7 +729,7 @@ export function setupAskWork(panel: HTMLElement) {
       mixedDocuments.set(reply, { files: cvLocales, labelLocale: locale });
     if (cvLocales && !plan.factQuestion) {
       pending = undefined;
-      addParagraph(reply, cvLead[locale]);
+      addParagraph(reply, cvLocales.length ? cvLead[locale] : cvNone[locale]);
       setSubjects([]);
       showDocuments(reply, cvLocales, locale);
       rememberReply(line, reply);

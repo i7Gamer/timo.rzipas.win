@@ -70,7 +70,9 @@ const mixed: readonly [string, Locale, Locale[], RegExp][] = [
 
 describe('cvRequest plans files and facts per clause', () => {
   it.each(fileOnly)('file only: %s (%s)', (question, page, documents) => {
-    expect(cvRequest(question, page)).toEqual({ documents });
+    const request = cvRequest(question, page);
+    expect(request?.documents).toEqual(documents);
+    expect(request?.fact).toBeUndefined();
   });
 
   it.each(factOnCv)('fact, no file: %s', (question) => {

@@ -42,6 +42,41 @@ const FILE_REQUEST: Record<Locale, { question: string; file: Locale }> = {
   en: { question: 'Download the English CV', file: 'en' },
   de: { question: 'Lade den deutschen Lebenslauf herunter', file: 'de' },
 };
+/**
+ * One unfamiliar paraphrase per document intent, asked in the real browser:
+ * a plain acquisition, an exclusion, and a question about the CV's contents.
+ * Files are local actions (no gateway request); the content question gets the
+ * reviewed fact and no download.
+ */
+const INTENT_PHRASES: Record<
+  Locale,
+  { question: string; files: Locale[]; answer?: string }[]
+> = {
+  en: [
+    { question: 'Can I have your CV as a PDF?', files: ['en', 'de'] },
+    { question: 'Send me the CV, but not the German one', files: ['en'] },
+    {
+      question: 'Which languages are listed on Timo’s CV?',
+      files: [],
+      answer: 'C1 (Cambridge CAE)',
+    },
+  ],
+  de: [
+    {
+      question: 'Kann ich deinen Lebenslauf als PDF haben?',
+      files: ['de', 'en'],
+    },
+    {
+      question: 'Schick mir deinen Lebenslauf, aber nicht den deutschen',
+      files: ['en'],
+    },
+    {
+      question: 'Welche Sprachen stehen im Lebenslauf?',
+      files: [],
+      answer: 'Niveau C1 (Cambridge CAE)',
+    },
+  ],
+};
 const PANEL = '[data-ask-work]';
 
 let browser: Browser;
@@ -173,6 +208,45 @@ describe.skipIf(!enabled).each(MOTIONS)(
                 links.map((link) => link.getAttribute('href')),
               ),
             ).toEqual([CV_DOWNLOADS[file]]);
+            expect(
+              requests.filter((url) => new URL(url).pathname === GATEWAY),
+            ).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it.each(INTENT_PHRASES[locale])(
+        'document intent in the real browser: $question',
+        async ({ question, files, answer }) => {
+          const { context, page, requests } = await open(locale, motion);
+          try {
+            const panel = page.locator(PANEL);
+            await panel.locator('summary.ask-summary').first().click();
+            const input = panel.locator('textarea');
+            await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
+            await input.fill(question);
+            await input.press('Enter');
+            const reply = panel.locator('[data-ask-reply]').last();
+            await reply.waitFor({ timeout: SETTLE_MS });
+            if (answer)
+              await expect
+                .poll(() => reply.innerText(), { timeout: SETTLE_MS })
+                .toContain(answer);
+            else
+              await panel
+                .locator('[data-ask-result] a[download]')
+                .first()
+                .waitFor({ timeout: SETTLE_MS });
+            expect(
+              await reply
+                .locator('a[download]')
+                .evaluateAll((links) =>
+                  links.map((link) => link.getAttribute('href')),
+                ),
+            ).toEqual(files.map((file) => CV_DOWNLOADS[file]));
             expect(
               requests.filter((url) => new URL(url).pathname === GATEWAY),
             ).toEqual([]);

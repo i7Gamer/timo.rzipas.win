@@ -1,0 +1,17 @@
+# Provenance only: bakes the candidate's commit into both images' revision
+# label, which the release receipt reads by image ID. It adds nothing else; the
+# ordinary deployment stays Ask-off. Layer it on the local smoke stack and set
+# GIT_REVISION to the full commit SHA in the same shell as `up --build`:
+#
+#   GIT_REVISION=<full sha> docker compose -p <project> \
+#     -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask.provenance.yml \
+#     up --build -d
+services:
+  website:
+    build:
+      args:
+        PUBLIC_BUILD_SHA: ${GIT_REVISION:?set GIT_REVISION to the full commit SHA}
+  ask:
+    build:
+      args:
+        GIT_REVISION: ${GIT_REVISION:?set GIT_REVISION to the full commit SHA}

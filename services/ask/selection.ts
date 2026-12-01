@@ -27,6 +27,7 @@ import {
   needsCompoundSelection,
   profileFollowUp,
   topicMoreIds,
+  asksCvLanguages,
   profileHighlightIds,
   profileQuestionNote,
   questionClauses,
@@ -404,10 +405,7 @@ export function shortlist(question: string) {
     /\b(?:schedul(?:e|es|ing)|terminanalyse|terminplan\w*|netzplan\w*)\b/.test(
       terms,
     );
-  const cvLanguages =
-    /\b(?:languages?|sprachen)\b/.test(terms) &&
-    /\b(?:cv|resume|lebenslauf)\b/.test(terms) &&
-    !/\b(?:programming|coding|code|markup|scripting)\b/.test(terms);
+  const cvLanguages = asksCvLanguages(terms);
   return facts
     .filter(({ id }) => !development || id !== 'tutto-coach')
     .map((fact) => {

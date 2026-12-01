@@ -17,6 +17,8 @@ const priceWord = /^(?:cost\w*|price\w*|preis\w*|\w*kost(?:et|ete|en)\w*)$/;
 /** Opening words before the requested noun: "what is the", "wie lautet der". */
 const opening =
   /^(?:what|which|welche[rsnm]?|wie (?:lautete|lautet|hiess|heisst)|was (?:ist|war))(?: (?:is|was|are|were|s|ist|war|waren|sind))?(?: (?:the|a|an|der|die|das|den|dem|des|ein|eine|einen))? /;
+/** A short phrase before the question word: "in the browser, which …", "tell me how …". */
+const fronted = /^(?:\w+ ){1,4}(?=(?:what|which|welche[rsnm]?|how|wie) )/;
 /** A "how" question, which requests a manner, relation or amount. */
 const howOpening = /^(?:how|wie) /;
 /** Words that link the requested noun to the noun it belongs to. */
@@ -101,11 +103,12 @@ const contentWords = (terms: string, skip: ReadonlySet<string>) =>
  * were the notifications encrypted"), and any price it names.
  */
 function requestedWords(terms: string) {
-  const what = opening.exec(terms);
+  const lead = fronted.exec(terms)?.[0].length ?? 0;
+  const what = opening.exec(terms.slice(lead));
   const words = what
-    ? phraseWords(terms.slice(what[0].length))
-    : howOpening.test(terms)
-      ? contentWords(terms, functionWords)
+    ? phraseWords(terms.slice(lead + what[0].length))
+    : howOpening.test(terms.slice(lead))
+      ? contentWords(terms.slice(lead), functionWords)
       : [];
   const prices = terms.split(' ').filter((word) => priceWord.test(word));
   return [...new Set([...words, ...prices])];
@@ -157,9 +160,6 @@ function supportedVocabulary(ids: readonly string[]) {
   );
 }
 
-/** A question word anywhere in the question: it asks for a detail, not yes/no. */
-const whWord =
-  /\b(?:what|which|who|when|where|why|how|wie|welch\w*|wer|wann|warum)\b/;
 /** Words that introduce a platform, place or capability a yes/no asks about. */
 const qualifierMarkers = new Set(
   'on across in at per auf support supports unterstuetzt unterstuetzen'.split(
@@ -293,9 +293,9 @@ export function namesUnsupportedMeasure(terms: string, ids: readonly string[]) {
 /**
  * Whether the facts support what the question requests: a stated number for
  * an amount, and every requested noun in their wording or among the nouns
- * the route itself answers (`requests`). A question that names
- * no requested noun ("How is this website hosted?") asks about the subject the
- * route already recognised.
+ * the route itself answers (`requests`). A question that names no requested
+ * noun ("How is this website hosted?") asks about the subject the route
+ * already recognised.
  */
 export function supportsRequest(
   terms: string,
@@ -313,13 +313,13 @@ export function supportsRequest(
     return false;
   const vocabulary = [...supportedVocabulary(ids), ...requests];
   const requested = requestedWords(terms);
-  // A question that requests a noun is judged by that noun; a yes/no
-  // question has only its qualifier to check.
+  // A question that requests a noun ("which language …") is judged by that
+  // noun; every other form (yes/no, why, who, when, how) by its qualifier.
   return requested.length
     ? requested.every((word) =>
         vocabulary.some((known) => sameWord(word, known)),
       )
-    : whWord.test(terms) || !namesUnsupportedQualifier(terms, vocabulary);
+    : !namesUnsupportedQualifier(terms, vocabulary);
 }
 
 /** Verbs that only link a subject to the object a yes/no question asks about. */
@@ -343,9 +343,10 @@ export function namesUnestablishedRelation(
   ids: readonly string[],
   relations: readonly string[] = [],
 ) {
-  if (whWord.test(terms)) return false;
+  // A question that requests a noun is judged by that noun.
+  if (requestedWords(terms).length) return false;
   const vocabulary = [...supportedVocabulary(ids), ...relations];
-  return contentWords(terms, functionWords).some(
+  return contentWords(terms, eventFunctionWords).some(
     (word) =>
       !relationVerbs.has(word) &&
       !statesNumber.test(word) &&
@@ -355,8 +356,9 @@ export function namesUnestablishedRelation(
 
 /**
  * Whether a keyword route establishes what the question requests: the facts
- * support it (`supportsRequest`) and the question's predicate is among the
- * relations the route was reviewed for.
+ * support it (`supportsRequest`) and its premise ("include backups", "require
+ * a subscription", "independently verified") is among the relations the route
+ * was reviewed for, whatever the question form (yes/no, why, how, who).
  */
 export function establishesRelation(
   terms: string,

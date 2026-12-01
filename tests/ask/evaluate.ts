@@ -48,6 +48,7 @@ import {
 import { expectationsLabel, runIdentity } from './identity.ts';
 import {
   checkoutStatus,
+  describeSuite,
   fixtureKey,
   ollamaBackend,
   ollamaContext,
@@ -60,6 +61,15 @@ import {
   type ProfileEvidence,
   type RunningImage,
 } from './receipt.ts';
+import { latencyLines, latencyReport } from './latency.ts';
+import {
+  confirmReset,
+  dockerCommand,
+  FORWARDED_URL_FLAG,
+  ipcRouteControl,
+  ROUTE_CONTROL_FLAG,
+  ROUTE_CONTROL_IPC,
+} from './release-route.ts';
 import { CANDIDATE_FLAG } from './release-run.ts';
 import { browserRequest, identityFromEnvironment } from './transport.ts';
 import heldOut from './held-out.json' with { type: 'json' };
@@ -90,6 +100,7 @@ import {
   COLD_RESTART_READY_TIMEOUT_MS,
   gatewayModelFailures,
   instanceProbeCommand,
+  type Instance,
   llamaApi,
   observedProfile,
   llamaIdentity,
@@ -110,6 +121,7 @@ import {
   ollamaIdentity,
   ollamaSettings,
   recoveryPlan,
+  type RecoveryPlan,
   unloadModel as unloadOllamaModel,
 } from './remote-ollama.ts';
 
@@ -120,6 +132,12 @@ const HTTP_STARTUP_TIMEOUT_MS = 30_000;
 const HTTP_POLL_INTERVAL_MS = 500;
 const PACKAGED_RETRIEVAL_QUOTA = 4;
 const execFileAsync = promisify(execFile);
+// Docker is run through this seam so the release entry point can be tested
+// against a fake; ASK_EVAL_DOCKER_SCRIPT is unset in every real run.
+const docker = dockerCommand(process.env);
+const dockerExec = (args: string[]) =>
+  execFileAsync(docker.file, [...docker.prefix, ...args]);
+const ROUTE_ACK_TIMEOUT_MS = 10_000;
 const PACKAGED_COLD_QUESTION = 'Which project used Flask?';
 const PACKAGED_WARM_FIXTURES: Fixture[] = [
   {
@@ -224,6 +242,23 @@ const recoveryProxyUrl = flagValue(process.argv, '--recovery-proxy');
 const recoveryProxyBind = flagValue(process.argv, '--recovery-proxy-bind');
 if (!recovery && (recoveryProxyUrl || recoveryProxyBind))
   throw new Error('--recovery-proxy options need --recovery');
+// Set by tests/ask/release.ts, which owns one forwarding route around both
+// phases: the gateway reaches the model through that URL, and the recovery
+// asks the release over IPC to cut and restore it.
+const forwardedUrl = flagValue(process.argv, FORWARDED_URL_FLAG);
+const routeIpc =
+  flagValue(process.argv, ROUTE_CONTROL_FLAG) === ROUTE_CONTROL_IPC;
+if (forwardedUrl && (recoveryProxyUrl || recoveryProxyBind))
+  throw new Error(
+    FORWARDED_URL_FLAG + ' and --recovery-proxy are two route owners; use one',
+  );
+if (routeIpc && !(recovery && forwardedUrl && process.send))
+  throw new Error(
+    ROUTE_CONTROL_FLAG +
+      ' ipc needs --recovery, ' +
+      FORWARDED_URL_FLAG +
+      ' and a parent that owns the route',
+  );
 const mode = httpOrigin
   ? 'http'
   : process.argv.includes('--index')
@@ -247,19 +282,25 @@ if ((coldRestart || instanceProbe) && !llama)
   );
 // Read once; sent only as a bearer header and never printed or recorded.
 const llamaKey = llama ? readApiKey(llama.keyFile) : undefined;
-const recoveryRoute = recovery
-  ? recoveryPlan({
-      settings: modelServer,
-      proxyUrl: recoveryProxyUrl,
-      bind: recoveryProxyBind,
-      urlSetting: llama ? 'ASK_LLAMA_URL' : 'ASK_OLLAMA_URL',
-    })
-  : null;
-// During a proxied recovery the gateway talks to the proxy, not to the model.
+const recoveryRoute:
+  RecoveryPlan | { kind: 'forwarded'; gatewayUrl: string } | null =
+  recovery && routeIpc
+    ? { kind: 'forwarded', gatewayUrl: forwardedUrl! }
+    : recovery
+      ? recoveryPlan({
+          settings: modelServer,
+          proxyUrl: recoveryProxyUrl,
+          bind: recoveryProxyBind,
+          urlSetting: llama ? 'ASK_LLAMA_URL' : 'ASK_OLLAMA_URL',
+        })
+      : null;
+// During a proxied run the gateway talks to the proxy, not to the model.
 const gatewayModel =
-  recoveryRoute?.kind === 'proxy'
+  recoveryRoute?.kind === 'proxy' || recoveryRoute?.kind === 'forwarded'
     ? withGatewayUrl(model, recoveryRoute.gatewayUrl)
-    : model;
+    : forwardedUrl
+      ? withGatewayUrl(model, forwardedUrl)
+      : model;
 const baseline = process.argv.includes('--baseline');
 const expectationsVersion = expectationsLabel(baseline);
 const reportFlag = process.argv.indexOf('--report');
@@ -405,14 +446,7 @@ if (process.argv.includes('--manifest-only')) {
 }
 
 const compose = (...args: string[]) =>
-  execFileAsync('docker', [
-    'compose',
-    '-p',
-    resetProject!,
-    '-f',
-    COMPOSE_FILE,
-    ...args,
-  ]);
+  dockerExec(['compose', '-p', resetProject!, '-f', COMPOSE_FILE, ...args]);
 const output = async (command: Promise<{ stdout: string }>) =>
   (await command.catch(() => ({ stdout: '' }))).stdout.trim();
 
@@ -475,13 +509,13 @@ async function runningServiceImage(
   if (!id) return null;
   try {
     const container: unknown = JSON.parse(
-      await output(execFileAsync('docker', ['inspect', id])),
+      await output(dockerExec(['inspect', id])),
     );
     // The revision comes from the image the container runs, by its ID.
     const imageId = Array.isArray(container) ? container[0]?.Image : null;
     if (typeof imageId !== 'string') return null;
     const image: unknown = JSON.parse(
-      await output(execFileAsync('docker', ['image', 'inspect', imageId])),
+      await output(dockerExec(['image', 'inspect', imageId])),
     );
     return runningImage(container, image);
   } catch {
@@ -491,8 +525,6 @@ async function runningServiceImage(
 
 /** Build, model and resource identity recorded with every HTTP report. */
 async function hostIdentity() {
-  const run = (command: string, args: string[]) =>
-    output(execFileAsync(command, args));
   const checkout = await checkoutIdentity();
   const identity: Record<string, unknown> = {
     commit: checkout.commit,
@@ -520,11 +552,9 @@ async function hostIdentity() {
     identity.askEnvironment = safeAskEnvironment(
       (await output(compose('exec', '-T', 'ask', 'printenv'))).split('\n'),
     );
-    identity.docker = await run('docker', [
-      'info',
-      '--format',
-      'cpus={{.NCPU}} memory={{.MemTotal}}',
-    ]);
+    identity.docker = await output(
+      dockerExec(['info', '--format', 'cpus={{.NCPU}} memory={{.MemTotal}}']),
+    );
   } else {
     identity.ollamaThreads = ollamaThreads(process.env);
   }
@@ -583,6 +613,34 @@ async function resetPackagedGateway() {
     );
     await delay(HTTP_POLL_INTERVAL_MS);
   }
+}
+
+/** When the gateway container last started; null when it cannot be read. */
+async function askStartedAt() {
+  const id = await output(compose('ps', '-q', 'ask'));
+  if (!id) return null;
+  return (
+    (await output(dockerExec(['inspect', '-f', '{{.State.StartedAt}}', id]))) ||
+    null
+  );
+}
+
+let quotaResetConfirmed = false;
+/**
+ * The recovery's own full quota: the gate may have used the last window, so
+ * the gateway restarts once, here, before the baseline (never between the
+ * outage and the restore), and the restart is confirmed by its start time.
+ */
+async function resetQuotaForRecovery() {
+  const before = await askStartedAt();
+  await resetPackagedGateway();
+  const confirmed = confirmReset(before, await askStartedAt());
+  assert.ok(
+    confirmed.ok,
+    'the gateway quota reset before the recovery baseline was not confirmed: ' +
+      confirmed.reason,
+  );
+  quotaResetConfirmed = true;
 }
 
 let browser: ReturnType<typeof identityFromEnvironment> | undefined;
@@ -1007,6 +1065,7 @@ for (const fixture of fixtures) {
   setOllamaCallListener(undefined);
   const status = actual?.status ?? 'error';
   rows.push({
+    key: fixtureKey(fixture),
     suite: fixture.suite,
     ...(fixture.id ? { id: fixture.id } : {}),
     ...(fixture.family ? { family: fixture.family } : {}),
@@ -1137,27 +1196,37 @@ if (recoveryRoute) {
   const report = await runScopedRecovery({
     validate: verifyResetTarget,
     startProxy: route.kind === 'proxy' ? () => startCuttableProxy(route) : null,
-    prepare: async () => {
-      if (route.kind === 'proxy') await resetPackagedGateway();
-      else await waitForWarmGateway();
-    },
+    prepare: resetQuotaForRecovery,
     controlFor: (proxy) =>
-      proxy
-        ? {
-            cut: async () => proxy.cut(),
-            restore: async () => proxy.restore(),
-          }
-        : {
-            cut: async () => void (await compose('pause', 'ollama')),
-            restore: async () => void (await compose('unpause', 'ollama')),
-          },
+      route.kind === 'forwarded'
+        ? ipcRouteControl(
+            {
+              send: (message, callback) => process.send!(message, callback),
+              on: (event, listener) => process.on(event, listener),
+              off: (event, listener) => process.off(event, listener),
+            },
+            ROUTE_ACK_TIMEOUT_MS,
+          )
+        : proxy
+          ? {
+              cut: async () => proxy.cut(),
+              restore: async () => proxy.restore(),
+            }
+          : {
+              cut: async () => void (await compose('pause', 'ollama')),
+              restore: async () => void (await compose('unpause', 'ollama')),
+            },
     ask: (budgetMs) => askOnce(PACKAGED_COLD_QUESTION, budgetMs),
     now: () => performance.now(),
     sleep: (ms) => delay(ms),
     timeoutMs: RECOVERY_DEADLINE_MS,
     pollMs: RECOVERY_POLL_MS,
   });
-  recoveryReport = { outage: route, ...report };
+  recoveryReport = {
+    outage: route,
+    quotaResetBeforeBaseline: quotaResetConfirmed,
+    ...report,
+  };
   console.log('recovery', JSON.stringify(recoveryReport));
 }
 
@@ -1168,6 +1237,14 @@ if (gateResult) {
   console.log(gateLabel(gateResult));
   for (const failure of gateResult.failures) console.log(' - ' + failure);
   console.table(gateResult.counts);
+  for (const line of latencyLines(
+    latencyReport({
+      warmP95Ms: gateResult.p95Ms,
+      coldMs: coldMeasurement?.cold?.ms ?? null,
+      coldRestartToAnswerMs: coldMeasurement?.restartToAnswerMs ?? null,
+    }),
+  ))
+    console.log(line);
 }
 // --cold-only runs no rows, so its cold gate is enforced on its own.
 const coldFailures =
@@ -1179,6 +1256,14 @@ if (coldOnly) {
   );
   for (const failure of coldFailures) console.log(' - ' + failure);
 }
+// A non-destructive look at the model process after the outage, so the
+// recovery phase observes its own backend instead of inheriting the gate's.
+let recoveryInstance: Instance | null = null;
+if (recovery && llama && instanceProbe)
+  recoveryInstance = await runInstanceProbe({
+    ...instanceProbe,
+    timeoutMs: COLD_RESTART_COMMAND_TIMEOUT_MS,
+  });
 const identity = usesHttp ? await hostIdentity() : null;
 const benchmarkIdentity = runIdentity({
   version: expectationsVersion,
@@ -1204,7 +1289,10 @@ async function observedLlamaProfile() {
 const phaseEvidence: PhaseEvidence | null =
   phase && usesHttp
     ? await (async () => {
-        const after = coldMeasurement?.instance?.after;
+        const after =
+          phase === 'recovery'
+            ? (recoveryInstance ?? undefined)
+            : coldMeasurement?.instance?.after;
         const reviewedWeights = flagValue(process.argv, WEIGHTS_FLAG);
         const claimed: Backend =
           flagValue(process.argv, '--backend-claim') === 'gpu' ? 'gpu' : 'cpu';
@@ -1259,6 +1347,9 @@ const phaseEvidence: PhaseEvidence | null =
                 claimed,
                 observed: after?.backend ?? null,
                 gpuLayers: after?.gpuLayers ?? null,
+                instance: after
+                  ? { pid: after.pid, startTime: after.startTime }
+                  : null,
               }
             : {
                 claimed,
@@ -1267,14 +1358,17 @@ const phaseEvidence: PhaseEvidence | null =
               },
           fixtures: {
             required: requiredFixtureKeys,
-            attempted: rows.map(fixtureKey),
+            attempted: rows.map(({ key }) => key),
             completed: rows
               .filter(({ httpStatus }) => httpStatus === 200)
-              .map(fixtureKey),
+              .map(({ key }) => key),
+            matched: rows.filter(({ match }) => match).map(({ key }) => key),
           },
+          suite: describeSuite(requiredFixtureKeys),
           timings: {
             warmP95Ms: gateResult?.p95Ms ?? null,
             coldMs: coldMeasurement?.cold?.ms ?? null,
+            coldRestartToAnswerMs: coldMeasurement?.restartToAnswerMs ?? null,
           },
           recovery: {
             recovered:
