@@ -1,6 +1,6 @@
 import type { Locale } from '../../i18n';
 import { questionLocale } from './conversation.ts';
-import { cvDownloadRequest } from './cv-download.ts';
+import { cvDownloadRequest, cvLanguageSwitch } from './cv-download.ts';
 import { canonicalSubjects } from './subjects.ts';
 import { normalize } from './catalog.ts';
 
@@ -22,8 +22,15 @@ export type QuestionPlan = {
   subjects: string[];
 };
 
-export function planQuestion(question: string, fallback: Locale): QuestionPlan {
-  const documents = cvDownloadRequest(question);
+export function planQuestion(
+  question: string,
+  fallback: Locale,
+  /** The documents the previous presented turn offered, if any. */
+  previousDocuments?: readonly Locale[],
+): QuestionPlan {
+  const documents =
+    cvDownloadRequest(question) ??
+    cvLanguageSwitch(question, previousDocuments);
   return {
     action: documents ? 'document' : 'fact',
     replyLocale: questionLocale(question, fallback),

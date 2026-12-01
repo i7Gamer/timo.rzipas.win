@@ -960,8 +960,12 @@ function modelFlagStands(
   return unrecordedDetail(terms, ids) || !supportsRequest(terms, ids);
 }
 
-/** Whether one question asks a measure none of the matched facts states. */
+/**
+ * Whether one question asks a measure none of the matched facts states. With
+ * no matched fact there is nothing to call partial: the result stays unknown.
+ */
 function asksUnstatedMeasure(question: string, matches: readonly Fact[]) {
+  if (!matches.length) return false;
   return namesUnsupportedMeasure(
     normalize(question),
     matches.map(({ id }) => id),

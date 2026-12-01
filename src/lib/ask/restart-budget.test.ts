@@ -355,6 +355,9 @@ describe('pre-occupied port and exited child (G4)', () => {
 
   it('is no success when the child exited 0 but the foreign listener keeps the port', async () => {
     const url = await foreignListener();
+    // Time moves only between polls, so slow real HTTP round trips under
+    // full-suite load cannot use up the budget before the instance check.
+    const { now, sleep } = clockHarness();
     const result = await restartAndWait({
       restart: async () => undefined,
       probe: async () => OLD,
@@ -363,8 +366,8 @@ describe('pre-occupied port and exited child (G4)', () => {
       expectedProfile: EXPECTED_LLAMA_PROFILE,
       timeoutMs: 150,
       pollMs: 10,
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      now: Date.now,
+      sleep,
+      now,
     });
     expect(!result.ready && result.error).toMatch(/not a new process instance/);
   });

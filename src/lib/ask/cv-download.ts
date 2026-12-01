@@ -35,3 +35,33 @@ export function cvDownloadRequest(question: string): Locale[] | null {
   if (all || german.test(text)) files.push('de');
   return files.length ? files : null;
 }
+
+const switchLead = '^(?:(?:and|und) )?(?:(?:in|auf|the|die|den|das|der) )?';
+const switchTail = '(?: (?:one|version|please|bitte|cv|lebenslauf|pdf))*$';
+const switchTo = (word: string) => new RegExp(switchLead + word + switchTail);
+const switchEnglish = switchTo('(?:english|englisch[a-z]*)');
+const switchGerman = switchTo('(?:german|deutsch[a-z]*)');
+const switchBoth = switchTo('(?:both|beide[sn]?)');
+const switchOther = switchTo('(?:other|andere[nr]?)');
+const ALL_DOCUMENTS: Locale[] = ['en', 'de'];
+
+/**
+ * The CV files a short follow-up asks for after a document turn ("And in
+ * English?", "die andere", "beide"), or null when it is not one. It only
+ * applies when the previous presented turn offered documents.
+ */
+export function cvLanguageSwitch(
+  question: string,
+  previous?: readonly Locale[],
+): Locale[] | null {
+  if (!previous?.length) return null;
+  const text = normalize(question);
+  if (switchEnglish.test(text)) return ['en'];
+  if (switchGerman.test(text)) return ['de'];
+  if (switchBoth.test(text)) return [...ALL_DOCUMENTS];
+  if (switchOther.test(text)) {
+    const rest = ALL_DOCUMENTS.filter((file) => !previous.includes(file));
+    return rest.length ? rest : null;
+  }
+  return null;
+}

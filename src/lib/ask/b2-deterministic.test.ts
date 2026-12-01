@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { askModel, prepareQuestion } from '../../../services/ask/selection.ts';
 import type { SelectFacts } from '../../../services/ask/selection.ts';
 import type { Locale } from '../../i18n';
-import { facts } from './catalog';
+import { facts, validateResult } from './catalog';
+import { corpusVersion } from './version';
 import { questionClauses } from './reviewed-questions';
 
 const SIGNAL_MS = 1_000;
@@ -209,4 +210,30 @@ describe('an incomplete flag on an unsupported yes/no proposition stands', () =>
       expect(result?.status).toBe('answer');
     },
   );
+});
+
+describe('a selector that picks nothing', () => {
+  // A measure question whose candidates state no measure: the selector
+  // rightly picks no fact, so there is nothing to mark partial.
+  it.each([
+    ['How many monthly active users does SpotifyTracker have?', 'en'],
+    ['Wie viele monatlich aktive Nutzer hat SpotifyTracker?', 'de'],
+  ] as const)('stays a valid unknown result: %s', async (question, locale) => {
+    const candidates = ['spotify-rewrite', 'spotify-accounts'].map((id) =>
+      facts.find((fact) => fact.id === id)!,
+    );
+    const select: SelectFacts = vi.fn(async () => ({
+      slots: [],
+      status: 'unknown' as const,
+    }));
+    const result = await askModel(
+      select,
+      question,
+      locale,
+      candidates,
+      AbortSignal.timeout(SIGNAL_MS),
+    );
+    expect(result?.status).toBe('unknown');
+    expect(validateResult(result, locale, corpusVersion)).not.toBeNull();
+  });
 });

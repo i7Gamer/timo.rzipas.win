@@ -42,6 +42,7 @@ import {
 import {
   acknowledgement,
   findEarlierTurn,
+  lastSubstantiveTurn,
   recallChat,
   selectChatHistory,
   subjectChange,
@@ -187,11 +188,14 @@ export function setupAskWork(panel: HTMLElement) {
     /** Sources the answer cited, shown again when it is recalled. */
     citations: Citation[];
     localOnly: boolean;
+    /** CV files the turn offered, by the file's language; never sent to a model. */
+    documents: Locale[];
     /** Languages the question and answer were written in. */
     questionLang: string;
     answerLang: string;
   })[] = [];
   const replySubjects = new WeakMap<HTMLElement, SiteSubject[]>();
+  const replyDocuments = new WeakMap<HTMLElement, Locale[]>();
   let subjects: SiteSubject[] = [];
   let pending:
     { question: string; subjects: SiteSubject[]; spelling?: true } | undefined;
@@ -238,9 +242,19 @@ export function setupAskWork(panel: HTMLElement) {
     input.focus();
     form.requestSubmit();
   };
-  if (starters) {
-    starters.hidden = false;
+  // An example the visitor has opened or focused stays until they act.
+  let staticExamplesPending =
+    !!staticExamples &&
+    (!!staticExamples.querySelector('details[open]') ||
+      staticExamples.contains(document.activeElement));
+  const showStarters = () => {
+    if (!starters) return;
+    staticExamplesPending = false;
+    starters.hidden = transcript.some(({ subjects }) => subjects.length > 0);
     if (staticExamples) staticExamples.hidden = true;
+  };
+  if (starters) {
+    if (!staticExamplesPending) showStarters();
     for (const starter of starters.querySelectorAll<HTMLButtonElement>(
       '[data-ask-prompt]',
     )) {
@@ -369,6 +383,7 @@ export function setupAskWork(panel: HTMLElement) {
         ),
         citations: citationsOf(reply),
         localOnly: reply.hasAttribute('data-ask-local-only'),
+        documents: replyDocuments.get(reply) ?? [],
         questionLang: locale,
         answerLang: reply.lang || locale,
       });
@@ -539,6 +554,23 @@ export function setupAskWork(panel: HTMLElement) {
     if (answer.subjects?.length) rememberSubjects(reply, answer.subjects);
   };
 
+  /** The CV links of a presented turn, resolved only through CV_DOWNLOADS. */
+  const showDocuments = (
+    reply: HTMLElement,
+    documents: readonly Locale[],
+    labelLocale: Locale,
+  ) => {
+    for (const file of documents) {
+      const link = document.createElement('a');
+      link.className = 'link-accent mt-2 block w-fit text-sm';
+      link.href = CV_DOWNLOADS[file];
+      link.setAttribute('download', '');
+      link.textContent = `${downloadLabel[labelLocale]} (${cvLanguageName[labelLocale][file]})`;
+      reply.append(link);
+    }
+    replyDocuments.set(reply, [...documents]);
+  };
+
   const describedBy = input.getAttribute('aria-describedby') ?? '';
   const markInvalid = () => {
     if (!validation) return;
@@ -555,7 +587,17 @@ export function setupAskWork(panel: HTMLElement) {
     input.setAttribute('aria-describedby', describedBy);
   };
   input.addEventListener('input', () => {
-    if (input.hasAttribute('aria-invalid')) clearInvalid();
+    if (!input.hasAttribute('aria-invalid')) return;
+    const line = input.value.trim();
+    // Stays invalid, with its localized error, until the value is valid.
+    if (!line || exceedsQuestionLimit(line)) {
+      if (validation) validation.textContent = siteMessages.length;
+      markInvalid();
+    } else clearInvalid();
+  });
+
+  input.addEventListener('focus', () => {
+    if (staticExamplesPending) showStarters();
   });
 
   reset?.addEventListener('click', () => {
@@ -573,6 +615,7 @@ export function setupAskWork(panel: HTMLElement) {
     observedReplies.clear();
     output.replaceChildren();
     if (controls) controls.hidden = true;
+    if (staticExamplesPending) showStarters();
     if (starters) starters.hidden = false;
     updateActions();
     followLatest = true;
@@ -594,15 +637,20 @@ export function setupAskWork(panel: HTMLElement) {
     if (button.disabled) return;
     const line = input.value.trim();
     if (!line || exceedsQuestionLimit(line)) {
-      if (validation) validation.textContent = messages.length;
+      if (validation) validation.textContent = siteMessages.length;
       markInvalid();
       return;
     }
+    if (staticExamplesPending) showStarters();
     setOpen(true);
     followLatest = true;
     const offeredChoices = pendingChoices;
     suggestTopics = false;
-    const plan = planQuestion(line, locale);
+    const plan = planQuestion(
+      line,
+      locale,
+      lastSubstantiveTurn(transcript)?.documents,
+    );
     locale = plan.replyLocale;
     messages = locale === siteLocale ? siteMessages : otherMessages;
     clearInvalid();
@@ -651,14 +699,8 @@ export function setupAskWork(panel: HTMLElement) {
     if (cvLocales) {
       pending = undefined;
       addParagraph(reply, cvLead[locale]);
-      for (const file of cvLocales) {
-        const link = document.createElement('a');
-        link.className = 'link-accent mt-2 block w-fit text-sm';
-        link.href = CV_DOWNLOADS[file];
-        link.setAttribute('download', '');
-        link.textContent = `${downloadLabel[locale]} (${cvLanguageName[locale][file]})`;
-        reply.append(link);
-      }
+      setSubjects([]);
+      showDocuments(reply, cvLocales, locale);
       rememberReply(line, reply);
       return;
     }
@@ -697,6 +739,14 @@ export function setupAskWork(panel: HTMLElement) {
           recalled.field === 'question'
             ? recalled.turn.questionLang
             : recalled.turn.answerLang;
+      if (recalled.turn && recalled.field === 'answer') {
+        showDocuments(
+          reply,
+          recalled.turn.documents,
+          recalled.turn.answerLang === 'de' ? 'de' : 'en',
+        );
+        if (recalled.turn.documents.length) setSubjects([]);
+      }
       if (recalled.turn?.subjects.length)
         rememberSubjects(reply, recalled.turn.subjects);
       if (recalled.turn?.localOnly)

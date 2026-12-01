@@ -137,6 +137,24 @@ describe('a requested measure needs a fact that states it', () => {
       ['spotify-reconciliation-example'],
     ],
     ['is this website hosted on his own hardware', [WEBSITE]],
+    // "once" as a condition, and "what can the user do", are not a count of runs.
+    [
+      'once an abacus document is on the pending list what can the user do to get it saved',
+      ['abacus-missing-data'],
+    ],
+    [
+      'wenn ein abacus dokument einmal auf der warteliste steht was kann der nutzer tun damit es gespeichert wird',
+      ['abacus-missing-data'],
+    ],
+    [
+      'what can the user do once the document is pending',
+      ['abacus-missing-data'],
+    ],
+    ['how can he get it saved once it is pending', ['abacus-missing-data']],
+    [
+      'what does the user do once the document is pending',
+      ['abacus-missing-data'],
+    ],
   ])('does not flag a stated or absent measure: %s', (terms, ids) => {
     expect(namesUnsupportedMeasure(normalize(terms), ids)).toBe(false);
   });
@@ -147,6 +165,12 @@ describe('a requested measure needs a fact that states it', () => {
     ['testete er hearthcoil taeglich', ['hearthcoil-playtest']],
     ['werden backups jede nacht erstellt', [WEBSITE]],
     ['are backups hourly', [WEBSITE]],
+    // Negative controls: a real count stays a gap, also next to an action word.
+    ['did he playtest hearthcoil once', ['hearthcoil-playtest']],
+    ['are backups made once a week', ['abacus-missing-data']],
+    ['testete er hearthcoil einmal', ['hearthcoil-playtest']],
+    ['did he run the backup ten times', ['abacus-missing-data']],
+    ['what can the user do about nightly backups', ['abacus-missing-data']],
   ])('flags an unstated measure: %s', (terms, ids) => {
     expect(namesUnsupportedMeasure(normalize(terms), ids)).toBe(true);
   });

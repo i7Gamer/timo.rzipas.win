@@ -218,21 +218,34 @@ const NUMBER_WORDS: Readonly<Record<string, number>> = {
 const numberWord = Object.keys(NUMBER_WORDS).join('|');
 const TWICE = 2;
 const ONCE = 1;
+/** "once a week" counts as a run; "once" before these words is a conjunction ("once a document is pending"). */
+const onceInterval = String.raw`(?= a (?:day|week|month|hour|night|year))`;
+const conjunctionObject = String.raw`(?:a|an|the|it|this|that|he|she|they|we|you|i|his|her|its|their|my|your)\b`;
 /** "ten times", "10x", "zehnmal", "10 Mal", "twice", "einmal": how often. */
 const repetition = new RegExp(
-  String.raw`\b(?:(\d+|${numberWord})(?: times|x|[ -]?mal)|(twice|zweimal|once|einmal))\b`,
+  String.raw`\b(?:(\d+|${numberWord})(?: times|x|[ -]?mal)|(twice|zweimal|once${onceInterval}|once(?! ${conjunctionObject})|einmal))\b`,
   'g',
 );
+/**
+ * A question for what someone can do ("what can the user do …", "was kann
+ * der Nutzer tun"): "once"/"einmal" there is a condition, not a count of runs.
+ */
+const actionQuestion =
+  /\b(?:what|how) (?:can|could|should|must|does|do) (?:\w+ ){0,2}do\b|\bwas (?:kann|koennte|soll|muss)(?: \w+){0,2} tun\b/;
+/** A single run, which an action question uses as a condition ("einmal" also spells ein + mal). */
+const WEAK_COUNT = /^(?:once|einmal|ein mal)$/;
 
 /** The counts ("ten times", "zehnmal") a normalized text states. */
-function repetitions(text: string) {
-  return [...text.matchAll(repetition)].map(([, amount, word]) =>
-    word
-      ? /^(?:twice|zweimal)$/.test(word)
-        ? TWICE
-        : ONCE
-      : (NUMBER_WORDS[amount] ?? Number(amount)),
-  );
+function repetitions(text: string, actionAsked = false) {
+  return [...text.matchAll(repetition)]
+    .filter(([text]) => !(actionAsked && WEAK_COUNT.test(text)))
+    .map(([, amount, word]) =>
+      word
+        ? /^(?:twice|zweimal)$/.test(word)
+          ? TWICE
+          : ONCE
+        : (NUMBER_WORDS[amount] ?? Number(amount)),
+    );
 }
 
 /** Words that state how regularly something happens, by the interval they name. */
@@ -258,7 +271,9 @@ export function namesUnsupportedMeasure(terms: string, ids: readonly string[]) {
     .join(' ');
   const recordedCounts = repetitions(recorded);
   return (
-    repetitions(terms).some((count) => !recordedCounts.includes(count)) ||
+    repetitions(terms, actionQuestion.test(terms)).some(
+      (count) => !recordedCounts.includes(count),
+    ) ||
     Object.values(FREQUENCIES).some(
       (interval) => interval.test(terms) && !interval.test(recorded),
     )
