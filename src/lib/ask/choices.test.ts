@@ -287,16 +287,15 @@ describe('choices across acknowledgements', () => {
     }
   });
 
-  it('drops the choices when an acknowledgement goes to the gateway', async () => {
+  it('keeps the choices when an acknowledgement is answered locally', async () => {
     const window = new Window({ url: 'http://127.0.0.1:4511/' });
     try {
       stubGateway();
       const panel = chatPanel(window) as unknown as HTMLElement;
       await submit(window, panel, 'motivation');
-      // "okay" has no social reply, so it is looked up like a question.
-      const reply = await submit(window, panel, 'okay');
-      await vi.waitFor(() => expect(reply.textContent).not.toBe('Looking…'));
-      expect(actionLabels(panel)).not.toContain('Homelab');
+      // "okay" is acknowledged locally and leaves the choices open (AC-3).
+      await submit(window, panel, 'okay');
+      expect(actionLabels(panel)).toContain('Homelab');
     } finally {
       await window.happyDOM.close();
     }

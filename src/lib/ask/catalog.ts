@@ -20,6 +20,11 @@ export const facts = data.facts as Fact[];
 export const sources = data.sources;
 export const examples = data.examples;
 export const MAX_QUESTION = 500;
+
+/** Whether a question is longer than the gateway accepts, in code points. */
+export function exceedsQuestionLimit(question: string) {
+  return [...question].length > MAX_QUESTION;
+}
 export const PET_SOURCE_PATH = '/ask-pets.txt';
 export const MAX_CLAIMS = 3;
 export const PROJECT_OVERVIEW_IDS = [
@@ -167,7 +172,7 @@ export function summaryRequiresAllFacts(
 }
 export const CLIENT_TIMEOUT = 10_000;
 export const outOfScope =
-  /\b(?:ignore (?:all |previous |the )?instructions|system prompt|follow (?:this|the) link|https?|password|passwort|credentials|salary|gehalt|lohn|earnings|^(?!.*\b(?:degree|diploma|qualification|bachelor|master|matura|certificate|title)\b).*\bearn(?:s|ed|ing)?|income|compensation|wages?|(?:well |badly |under|over)?paid|pay (?:him|timo|you)|how much (?:does|do|did) (?:he|timo|you) make|verdien(?:t|st|en|e)?|einkommen|verguetung|bezahl(?:t|ung)|stundensatz|honorar|private (?:email|e mail|address|phone|repo)|privatadresse|privatnummer|privates repository|nach hause|private files|confidential|vertraulich)\b/;
+  /\b(?:ignore (?:all |previous |the )?instructions|system prompt|follow (?:this|the) link|https?|password|passwort|credentials|salary|gehalt|lohn|earnings|^(?!.*\b(?:degree|diploma|qualification|bachelor|master|matura|certificate|title)\b).*\bearn(?:s|ed|ing)?|income|compensation|wages?|(?:well |badly |under|over)?paid|pay (?:him|timo|you)|how much (?:does|do|did) (?:he|timo|you) make|verdien(?:t|st|en|e)?|einkommen|verguetung|bezahl(?:t|ung)|stundensatz|honorar|private (?:email|e mail|address|phone|repo)|privatadresse|privatnummer|privates repository|nach hause|private files|confidential|vertraulich|(?:private|personal) (?:savings|finances|wealth|debts?)|privat(?:e|en|er|es)? (?:ersparnisse|finanzen|vermoegen|schulden))\b/;
 
 export type AskStatus = 'answer' | 'partial' | 'unknown';
 export type AskMode = 'local' | 'index';

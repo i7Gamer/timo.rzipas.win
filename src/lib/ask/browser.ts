@@ -4,6 +4,7 @@ import {
   MAX_CLAIMS,
   MAX_QUESTION,
   PET_SOURCE_PATH,
+  exceedsQuestionLimit,
   documentAnswer,
   exampleMatch,
   facts,
@@ -56,6 +57,8 @@ import {
   type AnswerChoice,
 } from './reviewed-questions';
 import { TOPIC_PROMPTS } from './topics';
+import { CV_DOWNLOADS } from '../../data/cv';
+import { cvDownloadRequest } from './cv-download';
 import {
   careerAnchorIndex,
   careerFollowUpScope,
@@ -87,6 +90,16 @@ function addParagraph(parent: HTMLElement, text: string, className?: string) {
 const downloadLabel: Record<Locale, string> = {
   en: 'Download PDF',
   de: 'PDF herunterladen',
+};
+
+/** The language of a CV, named in the language of the turn. */
+const cvLanguageName: Record<Locale, Record<Locale, string>> = {
+  en: { en: 'English', de: 'German' },
+  de: { en: 'Englisch', de: 'Deutsch' },
+};
+const cvLead: Record<Locale, string> = {
+  en: 'Here is the CV:',
+  de: 'Hier ist der Lebenslauf:',
 };
 
 function citation(href: string, label: string) {
@@ -292,6 +305,7 @@ export function setupAskWork(panel: HTMLElement) {
   const setSubjects = (nextSubjects: SiteSubject[]) => {
     subjects = nextSubjects;
     if (topic) {
+      topic.lang = locale;
       topic.hidden = subjects.length !== 1;
       topic.textContent = topic.hidden
         ? ''
@@ -329,6 +343,7 @@ export function setupAskWork(panel: HTMLElement) {
           const action = document.createElement('button');
           action.type = 'button';
           action.className = 'btn-muted text-sm';
+          action.lang = locale;
           action.textContent = label;
           action.addEventListener('click', () => {
             clickedChoice = options?.find((option) => option.label === label);
@@ -525,6 +540,25 @@ export function setupAskWork(panel: HTMLElement) {
     if (answer.subjects?.length) rememberSubjects(reply, answer.subjects);
   };
 
+  const describedBy = input.getAttribute('aria-describedby') ?? '';
+  const markInvalid = () => {
+    if (!validation) return;
+    input.setAttribute('aria-invalid', 'true');
+    if (validation.id && !describedBy.split(' ').includes(validation.id))
+      input.setAttribute(
+        'aria-describedby',
+        `${describedBy} ${validation.id}`.trim(),
+      );
+  };
+  const clearInvalid = () => {
+    if (validation) validation.textContent = '';
+    input.removeAttribute('aria-invalid');
+    input.setAttribute('aria-describedby', describedBy);
+  };
+  input.addEventListener('input', () => {
+    if (input.hasAttribute('aria-invalid')) clearInvalid();
+  });
+
   reset?.addEventListener('click', () => {
     active?.abort();
     active = undefined;
@@ -543,7 +577,7 @@ export function setupAskWork(panel: HTMLElement) {
     if (starters) starters.hidden = false;
     updateActions();
     followLatest = true;
-    if (validation) validation.textContent = '';
+    clearInvalid();
     input.value = '';
     button.disabled = false;
     input.focus();
@@ -560,8 +594,9 @@ export function setupAskWork(panel: HTMLElement) {
     event.preventDefault();
     if (button.disabled) return;
     const line = input.value.trim();
-    if (!line || [...line].length > MAX_QUESTION) {
+    if (!line || exceedsQuestionLimit(line)) {
       if (validation) validation.textContent = messages.length;
+      markInvalid();
       return;
     }
     setOpen(true);
@@ -570,11 +605,20 @@ export function setupAskWork(panel: HTMLElement) {
     suggestTopics = false;
     locale = questionLocale(line, locale);
     messages = locale === siteLocale ? siteMessages : otherMessages;
-    if (validation) validation.textContent = '';
+    clearInvalid();
     input.value = '';
     if (controls) controls.hidden = false;
     if (starters) starters.hidden = true;
     actions?.replaceChildren();
+    const speaker = (name: string) => {
+      const label = document.createElement('span');
+      label.className = 'sr-only';
+      label.lang = locale;
+      label.textContent = name;
+      label.setAttribute('data-ask-speaker', '');
+      output.append(label);
+    };
+    speaker(messages.speakerYou);
     const userMessage = addParagraph(
       output,
       line,
@@ -587,6 +631,7 @@ export function setupAskWork(panel: HTMLElement) {
       'bg-surface max-w-[95%] space-y-2 rounded-xl border border-line px-3 py-2 break-words';
     reply.setAttribute('data-ask-reply', '');
     reply.lang = locale;
+    speaker(messages.speakerAsk);
     output.append(reply);
     outputObserver?.observe(reply);
     observedReplies.add(reply);
@@ -601,6 +646,22 @@ export function setupAskWork(panel: HTMLElement) {
       return;
     }
     pendingChoices = undefined;
+
+    const cvLocales = cvDownloadRequest(line);
+    if (cvLocales) {
+      pending = undefined;
+      addParagraph(reply, cvLead[locale]);
+      for (const file of cvLocales) {
+        const link = document.createElement('a');
+        link.className = 'link-accent mt-2 block w-fit text-sm';
+        link.href = CV_DOWNLOADS[file];
+        link.setAttribute('download', '');
+        link.textContent = `${downloadLabel[locale]} (${cvLanguageName[locale][file]})`;
+        reply.append(link);
+      }
+      rememberReply(line, reply);
+      return;
+    }
 
     const rawQuestion = removeChatPrefix(line);
     const clicked = offeredChoices?.find(
@@ -686,6 +747,7 @@ export function setupAskWork(panel: HTMLElement) {
 
     const controller = new AbortController();
     active = controller;
+    if (document.activeElement === button) input.focus();
     button.disabled = true;
     reply.textContent = messages.wait;
     let pageAnswer: SiteAnswer | null = null;

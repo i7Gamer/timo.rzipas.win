@@ -159,6 +159,7 @@ const TERMINAL_STRINGS = {
 
 <script>
   import { setUpTerminal } from '../lib/terminal-ui';
+  import { loadOnFirstOpen } from '../lib/ask/lazy-load';
 
   const host = document.querySelector('[data-hero-terminal]');
   if (host instanceof HTMLElement) {
@@ -167,9 +168,11 @@ const TERMINAL_STRINGS = {
 
   if (import.meta.env.ASK_WORK_MODE !== 'off') {
     const panel = document.querySelector('[data-ask-work]');
-    if (panel instanceof HTMLElement) {
-      void import('../lib/ask/browser').then(({ setupAskWork }) =>
-        setupAskWork(panel),
+    if (panel instanceof HTMLDetailsElement) {
+      loadOnFirstOpen(panel, () =>
+        import('../lib/ask/browser').then(({ setupAskWork }) =>
+          setupAskWork(panel),
+        ),
       );
     }
   }

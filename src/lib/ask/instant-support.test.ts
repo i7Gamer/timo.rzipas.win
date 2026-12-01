@@ -36,6 +36,14 @@ const unsupported = [
   ['What was the title of the appendix in Timo’s bachelor thesis?', 'en'],
   ['Wie lautet der Titel der Einleitung von Timos Bachelorarbeit?', 'de'],
   ['Wie lautete der Titel des Anhangs der Bachelorarbeit?', 'de'],
+  // A yes/no question whose qualifier the fact never mentions.
+  ['Does this website support multi-region hosting?', 'en'],
+  ['Unterstützt diese Website Hosting in mehreren Regionen?', 'de'],
+  ['Does the SpotifyTracker Compare view benchmark run on an iPhone?', 'en'],
+  [
+    'Lief der Benchmark für die SpotifyTracker-Vergleichsansicht auf einem iPhone?',
+    'de',
+  ],
   // A stated number is not the requested amount, and a matched subject is
   // not the requested relation.
   [

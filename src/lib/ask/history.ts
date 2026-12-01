@@ -23,7 +23,7 @@ export const thanks =
   /^(?:thanks|thank you|cheers|cool|nice|great|thanks a lot|vielen dank|danke(?: schoen| dir)?|super)(?: very much| that helps| das hilft)?$/;
 export const thanksAfterConfirmation =
   /^(?:(?:ah|oh|ach) )?(?:(?:yes|yeah|yep|ja) )?(?:that ?s (?:exactly )?what i meant |(?:genau )?das meinte ich )?(?:thanks(?: a lot)?|thank you(?: very much)?|danke(?: dir| schoen)?|vielen dank)$/;
-const okay = /^(?:ok(?:ay)?|got it|verstanden|gern)$/;
+export const okay = /^(?:ok(?:ay)?|got it|verstanden|gern)$/;
 
 /**
  * Social turns (greetings, thanks, “ok”) that never set the subject of a
@@ -46,7 +46,7 @@ export function lastSubstantiveTurn<T extends ChatTurn>(history: readonly T[]) {
 const existential =
   /\b(?:is there|are there|was there|were there|gibt es|gab es)\b/g;
 const backReference =
-  /^(?:and|und|what about|how about|wie sieht es mit)\b|\b(?:that|there|it|its|they|them|their|those|dort|dabei|damals|es|dessen|deren|(?:war|ist|wird|wurde|hat|macht) das)\b|\bdas$/;
+  /^(?:and|und|what about|how about|wie sieht es mit)\b|\b(?:that|there|it|its|they|them|their|those|dort|dabei|damals|dafuer|dazu|damit|daran|darauf|davon|es|dessen|deren|(?:war|ist|wird|wurde|hat|macht) das)\b|\bdas$/;
 
 /** Whether normalized terms lean on the previous answer: “And …”, “that”, “dort”. */
 export function refersBack(terms: string) {

@@ -7,6 +7,8 @@ import {
   MAX_CLAIMS,
   normalize,
   PROJECT_OVERVIEW_IDS,
+  sources,
+  sourcePage,
   SUMMARY_WORD_TARGET,
   WORK_EXPERIENCE_IDS,
   wordCountSummaries,
@@ -226,7 +228,7 @@ const maintainerReview =
   /^(?:what did (?:the |its )?maintainer (?:question|flag) (?:in|about|during) |was (?:hinterfragte|beanstandete) (?:der|die) maintainer(?:in)? (?:bei|beim|an) )/;
 const clauseConnector = '(?:and|also|und|sowie|ausserdem|außerdem)';
 const independentClause =
-  '(?:who|what|which|where|how|when|why|did|does|do|is|are|was|were|can|could|has|have|any (?:holes?|gaps?)|explain|summari[sz]e|(?:tell|show|give) me|wer|wie|wo|woran|wofür|wofuer|womit|wann|warum|welch\\p{L}*|hat|gibt|ist|kann|auf welchem|lücken|erkl(?:ä|ae)r(?:e)?|(?:gib|zeig|erzähl|sag)(?:e)? mir)\\b';
+  '(?:who|what|which|where|how|when|why|did|does|do|is|are|was|were|can|could|has|have|any (?:holes?|gaps?)|explain|summari[sz]e|(?:tell|show|give) me|wer|wie|wo|woran|wofür|wofuer|womit|wann|warum|welch\\p{L}*|hat|gibt|ist|kann|besitzt|hatte|sind|war|waren|wird|werden|wurde|wurden|darf|muss|soll|sollte|auf welchem|lücken|erkl(?:ä|ae)r(?:e)?|(?:gib|zeig|erzähl|sag)(?:e)? mir)\\b';
 const sentenceBoundary = /[?!;]\s*(?=\p{L})/u;
 const periodBoundary =
   /(?<!\b(?:e\.g|i\.e|z\.\s*b|u\.\s*a|dr|prof|mr|mrs|ms|bzw|usw|ca|etc|no))\.\s+/u;
@@ -899,17 +901,158 @@ export function needsCompoundSelection({
   return !reviewed.ids.length && !reviewed.missing && modelIds.length > 0;
 }
 
+/** The catalogue topics a normalized clause names, each counted once. */
+function namedTopics(terms: string) {
+  const haystack = ' ' + terms + ' ';
+  return [
+    ...new Set(
+      Object.values(sources)
+        .flatMap(({ topics }) => topics)
+        .map(normalize)
+        .filter((topic) => haystack.includes(' ' + topic + ' ')),
+    ),
+  ];
+}
+
+/** A reference back to an earlier subject ("for it", "dafür"). */
+const backReference =
+  /\b(?:it|that|them|dafuer|dazu|damit|daran|darauf|davon)\b/;
+
+/**
+ * The scope each clause is judged in. A clause naming a subject is about that
+ * subject alone; "it" or "dafür" refers to the immediately preceding clause's
+ * subject, and an ambiguous one (two subjects) refers to none. Any other
+ * clause shares the whole message's scope ("When and where did …?").
+ */
+export function clauseSubjectScopes(
+  clauses: readonly string[],
+  scope: string,
+): string[] {
+  const subjects: string[][] = [];
+  const scopes: string[] = [];
+  const terms = clauses.map(normalize);
+  terms.forEach((clause, index) => {
+    const named = namedTopics(clause);
+    if (named.length) {
+      subjects.push(named);
+      return scopes.push(clause);
+    }
+    const previous = subjects[index - 1];
+    if (backReference.test(clause) && previous?.length) {
+      subjects.push(previous);
+      return scopes.push(
+        previous.length === 1 ? clause + ' ' + scopes[index - 1] : clause,
+      );
+    }
+    subjects.push([]);
+    scopes.push(scope);
+  });
+  return scopes;
+}
+
+/** A project page's sources all belong to one project subject. */
+const PROJECT_PAGE = /^\/projects\/./;
+
+/**
+ * The subjects a normalized text names, with the topic phrases that name
+ * them. Sources of one project page, and sources sharing a phrase, are one
+ * subject ("SpotifyTracker" names the project and its pull requests).
+ */
+function namedSources(terms: string) {
+  const haystack = ' ' + terms + ' ';
+  const pages = new Map<string, Set<string>>();
+  for (const [id, { topics }] of Object.entries(sources)) {
+    const page = sourcePage(id as keyof typeof sources);
+    const key = PROJECT_PAGE.test(page) ? page : id;
+    for (const topic of topics.map(normalize))
+      if (haystack.includes(' ' + topic + ' '))
+        pages.set(key, (pages.get(key) ?? new Set()).add(topic));
+  }
+  const subjects: Set<string>[] = [];
+  for (const phrases of pages.values()) {
+    const same = subjects.filter((subject) =>
+      [...phrases].some((phrase) => subject.has(phrase)),
+    );
+    const merged = new Set([...phrases, ...same.flatMap((set) => [...set])]);
+    subjects.splice(
+      0,
+      subjects.length,
+      ...subjects.filter((set) => !same.includes(set)),
+      merged,
+    );
+  }
+  return subjects.map((phrases) => ({
+    phrases: [...phrases].sort((a, b) => b.length - a.length),
+  }));
+}
+
+/** A word that joins subjects ("Tutto and Hearthcoil"), dropped with a subject. */
+const CONJUNCTION = '(?:and|und|or|oder|vs|versus)';
+
+/** The clause without the topic phrases of the sources other than `own`. */
+function withoutOtherSubjects(
+  clause: string,
+  own: readonly string[],
+  others: readonly string[],
+) {
+  let rest = ` ${clause} `;
+  for (const phrase of others)
+    if (!own.some((name) => name.includes(phrase)))
+      rest = rest.replace(
+        new RegExp(`(?: ${CONJUNCTION})? ${phrase}(?: ${CONJUNCTION})? `, 'g'),
+        ' ',
+      );
+  return rest.trim().replaceAll(/\s+/g, ' ');
+}
+
+/**
+ * The queries that retrieve a question's facts, one per subject: a clause
+ * naming two sources becomes one query per source, a clause naming none
+ * borrows the subject of the clause before it ("for it") or, failing that,
+ * the single source the earlier turns were about (`earlier`, normalized). A
+ * named subject always wins, and an ambiguous earlier subject carries
+ * nothing. Empty when the question is one clause that keeps its own query.
+ */
+export function retrievalQueries(
+  clauses: readonly string[],
+  earlier = '',
+): string[] {
+  const scopes = clauseSubjectScopes(clauses, '');
+  const carried = namedSources(earlier);
+  const carry = carried.length === 1 ? carried[0].phrases[0] : '';
+  const queries = clauses.flatMap((clause, index) => {
+    const terms = normalize(clause);
+    const named = namedSources(terms);
+    if (named.length > 1)
+      return named.map(({ phrases }) =>
+        withoutOtherSubjects(
+          terms,
+          phrases,
+          named.flatMap((source) => source.phrases),
+        ),
+      );
+    if (named.length) return [clause];
+    if (backReference.test(terms) && scopes[index] !== '')
+      return [scopes[index]];
+    return [carry ? clause + ' ' + carry : clause];
+  });
+  const unchanged =
+    clauses.length === 1 && queries.length === 1 && queries[0] === clauses[0];
+  return unchanged ? [] : [...new Set(queries)];
+}
+
 export function reviewedCompoundClauses(
   clauses: readonly string[],
   scope: string,
 ): ReviewedCompoundClause[] {
-  const reviewed = clauses.slice(0, MAX_CLAIMS).map((question) => {
+  const scopes = clauseSubjectScopes(clauses, scope);
+  const reviewed = clauses.slice(0, MAX_CLAIMS).map((question, index) => {
     const terms = normalize(question);
     const direct =
       reviewedFactId(terms) ??
       (abacusRoleQuestion.test(terms) ? 'abacus-workflow' : undefined);
     const answer = approvedClause(terms) ?? { ids: direct ? [direct] : [] };
-    const modelIds = reviewedCompoundFactIds(terms, scope);
+    const modelIds = reviewedCompoundFactIds(terms, scopes[index]);
     const evidence = answer.ids.length ? answer.ids : modelIds;
     // A clause asking for a detail its evidence never states stays missing.
     if (evidence.length && lacksRequest(terms, { ...answer, ids: evidence }))

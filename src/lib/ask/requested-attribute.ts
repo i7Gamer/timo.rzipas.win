@@ -39,7 +39,8 @@ const stop = new Set(
 /**
  * Function words a "how" question carries besides what it requests:
  * auxiliaries, pronouns, prepositions, amounts, and light or linking verbs
- * ("get … working", "zum Laufen bringen", "stay compatible").
+ * ("get … working", "zum Laufen bringen", "stay compatible"), and words that
+ * only point at the published text ("tell apart from their published descriptions").
  */
 const functionWords = new Set([
   ...stop,
@@ -50,7 +51,9 @@ const functionWords = new Set([
     'of about after before during once when while into via then than me him ' +
     'von ueber nach vor waehrend beim vom zum zur aus um als dann wenn nachdem ' +
     'ihn ihm ihr ihre ihren man gab gibt get got gets make made bekommen gemacht ' +
-    'bring brought bringen gebracht stay stays remain remains bleibt bleiben blieb'
+    'bring brought bringen gebracht stay stays remain remains bleibt bleiben blieb ' +
+    'tell apart published documented recorded described description descriptions ' +
+    'veroeffentlicht veroeffentlichte dokumentiert beschrieben beschreibung beschreibungen'
   ).split(' '),
 ]);
 /**
@@ -152,6 +155,38 @@ function supportedVocabulary(ids: readonly string[]) {
   );
 }
 
+/** A question word anywhere in the question: it asks for a detail, not yes/no. */
+const whWord =
+  /\b(?:what|which|who|when|where|why|how|wie|welch\w*|wer|wann|warum)\b/;
+/** Words that introduce a platform, place or capability a yes/no asks about. */
+const qualifierMarkers = new Set(
+  'on across in at per auf support supports unterstuetzt unterstuetzen'.split(
+    ' ',
+  ),
+);
+/** Words after a marker that belong to its qualifier. */
+const QUALIFIER_WORDS = 3;
+
+/**
+ * Whether the question names a qualifier ("on an iPhone", "across multiple
+ * regions", "support multi-region hosting") whose words the facts never use.
+ * A matched subject does not support such a proposition.
+ */
+export function namesUnsupportedQualifier(
+  terms: string,
+  vocabulary: readonly string[],
+) {
+  const words = terms.split(' ');
+  return words.some(
+    (word, index) =>
+      qualifierMarkers.has(word) &&
+      contentWords(
+        words.slice(index + 1, index + 1 + QUALIFIER_WORDS).join(' '),
+        eventFunctionWords,
+      ).some((next) => !vocabulary.some((known) => sameWord(next, known))),
+  );
+}
+
 /**
  * Whether the facts support what the question requests: a stated number for
  * an amount, and every requested noun in their wording or among the nouns
@@ -173,9 +208,14 @@ export function supportsRequest(
   )
     return false;
   const vocabulary = [...supportedVocabulary(ids), ...requests];
-  return requestedWords(terms).every((word) =>
-    vocabulary.some((known) => sameWord(word, known)),
-  );
+  const requested = requestedWords(terms);
+  // A question that requests a noun is judged by that noun; a yes/no
+  // question has only its qualifier to check.
+  return requested.length
+    ? requested.every((word) =>
+        vocabulary.some((known) => sameWord(word, known)),
+      )
+    : whWord.test(terms) || !namesUnsupportedQualifier(terms, vocabulary);
 }
 
 /**

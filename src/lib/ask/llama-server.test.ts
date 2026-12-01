@@ -124,7 +124,7 @@ describe('llamaSettings', () => {
     ['surrounding whitespace', ` ${ALIAS}`],
     ['a full-width at sign', 'qwen3-1.7b＠sha256-' + DIGEST],
     ['a Cyrillic look-alike', 'qwen3-1.7b@sha256-а' + DIGEST.slice(1)],
-    ['a control character', 'qwen3'],
+    ['a control character', 'qwen3\u0007'],
     ['a non-ASCII letter', 'qwén3'],
   ])('rejects an alias with %s', (_name, alias) => {
     expect(() => settings({ ASK_LLAMA_MODEL_ALIAS: alias })).toThrow(
@@ -456,6 +456,20 @@ describe('restartAndWait', () => {
       restart: async () => void (state.restarted = true),
     };
   };
+  /**
+   * Time that advances only while sleeping between polls, so a slow fake HTTP
+   * round trip under full-suite load cannot use up the deadline.
+   */
+  const pollClock = () => {
+    let elapsed = 0;
+    return {
+      now: () => elapsed,
+      sleep: async (ms: number) => {
+        elapsed += ms;
+        await new Promise((resolve) => setTimeout(resolve, ms));
+      },
+    };
+  };
   const run = (
     over: Partial<Parameters<typeof restartAndWait>[0]> & { url: string },
   ) =>
@@ -465,8 +479,7 @@ describe('restartAndWait', () => {
       alias: ALIAS,
       timeoutMs: SHORT_TIMEOUT_MS,
       pollMs: 10,
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      now: Date.now,
+      ...pollClock(),
       ...over,
     });
 

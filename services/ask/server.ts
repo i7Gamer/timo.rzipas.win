@@ -6,7 +6,7 @@ import {
 } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  MAX_QUESTION,
+  exceedsQuestionLimit,
   sourceLink,
   summaryRequiresAllFacts,
   type AskResult,
@@ -161,7 +161,7 @@ async function readQuestion(request: IncomingMessage) {
     throw 400;
   if (history !== undefined && !isChatHistory(history)) throw 400;
   const trimmed = question.trim();
-  if (!trimmed || [...trimmed].length > MAX_QUESTION || !trimmed.isWellFormed())
+  if (!trimmed || exceedsQuestionLimit(trimmed) || !trimmed.isWellFormed())
     throw 400;
   return { question: trimmed, locale, history } as const;
 }

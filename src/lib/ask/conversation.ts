@@ -3,6 +3,7 @@ import { normalize } from './catalog';
 import {
   casual,
   greeting,
+  okay,
   removeChatPrefix,
   thanks,
   thanksAfterConfirmation,
@@ -23,6 +24,7 @@ const copy = {
     greeting:
       'Hey! I can tell you about Timo’s projects, work, or homelab. What are you curious about?',
     thanks: 'You’re welcome!',
+    okay: 'Okay. Ask me anything else about Timo.',
     help: 'Ask me what Timo built, what he does at Abacus, or how he runs his homelab. Follow-up questions are welcome.',
     which: 'Which project or machine do you mean?',
     clarify: (options: string) => 'Which one did you mean? ' + options + '?',
@@ -36,6 +38,7 @@ const copy = {
     greeting:
       'Hey! Ich erzähle dir gern von Timos Projekten, seiner Arbeit oder seinem Homelab. Was interessiert dich?',
     thanks: 'Gern!',
+    okay: 'Alles klar. Frag mich gern etwas anderes über Timo.',
     help: 'Frag mich, was Timo gebaut hat, was er bei Abacus macht oder wie er sein Homelab betreibt. Du kannst auch nachfragen.',
     which: 'Welches Projekt oder welchen Rechner meinst du?',
     clarify: (options: string) => 'Was davon meinst du? ' + options + '?',
@@ -64,7 +67,7 @@ export function questionLocale(question: string, fallback: Locale): Locale {
   // Let conversation state decide unless the word itself is a clear sentence cue.
   if (ambiguousShortFragment.test(text) && text !== 'work') return fallback;
   const leadingGerman =
-    /^(?:wann|wozu|warum|woran|womit|wofuer|wie|wer|welche[nr]?|nutzt|verwendet|verhindert|gib|fanden|kostet|hat|macht|ist|sind|war|wird|kann|kannst)\b/u;
+    /^(?:wann|wozu|warum|woran|womit|wofuer|wie|wer|welche[nr]?|nutzt|verwendet|verhindert|gib|gibt|gab|fanden|kostet|hat|hatte|hatten|haben|macht|ist|sind|war|wird|wurde|wurden|kann|kannst|spricht|sprichst|lebt|arbeitet|arbeitete|besitzt|studierte|studiert|laeuft|funktioniert|musste|muss)\b/u;
   const leadingEnglish =
     /^(?:what|which|where|when|who|why|how|can|could|did|do|does|is|are|were|would|will|has|have|tell|show|please|ignore|open)\b/u;
   const startsGerman = leadingGerman.test(text);
@@ -95,7 +98,7 @@ export function questionLocale(question: string, fallback: Locale): Locale {
     /^was (?:kostet|hat|macht|nutzt|verwendet|ist|sind|war|wird|kann|kannst|bedeutet|enthaelt|zeigt|erzaehlt)\b/.test(
       text,
     ) ||
-    /\b(?:wie|wo|woran|wofuer|warum|wer|welch\w*|ist|hast|hat|kann\w*|erzaehl\w*|zeig\w*|danke|hallo|heiss\w*|beitraege|haustier\w*|katzen?|sprachen?|berufserfahrung(?:en)?|werdegang|maennlich|weiblich|geschlecht|kater|andere|weitere|fruehere|fass(?:e)?|noch|dieses|ausbildung|freizeit|schwaechen|lebenslauf|spannendes|interessantes|kurzprofil|projekte|arbeit|zusammenfassung|ausfuehrlicher|mehr|gruende?|beispiele?|argumente?|punkte|staerken)\b/.test(
+    /\b(?:wie|wo|woran|wofuer|warum|wer|welch\w*|ist|hast|hat|kann\w*|erzaehl\w*|zeig\w*|danke|verstanden|hallo|heiss\w*|beitraege|haustier\w*|katzen?|sprachen?|berufserfahrung(?:en)?|werdegang|maennlich|weiblich|geschlecht|kater|andere|weitere|fruehere|fass(?:e)?|noch|dieses|ausbildung|freizeit|schwaechen|lebenslauf|spannendes|interessantes|kurzprofil|projekte|arbeit|zusammenfassung|ausfuehrlicher|mehr|gruende?|beispiele?|argumente?|punkte|staerken)\b/.test(
       text,
     );
   const english =
@@ -127,6 +130,7 @@ export function socialReply(question: string, locale: Locale) {
   if (greeting.test(text)) return copy[locale].greeting;
   if (thanks.test(text) || thanksAfterConfirmation.test(text))
     return copy[locale].thanks;
+  if (okay.test(text)) return copy[locale].okay;
   if (help.test(normalize(removeChatPrefix(question))))
     return copy[locale].help;
   return null;

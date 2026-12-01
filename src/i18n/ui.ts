@@ -53,8 +53,13 @@ const en = {
   'ask.hint':
     'Ask about my projects or experience. Please leave out personal or confidential information.',
   'ask.send': 'Ask',
-  'ask.history':
-    'Selected earlier questions and replies may be sent to the local gateway for context. Local-only turns stay in this tab.',
+  'ask.privacy.local':
+    'Your question and selected earlier messages may be sent to Timo’s self-hosted server; leave out confidential information.',
+  'ask.privacy.index':
+    'No question is sent anywhere; answers come from this site’s own text, in your browser.',
+  'ask.limitNote': 'Up to 500 characters.',
+  'ask.speaker.you': 'You',
+  'ask.speaker.ask': 'Ask about Timo',
   'ask.conversation': 'Conversation with Ask about Timo',
   'ask.newChat': 'New chat',
   'ask.wait': 'Let me look…',
@@ -215,8 +220,13 @@ const de: Partial<Record<UIKey, string>> = {
   'ask.hint':
     'Frag nach meinen Projekten oder meiner Berufserfahrung. Bitte gib keine persönlichen oder vertraulichen Informationen ein.',
   'ask.send': 'Fragen',
-  'ask.history':
-    'Ausgewählte frühere Fragen und Antworten können zur Einordnung an das lokale Gateway gesendet werden. Rein lokale Nachrichten bleiben in diesem Tab.',
+  'ask.privacy.local':
+    'Deine Frage und ausgewählte frühere Nachrichten können an Timos selbst gehosteten Server gesendet werden; lass vertrauliche Informationen weg.',
+  'ask.privacy.index':
+    'Es wird keine Frage gesendet; die Antworten stammen aus dem Text dieser Website, in deinem Browser.',
+  'ask.limitNote': 'Bis zu 500 Zeichen.',
+  'ask.speaker.you': 'Du',
+  'ask.speaker.ask': 'Fragen zu Timo',
   'ask.conversation': 'Unterhaltung: Fragen zu Timo',
   'ask.newChat': 'Neuer Chat',
   'ask.wait': 'Ich schaue nach…',

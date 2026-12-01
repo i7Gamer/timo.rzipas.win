@@ -30,6 +30,7 @@ import {
   profileHighlightIds,
   profileQuestionNote,
   questionClauses,
+  retrievalQueries,
   reviewedCompoundClauses,
   reviewedFactId,
   summaryOverviewIds,
@@ -47,7 +48,10 @@ import {
   statesAskedDetail,
   unrecordedDetail,
 } from '../../src/lib/ask/recorded-details.ts';
-import { namesEvent } from '../../src/lib/ask/requested-attribute.ts';
+import {
+  namesEvent,
+  supportsRequest,
+} from '../../src/lib/ask/requested-attribute.ts';
 import {
   projectCandidates,
   projectFollowUp,
@@ -378,6 +382,37 @@ export function shortlist(question: string) {
     .map(({ fact }) => fact);
 }
 
+/** Candidates the per-subject searches may add to the whole-question search. */
+const ADDED_CANDIDATES = 2;
+
+/**
+ * The strict candidates of a question. The whole-question search keeps its
+ * order; a compound question, one naming two subjects, or a follow-up pronoun
+ * also searches each subject on its own, and the facts those searches add
+ * (at most ADDED_CANDIDATES, round-robin) follow, within MAX_CANDIDATES. A
+ * question without hits, or with one subject and no carried one, is searched
+ * as a whole and nothing is added.
+ */
+export function clauseShortlist(
+  question: string,
+  history: readonly ChatTurn[] = [],
+) {
+  const whole = shortlist(question);
+  if (!whole.length) return whole;
+  const queries = retrievalQueries(
+    questionClauses(question),
+    carriedSubject(normalize(question), history),
+  );
+  const lists = queries.map(shortlist);
+  const added = new Map<string, Fact>();
+  for (let rank = 0; rank < MAX_CANDIDATES; rank++)
+    for (const list of lists)
+      if (list[rank] && !whole.some(({ id }) => id === list[rank].id))
+        added.set(list[rank].id, list[rank]);
+  const extra = [...added.values()].slice(0, ADDED_CANDIDATES);
+  return [...whole.slice(0, MAX_CANDIDATES - extra.length), ...extra];
+}
+
 function verifiedDecision(
   value: unknown,
   candidates: Fact[],
@@ -578,13 +613,13 @@ function prepareExactQuestion(
       semanticPool: [],
       retrievalRequired: true,
     };
-  const candidates = shortlist(question);
+  const candidates = clauseShortlist(question, history);
   const semanticPool = candidates.length ? [] : topicPool(terms);
   return {
     fallback: unknown,
     candidates,
     semanticPool,
-    rescuePool: rescuePool(question, terms, candidates),
+    rescuePool: rescuePool(question, terms, candidates, history),
     allowBroadSearch: !candidates.length && !semanticPool.length,
   };
 }
@@ -626,21 +661,36 @@ function rescuePool(
   question: string,
   terms: string,
   candidates: readonly Fact[],
+  history: readonly ChatTurn[] = [],
 ): RescueClause[] {
   if (!candidates.length) return [];
   const clauses = questionClauses(question);
-  const queries = clauses.length > 1 ? clauses : [question];
+  const subjects = retrievalQueries(clauses, carriedSubject(terms, history));
+  const queries = subjects.length
+    ? subjects
+    : clauses.length > 1
+      ? clauses
+      : [question];
   return queries.flatMap((query) => {
-    const clauseTerms = clauses.length > 1 ? normalize(query) : terms;
+    const clauseTerms =
+      clauses.length > 1 || subjects.length ? normalize(query) : terms;
     const request = withoutSubjects(clauseTerms);
+    // A strong hit of another subject never covers this one.
+    const named = topicPool(clauseTerms);
     if (
-      candidates.some(({ aliases, facet }) =>
-        matchingLength(request, [...aliases, facetHead(facet)]),
+      candidates.some(
+        ({ sourceId, aliases, facet }) =>
+          (!named.length ||
+            matchingLength(clauseTerms, sources[sourceId].topics)) &&
+          matchingLength(request, [...aliases, facetHead(facet)]),
       )
     )
       return [];
-    const named = topicPool(clauseTerms);
-    const pool = (named.length ? named : topicPool(terms)).filter(
+    // A clause of a compound question that describes its subject without
+    // naming one is ranked among all public facts.
+    const scope = named.length ? named : topicPool(terms);
+    const widened = !scope.length && clauses.length > 1 ? publicFactIds : scope;
+    const pool = widened.filter(
       (id) => !candidates.some((fact) => fact.id === id),
     );
     return pool.length ? [{ query, pool }] : [];
@@ -698,6 +748,24 @@ function followUpPool(terms: string, history: readonly ChatTurn[]) {
  * The normalized last substantive turn a follow-up refers back to, or
  * undefined for independent questions and explicit subject changes.
  */
+/**
+ * The topics the last substantive turn's answer was about (the sources of
+ * the facts it states), else its question; empty for independent questions.
+ */
+function carriedSubject(terms: string, history: readonly ChatTurn[]) {
+  if (!refersBack(terms) || subjectChange.test(terms)) return '';
+  const last = lastSubstantiveTurn(history);
+  if (!last) return '';
+  const answer = normalize(last.answer);
+  const topics = facts
+    .filter(({ answer: text }) =>
+      Object.values(text).some((fact) => answer.includes(normalize(fact))),
+    )
+    .flatMap(({ sourceId }) => sources[sourceId].topics)
+    .join(' ');
+  return normalize(topics) || normalize(last.question);
+}
+
 function referencedSubject(terms: string, history: readonly ChatTurn[]) {
   if (!refersBack(terms) || subjectChange.test(terms)) return;
   const last = lastSubstantiveTurn(history);
@@ -874,6 +942,22 @@ function fillClausesByTopic(
   }
 }
 
+/**
+ * The selector's "incomplete" flag on a single question stands only when the
+ * question requests a detail the selected facts do not state; a small model
+ * sets it on limitation and yes/no questions whose facts do answer them.
+ */
+function modelFlagStands(
+  question: string,
+  clauseCount: number,
+  matches: readonly Fact[],
+) {
+  if (clauseCount > 1) return true;
+  const terms = normalize(question);
+  const ids = matches.map(({ id }) => id);
+  return unrecordedDetail(terms, ids) || !supportsRequest(terms, ids);
+}
+
 export async function askModel(
   select: SelectFacts,
   question: string,
@@ -1011,9 +1095,15 @@ export async function askModel(
   }
   return documentAnswer(
     matches,
-    additionalUnanswered || topicPartial || matches.some((fact) => fact.partial)
+    additionalUnanswered ||
+      topicPartial ||
+      matches.some((fact) => fact.partial) ||
+      (status === 'partial' &&
+        modelFlagStands(question, clauses.length, matches))
       ? 'partial'
-      : status,
+      : status === 'partial'
+        ? 'answer'
+        : status,
     'local',
     locale,
     corpusVersion,
