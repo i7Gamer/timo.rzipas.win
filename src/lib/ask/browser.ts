@@ -22,7 +22,6 @@ import {
   clarification,
   followUp,
   languageQuestion,
-  questionLocale,
   moreQuestion,
   pickSubject,
   removeChatPrefix,
@@ -58,7 +57,7 @@ import {
 } from './reviewed-questions';
 import { TOPIC_PROMPTS } from './topics';
 import { CV_DOWNLOADS } from '../../data/cv';
-import { cvDownloadRequest } from './cv-download';
+import { planQuestion } from './clause-plan';
 import {
   careerAnchorIndex,
   careerFollowUpScope,
@@ -603,7 +602,8 @@ export function setupAskWork(panel: HTMLElement) {
     followLatest = true;
     const offeredChoices = pendingChoices;
     suggestTopics = false;
-    locale = questionLocale(line, locale);
+    const plan = planQuestion(line, locale);
+    locale = plan.replyLocale;
     messages = locale === siteLocale ? siteMessages : otherMessages;
     clearInvalid();
     input.value = '';
@@ -647,7 +647,7 @@ export function setupAskWork(panel: HTMLElement) {
     }
     pendingChoices = undefined;
 
-    const cvLocales = cvDownloadRequest(line);
+    const cvLocales = plan.documents;
     if (cvLocales) {
       pending = undefined;
       addParagraph(reply, cvLead[locale]);

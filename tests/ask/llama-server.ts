@@ -13,6 +13,7 @@ import {
   llamaModelAlias,
   modelRuntime as gatewayModelRuntime,
 } from '../../services/ask/llama.ts';
+import { SELECTOR_CONTEXT_TOKENS } from '../../services/ask/ollama.ts';
 import {
   callOllama,
   flagValue,
@@ -29,6 +30,15 @@ export const COLD_RESTART_COMMAND_TIMEOUT_MS = 120_000;
 /** How long llama-server may take to be ready again after the restart. */
 export const COLD_RESTART_READY_TIMEOUT_MS = 120_000;
 export const COLD_RESTART_POLL_MS = 500;
+/** A request is never given less than this, so a tiny budget still aborts. */
+const MIN_REQUEST_MS = 1;
+/** Slots the launcher starts llama-server with. */
+const LLAMA_PARALLEL_SLOTS = 1;
+/** The profile deploy/llama/start-llama-server.ps1 starts: context, 1 slot. */
+export const EXPECTED_LLAMA_PROFILE = {
+  contextTokens: SELECTOR_CONTEXT_TOKENS,
+  parallelSlots: LLAMA_PARALLEL_SLOTS,
+} as const;
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const ALIAS_DIGEST_PATTERN = /sha256-([0-9a-f]{64})$/;
 const REDACTED = '<redacted>';
@@ -198,8 +208,11 @@ export function gatewayModelFailures(
   return failures;
 }
 
-/** A llama-server call (GET); null when it failed. */
-export type LlamaApi = (path: string) => Promise<unknown>;
+/**
+ * A llama-server call (GET); null when it failed. `budgetMs` is the time the
+ * caller has left: the request never outlives it.
+ */
+export type LlamaApi = (path: string, budgetMs?: number) => Promise<unknown>;
 
 /** Calls llama-server with the bearer key; redirects are refused. */
 export function llamaApi({
@@ -213,13 +226,16 @@ export function llamaApi({
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): LlamaApi {
-  return (path) =>
+  return (path, budgetMs) =>
     callOllama({
       url,
       path,
       headers: { Authorization: `Bearer ${key}` },
       fetchImpl,
-      timeoutMs,
+      timeoutMs:
+        budgetMs === undefined
+          ? timeoutMs
+          : Math.max(MIN_REQUEST_MS, Math.min(timeoutMs, budgetMs)),
     });
 }
 
@@ -260,7 +276,14 @@ export async function llamaIdentity(settings: LlamaSettings, api: LlamaApi) {
 export interface Instance {
   pid: number;
   startTime: string;
+  /** SHA-256 of the GGUF the launcher started, when it reports one. */
+  ggufSha256?: string;
+  backend?: 'cpu' | 'gpu';
+  /** Layers offloaded to the GPU, when the launcher reports them. */
+  gpuLayers?: number;
 }
+
+const GGUF_SHA_PATTERN = /^[0-9a-f]{64}$/;
 
 /** Reads the probe command's `{"pid": N, "startTime": "..."}` output. */
 export function parseInstance(text: string): Instance | null {
@@ -275,7 +298,20 @@ export function parseInstance(text: string): Instance | null {
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0)
     return null;
   if (typeof startTime !== 'string' || !startTime.trim()) return null;
-  return { pid, startTime: startTime.trim() };
+  const { ggufSha256, backend, gpuLayers } = body;
+  return {
+    pid,
+    startTime: startTime.trim(),
+    ...(typeof ggufSha256 === 'string' && GGUF_SHA_PATTERN.test(ggufSha256)
+      ? { ggufSha256 }
+      : {}),
+    ...(backend === 'cpu' || backend === 'gpu' ? { backend } : {}),
+    ...(typeof gpuLayers === 'number' &&
+    Number.isSafeInteger(gpuLayers) &&
+    gpuLayers >= 0
+      ? { gpuLayers }
+      : {}),
+  };
 }
 
 /**
@@ -307,27 +343,96 @@ export function instanceChange(
   return { changed: true };
 }
 
+/** What /props lets us observe of the live process; null = not observable. */
+export interface ObservedProfile {
+  alias: string | null;
+  contextTokens: number | null;
+  parallelSlots: number | null;
+}
+
+export interface ExpectedProfile {
+  contextTokens: number;
+  parallelSlots: number;
+}
+
+const numberOrNull = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/** Alias, context and slot count from a /props body; missing fields are null. */
+export function observedProfile(props: unknown): ObservedProfile {
+  const settings =
+    isRecord(props) && isRecord(props.default_generation_settings)
+      ? props.default_generation_settings
+      : null;
+  return {
+    alias:
+      isRecord(props) && typeof props.model_alias === 'string'
+        ? props.model_alias
+        : null,
+    contextTokens: numberOrNull(settings?.n_ctx),
+    parallelSlots: isRecord(props) ? numberOrNull(props.total_slots) : null,
+  };
+}
+
+/**
+ * Differences between the live process and the launcher profile. A field the
+ * server does not report is not a failure: only what is observed is judged.
+ */
+export function profileFailures(
+  props: unknown,
+  alias: string,
+  expected: ExpectedProfile,
+) {
+  const live = observedProfile(props);
+  const failures: string[] = [];
+  if (live.alias !== null && live.alias !== alias)
+    failures.push(
+      `the live server advertises model ${live.alias}, not ${alias}`,
+    );
+  if (
+    live.contextTokens !== null &&
+    live.contextTokens !== expected.contextTokens
+  )
+    failures.push(
+      `the live server runs context ${live.contextTokens}, not ${expected.contextTokens}`,
+    );
+  if (
+    live.parallelSlots !== null &&
+    live.parallelSlots !== expected.parallelSlots
+  )
+    failures.push(
+      `the live server has ${live.parallelSlots} parallel slots, not ${expected.parallelSlots}`,
+    );
+  return failures;
+}
+
 export type RestartResult =
   | {
       ready: true;
-      /** Restart command start until /health is ok and the alias is listed. */
+      /** Restart command start until every check passed, within the budget. */
       ms: number;
       instance: { before: Instance; after: Instance };
+      /** The live profile that was observed (null fields: not observable). */
+      profile: ObservedProfile;
     }
   | { ready: false; error: string };
 
 /**
- * Probes the listener's process instance, runs the restart, then waits until
- * /health is ok, /v1/models lists the alias and the probe shows a new
- * instance. Without instance evidence, or with an unchanged instance, the
- * restart is not proven and the result is not ready. The caller times the
- * first request after this returns as cold, separately from `ms`.
+ * Probes the listener's process instance, runs the restart, then polls until
+ * /health is ok, /v1/models lists the alias, /props shows the launcher profile
+ * and the probe shows a new instance. One monotonic deadline covers every
+ * step: each request and the probe get the remaining budget, no request starts
+ * at or after expiry and a result that arrives after it is never accepted.
+ * Without instance evidence, or with an unchanged instance, the restart is not
+ * proven. The caller times the first request after this returns as cold,
+ * separately from `ms`.
  */
 export async function restartAndWait({
   restart,
   probe,
   api,
   alias,
+  expectedProfile,
   timeoutMs,
   pollMs,
   sleep,
@@ -336,9 +441,10 @@ export async function restartAndWait({
 }: {
   restart: () => Promise<void>;
   /** The process instance that owns the exact model listener; null if unknown. */
-  probe: () => Promise<Instance | null>;
+  probe: (budgetMs: number) => Promise<Instance | null>;
   api: LlamaApi;
   alias: string;
+  expectedProfile: ExpectedProfile;
   timeoutMs: number;
   pollMs: number;
   sleep: (ms: number) => Promise<void>;
@@ -346,7 +452,7 @@ export async function restartAndWait({
   /** Removed from every error message. */
   secret?: string;
 }): Promise<RestartResult> {
-  const before = await probe();
+  const before = await probe(timeoutMs);
   if (!before)
     return {
       ready: false,
@@ -365,33 +471,76 @@ export async function restartAndWait({
     };
   }
   const deadline = now() + timeoutMs;
-  let healthy = false;
-  let listed = false;
-  let notNew: string | null = null;
-  for (;;) {
-    healthy = healthOk(await api('/health'));
-    listed =
-      healthy &&
-      Boolean(listedModels(await api('/v1/models'))?.includes(alias));
-    if (listed) {
-      const after = await probe();
-      const change = instanceChange(before, after);
-      if (change.changed && after)
-        return {
-          ready: true,
-          ms: Math.round(now() - started),
-          instance: { before, after },
-        };
-      notNew = change.changed ? null : change.reason;
+  const left = () => deadline - now();
+  const tooLate = (): RestartResult => ({
+    ready: false,
+    error: `llama-server was ready only after the ${timeoutMs} ms budget`,
+  });
+  let reached: 'health' | 'alias' = 'health';
+  let late = false;
+  let badProfile = '';
+  let notNew = '';
+  while (left() > 0) {
+    reached = 'health';
+    const healthy = healthOk(await api('/health', left()));
+    if (now() > deadline) {
+      late = late || healthy;
+      break;
     }
-    if (now() >= deadline) break;
-    await sleep(pollMs);
+    if (healthy && left() > 0) {
+      reached = 'alias';
+      const listed = Boolean(
+        listedModels(await api('/v1/models', left()))?.includes(alias),
+      );
+      if (now() > deadline) {
+        late = late || listed;
+        break;
+      }
+      if (listed && left() > 0) {
+        const props = await api('/props', left());
+        const failures = profileFailures(props, alias, expectedProfile);
+        if (now() > deadline) {
+          late = late || !failures.length;
+          break;
+        }
+        badProfile = failures.join('; ');
+        if (!failures.length && left() > 0) {
+          const after = await probe(left());
+          const change = instanceChange(before, after);
+          if (now() > deadline) {
+            if (change.changed) return tooLate();
+            break;
+          }
+          if (change.changed && after)
+            return {
+              ready: true,
+              ms: Math.round(now() - started),
+              instance: { before, after },
+              profile: observedProfile(props),
+            };
+          notNew = change.changed ? '' : change.reason;
+        }
+      }
+    }
+    const remaining = left();
+    if (remaining <= 0) break;
+    await sleep(Math.min(pollMs, remaining));
   }
+  if (notNew)
+    return {
+      ready: false,
+      error: `llama-server is not a new process instance after the restart: ${notNew}`,
+    };
+  if (badProfile)
+    return {
+      ready: false,
+      error: `llama-server runs a different profile than the launcher's after the restart: ${badProfile}`,
+    };
+  if (late) return tooLate();
   return {
     ready: false,
-    error: listed
-      ? `llama-server is not a new process instance after the restart: ${notNew}`
-      : healthy
+    error:
+      reached === 'alias'
         ? 'llama-server does not list the model alias after the restart'
         : `llama-server was not ready (/health) ${timeoutMs} ms after the restart`,
   };

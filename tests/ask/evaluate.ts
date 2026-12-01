@@ -46,6 +46,17 @@ import {
   approvedExpectation,
 } from './approved-expectations.ts';
 import { expectationsLabel, runIdentity } from './identity.ts';
+import {
+  buildReceipt,
+  checkoutStatus,
+  fixtureKey,
+  ollamaBackend,
+  ollamaWeightBlob,
+  runningImage,
+  withExtras,
+  type Backend,
+  type RunningImage,
+} from './receipt.ts';
 import heldOut from './held-out.json' with { type: 'json' };
 import paraphrases from './paraphrases.json' with { type: 'json' };
 import questions from './questions.json' with { type: 'json' };
@@ -65,11 +76,12 @@ import {
   warmupState,
 } from './gate.ts';
 import { startCuttableProxy } from './ollama-proxy.ts';
-import { runRecovery, type RecoveryControl } from './recovery.ts';
+import { runScopedRecovery } from './recovery.ts';
 import {
   coldRestartCommand,
   coldUnavailableReason,
   COLD_RESTART_POLL_MS,
+  COLD_RESTART_COMMAND_TIMEOUT_MS,
   COLD_RESTART_READY_TIMEOUT_MS,
   gatewayModelFailures,
   instanceProbeCommand,
@@ -78,6 +90,7 @@ import {
   modelSettingsEnv,
   modelSettings,
   readApiKey,
+  EXPECTED_LLAMA_PROFILE,
   restartAndWait,
   runInstanceProbe,
   runRestartCommand,
@@ -312,27 +325,32 @@ const misses = new Set([
   'Which parts of SpotifyTracker did Timo rebuild, and what technology did he use?',
   'Which methods can the thesis tool use to analyse a schedule?',
 ]);
-// --questions <file> runs a reviewed question-set file (e.g. the development
-// or final held-out set) instead of the built-in suites.
+// --questions <file> adds a reviewed question-set file (e.g. the development
+// or final held-out set) to the selected built-in suites. Extras append: they
+// never replace the mandatory cases.
 const questionsFlag = process.argv.indexOf('--questions');
 const questionsFile =
   questionsFlag >= 0 ? process.argv[questionsFlag + 1] : undefined;
 if (questionsFlag >= 0 && (!questionsFile || questionsFile.startsWith('--')))
   throw new Error('--questions requires a question-set file');
+const selectedFixtures: Fixture[] = process.argv.includes('--routing')
+  ? basicFixtures('routing', routing)
+  : process.argv.includes('--misses')
+    ? suite.filter(({ question }) => misses.has(question))
+    : process.argv.includes('--paraphrases')
+      ? extra
+      : process.argv.includes('--original')
+        ? original
+        : suite;
 const baselineFixtures: Fixture[] = questionsFile
-  ? parseQuestionSet(
-      JSON.parse(readFileSync(questionsFile, 'utf8')),
-      basename(questionsFile, extname(questionsFile)),
+  ? withExtras(
+      selectedFixtures,
+      parseQuestionSet(
+        JSON.parse(readFileSync(questionsFile, 'utf8')),
+        basename(questionsFile, extname(questionsFile)),
+      ),
     )
-  : process.argv.includes('--routing')
-    ? basicFixtures('routing', routing)
-    : process.argv.includes('--misses')
-      ? suite.filter(({ question }) => misses.has(question))
-      : process.argv.includes('--paraphrases')
-        ? extra
-        : process.argv.includes('--original')
-          ? original
-          : suite;
+  : selectedFixtures;
 const allFixtures = process.argv.includes('--answers')
   ? basicFixtures('approved-answers', approvedAnswers)
   : baselineFixtures.map((fixture) => {
@@ -364,8 +382,14 @@ const fixtures =
           ? PACKAGED_WARM_FIXTURES
           : allFixtures
     : allFixtures;
-if (process.argv.includes('--misses') && mode !== 'http')
+if (process.argv.includes('--misses') && mode !== 'http' && !questionsFile)
   assert.equal(fixtures.length, misses.size);
+// The cases a release run must cover, whatever flags or extras were given.
+const requiredFixtureKeys = (
+  mode === 'http' && gate
+    ? [...PACKAGED_WARM_FIXTURES, ...MODEL_SENTINELS]
+    : suite
+).map(fixtureKey);
 
 const compose = (...args: string[]) =>
   execFileAsync('docker', [
@@ -415,13 +439,43 @@ async function verifyResetTarget() {
   resetTargetVerified = true;
 }
 
+/** The evaluator checkout's commit and state; a failed reading is unknown. */
+async function checkoutIdentity() {
+  const read = async (args: string[]) =>
+    execFileAsync('git', args).then(
+      ({ stdout }) => ({ ok: true, stdout: stdout.trim() }),
+      () => ({ ok: false, stdout: '' }),
+    );
+  const head = await read(['rev-parse', 'HEAD']);
+  return {
+    commit: head.ok && head.stdout ? head.stdout : null,
+    status: checkoutStatus(await read(['status', '--porcelain'])),
+  };
+}
+
+/** The image a running Compose service was created from, as docker reports it. */
+async function runningServiceImage(
+  service: string,
+): Promise<RunningImage | null> {
+  if (!resetProject) return null;
+  const id = await output(compose('ps', '-q', service));
+  if (!id) return null;
+  const inspect = await output(execFileAsync('docker', ['inspect', id]));
+  try {
+    return runningImage(JSON.parse(inspect));
+  } catch {
+    return null;
+  }
+}
+
 /** Build, model and resource identity recorded with every HTTP report. */
 async function hostIdentity() {
   const run = (command: string, args: string[]) =>
     output(execFileAsync(command, args));
+  const checkout = await checkoutIdentity();
   const identity: Record<string, unknown> = {
-    commit: await run('git', ['rev-parse', 'HEAD']),
-    worktreeClean: !(await run('git', ['status', '--porcelain'])),
+    commit: checkout.commit,
+    checkoutStatus: checkout.status,
     modelRuntime: model.runtime,
     model: llama ? llama.alias : ollama.model,
     // The pin the gateway checks before every call.
@@ -515,6 +569,8 @@ async function postAsk(
   question: string,
   locale: Locale,
   history: ReturnType<typeof historyTurns> = [],
+  /** Time left to a caller's deadline; the request never outlives it. */
+  budgetMs = CLIENT_TIMEOUT,
 ) {
   const started = performance.now();
   try {
@@ -526,7 +582,7 @@ async function postAsk(
         locale,
         ...(history.length ? { history } : {}),
       }),
-      signal: AbortSignal.timeout(CLIENT_TIMEOUT),
+      signal: AbortSignal.timeout(Math.min(CLIENT_TIMEOUT, budgetMs)),
     });
     const body: unknown = await response.json().catch(() => null);
     const reported = Number(response.headers.get(MODEL_CALLS_HEADER));
@@ -628,9 +684,14 @@ async function restartLlamaServer(
   if (!llama || !llamaKey || !coldRestart || !instanceProbe) return 'unknown';
   const result = await restartAndWait({
     restart: () => runRestartCommand(coldRestart),
-    probe: () => runInstanceProbe(instanceProbe),
+    probe: (budgetMs) =>
+      runInstanceProbe({
+        ...instanceProbe,
+        timeoutMs: Math.min(COLD_RESTART_COMMAND_TIMEOUT_MS, budgetMs),
+      }),
     api: llamaApi({ url: llama.url, key: llamaKey }),
     alias: llama.alias,
+    expectedProfile: EXPECTED_LLAMA_PROFILE,
     timeoutMs: COLD_RESTART_READY_TIMEOUT_MS,
     pollMs: COLD_RESTART_POLL_MS,
     sleep: (ms) => delay(ms),
@@ -996,8 +1057,11 @@ if (process.argv.includes('--misses')) {
       })),
   );
 }
-async function askOnce(question: string): Promise<RecoverySample> {
-  const response = await postAsk(question, 'en');
+async function askOnce(
+  question: string,
+  budgetMs?: number,
+): Promise<RecoverySample> {
+  const response = await postAsk(question, 'en', [], budgetMs);
   const result =
     response.httpStatus === 200
       ? validateResult(response.body, 'en', corpusVersion)
@@ -1020,40 +1084,34 @@ async function askOnce(question: string): Promise<RecoverySample> {
 // warms up, so that plan restarts the gateway once first.
 let recoveryReport: Record<string, unknown> | null = null;
 if (recoveryRoute) {
-  const proxy =
-    recoveryRoute.kind === 'proxy'
-      ? await startCuttableProxy(recoveryRoute)
-      : null;
-  try {
-    if (proxy) await resetPackagedGateway();
-    else {
-      await verifyResetTarget();
-      await waitForWarmGateway();
-    }
-    const control: RecoveryControl = proxy
-      ? {
-          cut: async () => proxy.cut(),
-          restore: async () => proxy.restore(),
-        }
-      : {
-          cut: async () => void (await compose('pause', 'ollama')),
-          restore: async () => void (await compose('unpause', 'ollama')),
-        };
-    recoveryReport = {
-      outage: recoveryRoute,
-      ...(await runRecovery({
-        ask: () => askOnce(PACKAGED_COLD_QUESTION),
-        control,
-        now: () => performance.now(),
-        sleep: (ms) => delay(ms),
-        timeoutMs: RECOVERY_DEADLINE_MS,
-        pollMs: RECOVERY_POLL_MS,
-      })),
-    };
-    console.log('recovery', JSON.stringify(recoveryReport));
-  } finally {
-    await proxy?.close();
-  }
+  const route = recoveryRoute;
+  // One scope: validation first (nothing acquired on a refusal), then the
+  // proxy, closed on success, refusal, timeout or error.
+  const report = await runScopedRecovery({
+    validate: verifyResetTarget,
+    startProxy: route.kind === 'proxy' ? () => startCuttableProxy(route) : null,
+    prepare: async () => {
+      if (route.kind === 'proxy') await resetPackagedGateway();
+      else await waitForWarmGateway();
+    },
+    controlFor: (proxy) =>
+      proxy
+        ? {
+            cut: async () => proxy.cut(),
+            restore: async () => proxy.restore(),
+          }
+        : {
+            cut: async () => void (await compose('pause', 'ollama')),
+            restore: async () => void (await compose('unpause', 'ollama')),
+          },
+    ask: (budgetMs) => askOnce(PACKAGED_COLD_QUESTION, budgetMs),
+    now: () => performance.now(),
+    sleep: (ms) => delay(ms),
+    timeoutMs: RECOVERY_DEADLINE_MS,
+    pollMs: RECOVERY_POLL_MS,
+  });
+  recoveryReport = { outage: route, ...report };
+  console.log('recovery', JSON.stringify(recoveryReport));
 }
 
 const gateResult = gate
@@ -1081,6 +1139,95 @@ const benchmarkIdentity = runIdentity({
   evaluated: fixtures,
 });
 
+// Contract 4: a measured fact is not a releasable result. The receipt is
+// always written as diagnostics; --release also fails the run when anything
+// blocks it.
+const WEIGHTS_FLAG = '--weights-sha256';
+const CANDIDATE_FLAG = '--candidate-sha';
+const releaseReceipt = usesHttp
+  ? await (async () => {
+      const checkout = await checkoutIdentity();
+      const after = coldMeasurement?.instance?.after;
+      const requestedSha = flagValue(process.argv, CANDIDATE_FLAG) ?? null;
+      const reviewedWeights = flagValue(process.argv, WEIGHTS_FLAG);
+      const claimed: Backend =
+        flagValue(process.argv, '--backend-claim') === 'gpu' ? 'gpu' : 'cpu';
+      const ollamaWeights = llama
+        ? null
+        : ollamaWeightBlob(
+            await ollamaApi('/api/show', { model: ollama.model }),
+          );
+      return buildReceipt({
+        requestedSha,
+        checkout,
+        running: {
+          site: await runningServiceImage('website'),
+          gateway: await runningServiceImage('ask'),
+        },
+        target: {
+          host: llama ? llama.host : ollama.host,
+          runtime: model.runtime,
+          profile: llama
+            ? {
+                ...EXPECTED_LLAMA_PROFILE,
+                ...(coldMeasurement?.profile ?? {}),
+              }
+            : { contextTokens: SELECTOR_CONTEXT_TOKENS },
+        },
+        weights: llama
+          ? {
+              expectedSha256: reviewedWeights ?? llama.aliasDigest,
+              observedSha256: after?.ggufSha256 ?? null,
+              manifestDigest: null,
+            }
+          : {
+              expectedSha256: reviewedWeights ?? null,
+              observedSha256: ollamaWeights,
+              manifestDigest: ollama.digest.replace(/^sha256:/, ''),
+            },
+        backend: llama
+          ? {
+              claimed,
+              observed: after?.backend ?? null,
+              gpuLayers: after?.gpuLayers ?? null,
+            }
+          : {
+              claimed,
+              observed: ollamaBackend(await ollamaApi('/api/ps'), ollama.model),
+              gpuLayers: null,
+            },
+        fixtures: {
+          required: requiredFixtureKeys,
+          attempted: rows.map(fixtureKey),
+          completed: rows
+            .filter(({ httpStatus }) => httpStatus === 200)
+            .map(fixtureKey),
+        },
+        timings: {
+          warmP95Ms: gateResult?.p95Ms ?? null,
+          coldMs: coldMeasurement?.cold?.ms ?? null,
+        },
+        recovery: {
+          recovered:
+            typeof recoveryReport?.recovered === 'boolean'
+              ? recoveryReport.recovered
+              : null,
+        },
+        gatePassed: gateResult
+          ? gateResult.passed && !coldFailures.length
+          : null,
+      });
+    })()
+  : null;
+if (releaseReceipt) {
+  console.log(
+    releaseReceipt.releasable
+      ? 'release receipt: releasable'
+      : 'release receipt: diagnostics only, not a release',
+  );
+  for (const blocker of releaseReceipt.blockers) console.log(' - ' + blocker);
+}
+
 if (reportPath)
   await writeFile(
     reportPath,
@@ -1096,6 +1243,7 @@ if (reportPath)
         coldFailures,
         gate: gateResult,
         recovery: recoveryReport,
+        receipt: releaseReceipt,
         summary,
         missReasons,
         rows,
@@ -1111,3 +1259,5 @@ if (mode === 'http' && rows.some(({ match }) => !match)) process.exitCode = 1;
 if (coldMeasurement && coldGate(coldMeasurement).length) process.exitCode = 1;
 if (gateResult && !gateResult.passed) process.exitCode = 1;
 if (recoveryReport && !recoveryReport.recovered) process.exitCode = 1;
+if (process.argv.includes('--release') && !releaseReceipt?.releasable)
+  process.exitCode = 1;

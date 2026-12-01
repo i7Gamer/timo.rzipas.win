@@ -187,6 +187,84 @@ export function namesUnsupportedQualifier(
   );
 }
 
+/** Number words (English and German) a count of repetitions can be spelled with. */
+const NUMBER_WORDS: Readonly<Record<string, number>> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  ein: 1,
+  eins: 1,
+  zwei: 2,
+  drei: 3,
+  vier: 4,
+  fuenf: 5,
+  sechs: 6,
+  sieben: 7,
+  acht: 8,
+  neun: 9,
+  zehn: 10,
+  elf: 11,
+  zwoelf: 12,
+};
+const numberWord = Object.keys(NUMBER_WORDS).join('|');
+const TWICE = 2;
+const ONCE = 1;
+/** "ten times", "10x", "zehnmal", "10 Mal", "twice", "einmal": how often. */
+const repetition = new RegExp(
+  String.raw`\b(?:(\d+|${numberWord})(?: times|x|[ -]?mal)|(twice|zweimal|once|einmal))\b`,
+  'g',
+);
+
+/** The counts ("ten times", "zehnmal") a normalized text states. */
+function repetitions(text: string) {
+  return [...text.matchAll(repetition)].map(([, amount, word]) =>
+    word
+      ? /^(?:twice|zweimal)$/.test(word)
+        ? TWICE
+        : ONCE
+      : (NUMBER_WORDS[amount] ?? Number(amount)),
+  );
+}
+
+/** Words that state how regularly something happens, by the interval they name. */
+const FREQUENCIES: Readonly<Record<string, RegExp>> = {
+  night:
+    /\b(?:nightly|overnight|(?:every|each) night|nachts|naechtlich\w*|jede[rn]? nacht)\b/,
+  day: /\b(?:daily|(?:every|each) day|taeglich\w*|jeden tag)\b/,
+  week: /\b(?:weekly|(?:every|each) week|woechentlich\w*|jede woche)\b/,
+  hour: /\b(?:hourly|(?:every|each) hour|stuendlich\w*|jede stunde)\b/,
+  month: /\b(?:monthly|(?:every|each) month|monatlich\w*|jeden monat)\b/,
+};
+
+/**
+ * Whether the question names how often something happened ("ran ten times",
+ * "nightly backups") and the facts never state that count or interval. A
+ * matched subject does not support a measure its facts do not record.
+ */
+export function namesUnsupportedMeasure(terms: string, ids: readonly string[]) {
+  const recorded = facts
+    .filter(({ id }) => ids.includes(id))
+    .flatMap(({ answer }) => [answer.en, answer.de])
+    .map(normalize)
+    .join(' ');
+  const recordedCounts = repetitions(recorded);
+  return (
+    repetitions(terms).some((count) => !recordedCounts.includes(count)) ||
+    Object.values(FREQUENCIES).some(
+      (interval) => interval.test(terms) && !interval.test(recorded),
+    )
+  );
+}
+
 /**
  * Whether the facts support what the question requests: a stated number for
  * an amount, and every requested noun in their wording or among the nouns
@@ -202,6 +280,7 @@ export function supportsRequest(
   const answers = facts
     .filter(({ id }) => ids.includes(id))
     .flatMap(({ answer }) => [answer.en, answer.de]);
+  if (namesUnsupportedMeasure(terms, ids)) return false;
   if (
     asksAmount.test(terms) &&
     !answers.some((text) => statesNumber.test(text))

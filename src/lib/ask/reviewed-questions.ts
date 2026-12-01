@@ -17,6 +17,7 @@ import {
 import { acknowledgement, removeChatPrefix, type ChatTurn } from './history.ts';
 import { unrecordedDetail } from './recorded-details.ts';
 import { supportsRequest } from './requested-attribute.ts';
+import { canonicalSubjects, withCanonicalNames } from './subjects.ts';
 import { isSingleTypo } from './spelling.ts';
 import {
   answerTopic,
@@ -228,7 +229,7 @@ const maintainerReview =
   /^(?:what did (?:the |its )?maintainer (?:question|flag) (?:in|about|during) |was (?:hinterfragte|beanstandete) (?:der|die) maintainer(?:in)? (?:bei|beim|an) )/;
 const clauseConnector = '(?:and|also|und|sowie|ausserdem|außerdem)';
 const independentClause =
-  '(?:who|what|which|where|how|when|why|did|does|do|is|are|was|were|can|could|has|have|any (?:holes?|gaps?)|explain|summari[sz]e|(?:tell|show|give) me|wer|wie|wo|woran|wofür|wofuer|womit|wann|warum|welch\\p{L}*|hat|gibt|ist|kann|besitzt|hatte|sind|war|waren|wird|werden|wurde|wurden|darf|muss|soll|sollte|auf welchem|lücken|erkl(?:ä|ae)r(?:e)?|(?:gib|zeig|erzähl|sag)(?:e)? mir)\\b';
+  '(?:who|what|which|where|how|when|why|did|does|do|is|are|was|were|can|could|has|have|any (?:holes?|gaps?)|explain|summari[sz]e|(?:tell|show|give) me|wer|wie|wo|woran|wofür|wofuer|womit|wann|warum|welch\\p{L}*|hat|gibt|ist|kann|besitzt|hatte|sind|war|waren|wird|werden|wurde|wurden|lief|liefen|laeuft|läuft|gab|dauerte|funktionierte|testete|schrieb|darf|muss|soll|sollte|auf welchem|lücken|erkl(?:ä|ae)r(?:e)?|(?:gib|zeig|erzähl|sag)(?:e)? mir)\\b';
 const sentenceBoundary = /[?!;]\s*(?=\p{L})/u;
 const periodBoundary =
   /(?<!\b(?:e\.g|i\.e|z\.\s*b|u\.\s*a|dr|prof|mr|mrs|ms|bzw|usw|ca|etc|no))\.\s+/u;
@@ -916,7 +917,7 @@ function namedTopics(terms: string) {
 
 /** A reference back to an earlier subject ("for it", "dafür"). */
 const backReference =
-  /\b(?:it|that|them|dafuer|dazu|damit|daran|darauf|davon)\b/;
+  /\b(?:it|that|them|dafuer|dazu|damit|daran|darauf|davon)\b|\b(?:for|about|on|of|with|to) this$|\b(?:hat|hast|hatte|hatten|wurde|wurden|wird) (?:er|sie|du|man|timo) (?:das|dies|dieses|es)\b/;
 
 /**
  * The scope each clause is judged in. A clause naming a subject is about that
@@ -930,9 +931,16 @@ export function clauseSubjectScopes(
 ): string[] {
   const subjects: string[][] = [];
   const scopes: string[] = [];
-  const terms = clauses.map(normalize);
+  const terms = clauses.map((clause) => withCanonicalNames(normalize(clause)));
   terms.forEach((clause, index) => {
-    const named = namedTopics(clause);
+    // A pronoun with no subject ID of its own refers back even when the clause
+    // names a detail topic ("automated tests for it").
+    const referring =
+      backReference.test(clause) &&
+      !canonicalSubjects(clause).length &&
+      subjects[index - 1]?.length;
+    const ids = canonicalSubjects(clause);
+    const named = referring ? [] : ids.length ? ids : namedTopics(clause);
     if (named.length) {
       subjects.push(named);
       return scopes.push(clause);
@@ -1071,8 +1079,30 @@ export function reviewedCompoundClauses(
   return reviewed;
 }
 
+/**
+ * How well Timo speaks German or English ("Does Timo speak German?", "Wie gut
+ * ist Timos Englisch?"): a content question the reviewed language facts
+ * answer, never a request for a file.
+ */
+const languageProficiency = new RegExp(
+  '^(?:' +
+    [
+      '(?:does|do|can) (?:timo|he|you) speak (?:german|english)(?: (?:fluently|well|natively))?',
+      'how (?:well|good|fluent) (?:does (?:timo|he)|do you) speak (?:german|english)',
+      'how (?:good|fluent|well) is (?:timo s|his|your) (?:german|english)',
+      'is (?:timo s|his|your) (?:german|english) (?:fluent|native|good|strong)',
+      'is (?:german|english) (?:timo s|his|your) (?:native|first|mother) (?:language|tongue)',
+      'spricht (?:timo|er) (?:fliessend )?(?:deutsch|englisch)(?: (?:fliessend|gut|auf muttersprachlichem niveau))?',
+      'sprichst du (?:fliessend )?(?:deutsch|englisch)',
+      'wie gut (?:spricht (?:timo|er)|ist (?:timos|sein)) (?:deutsch|englisch)',
+      'ist (?:deutsch|englisch) (?:timos|seine) (?:muttersprache|erstsprache)',
+      'ist (?:timos|sein) (?:deutsch|englisch) (?:fliessend|gut|muttersprachlich)',
+    ].join('|') +
+    ')$',
+);
+
 export const abacusRoleQuestion =
-  /^(?:(?:what (?:does timo|do you) (?:do|work on)|what does he do) at abacus|was macht (?:timo|er) bei abacus|was machst du bei abacus|woran arbeitet timo bei abacus)$/;
+  /^(?:(?:what (?:does timo|do you) (?:do|work on)|what does he do) (?:at abacus|in the erp)|was macht (?:timo|er) (?:bei abacus|im erp)|was machst du bei abacus|woran arbeitet timo bei abacus)$/;
 
 // These are positive coverage rules, separate from likelihood scores used to
 // retrieve candidates for standalone model questions.
@@ -1104,7 +1134,7 @@ const compoundCoverage = [
     ids: ['abacus-workflow', 'abacus-recognition'],
     scope: /\babacus\b/,
     question:
-      /^(?:what work does timo do downstream (?:in|at) abacus|which abacus document workflow does timo handle|welchen (?:erp|beleg) workflow betreut timo bei abacus)$/,
+      /^(?:what work does timo do downstream (?:in|at) abacus|(?:which|what) (?:(?:abacus|erp|document|beleg) )*workflow does timo (?:handle|manage|own)|welchen (?:(?:abacus|erp|beleg) )*workflow betreut timo(?: bei abacus)?)$/,
   },
   {
     // One reviewed fact covers both what the app builder blocked and how
@@ -1118,7 +1148,7 @@ const compoundCoverage = [
     ids: ['abacus-tests'],
     scope: /\babacus\b/,
     question:
-      /^(?:did (?:timo|he) write automated tests for (?:it|that)|hat (?:timo|er) dafuer automatisierte tests geschrieben)$/,
+      /^(?:did (?:timo|he) write automated tests for (?:it|that|this)|hat (?:timo|er) (?:dafuer|dazu) automatisierte tests geschrieben|hat (?:timo|er) (?:das|dies|es) mit automatisierten tests (?:abgesichert|getestet))$/,
   },
   {
     ids: ['abacus-recognition'],
@@ -1207,7 +1237,8 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
   if (
     /^(?:(?:what|which) (?:spoken )?languages (?:does (?:timo|he) speak|do you speak)|what is timo s english level|what(?: s| is) (?:his|your) english level|welche sprachen spricht (?:timo|er)|welches (?:sprach|englisch)niveau hat timo(?: in englisch)?|wie gut spricht timo englisch)$/.test(
       terms,
-    )
+    ) ||
+    languageProficiency.test(terms)
   )
     return { ids: ['portfolio-spoken-languages'] };
 

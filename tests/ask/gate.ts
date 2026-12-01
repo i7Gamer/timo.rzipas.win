@@ -58,6 +58,15 @@ export type Residency = 'resident' | 'unloaded' | 'unknown';
  * - startupToReadyMs: gateway restart until it answers (warm-up included);
  * - postReady: the first visitor request after ready, before the unload.
  */
+/** A model-server process as the instance probe reports it. */
+export interface ProcessInstance {
+  pid: number;
+  startTime: string;
+  ggufSha256?: string;
+  backend?: 'cpu' | 'gpu';
+  gpuLayers?: number;
+}
+
 export interface ColdMeasurement {
   /** Model state proven right before the cold clock started. */
   residency: Residency;
@@ -76,9 +85,11 @@ export interface ColdMeasurement {
   restartToAnswerMs?: number;
   /** The process instance that owned the model listener before and after. */
   instance?: {
-    before: { pid: number; startTime: string };
-    after: { pid: number; startTime: string };
+    before: ProcessInstance;
+    after: ProcessInstance;
   };
+  /** Context, slots and alias the live server reported after the restart. */
+  profile?: Record<string, unknown>;
 }
 
 const sameSet = (actual: readonly string[], expected: readonly string[]) =>

@@ -212,7 +212,7 @@ report records `benchmarkIdentity`: the version, the hash of each fixture file,
 the hash of the rows actually evaluated (question, expectation, `requiresModelCall`
 and the conversation history as sent to Ask), and whether the run matches the
 pin. `matchesPin` is true only when the files match the pin and the evaluated
-rows are the full built-in set; a subset or `--questions` file reports false,
+rows are the full built-in set; a subset reports false,
 and a version without a pin, such as the approved overlay, reports `null`. Run `--suite-only` after preloading to measure the
 selected suite separately from a cold probe. The evaluator also has
 `--cold-only` and `--warm-only` smoke paths. `--cold-only` needs
@@ -296,8 +296,10 @@ waits for warm-up, asks the Flask question once and requires the canonical
 quota 429 or a fallback does not count), resumes it and then asks every 12
 seconds (inside the normal quota, without restarting `ask`) until the same
 canonical answer returns. Two minutes from the end of restoration is an
-absolute deadline: no poll starts after it and an answer that finishes after it
-does not count. Both sentinels, before the outage and after resume, must have
+absolute deadline: every poll is given the time left, none starts at or after
+it and an answer that finishes after it does not count. Configuration is
+validated before the proxy is started, and the proxy is closed on success,
+refusal, timeout or error. Both sentinels, before the outage and after resume, must have
 made a model call. A 200 `local` or `unknown` answer without the claim is not
 recovered. All of them exit non-zero on failure and
 keep their diagnostics in the report.
@@ -379,12 +381,17 @@ The command must return once the old process is gone and the new one has
 been started. The probe command prints `{"pid": <n>, "startTime": "<text>"}`
 for the process that owns the exact `ASK_LLAMA_URL` listener. The evaluator
 probes before the restart, runs it, then polls `/health` until it is ready,
-`/v1/models` until it lists the alias and the probe until it shows a new
-instance, with a changed pid and a changed start time (two minutes at most). A
+`/v1/models` until it lists the alias, `/props` until it shows the launcher
+profile (context 2048, one slot, the alias; fields the server does not report
+are not judged) and the probe until it shows a new instance, with a changed pid
+and a changed start time. Two minutes is one deadline for all of it: every
+request and the probe get the time left, nothing starts at or after it and a
+result that arrives late is no success. A
 restart that leaves the same instance running (a warm server), a probe without
 output before or after, a failing command (only its exit code is reported), a
-server that is not ready in time or one that no longer lists the alias fails
-the cold gate. The report records restart-to-ready, the first visitor request
+server that is not ready in time, one that no longer lists the alias or one
+with a different live profile fails the cold gate (a healthy listener with the
+alias, or an exited restart command, is never enough). The report records restart-to-ready, the first visitor request
 after that (the only number held to the 6 second limit) and restart-to-usable-
 answer separately, plus the instance before and after. Without
 `--cold-restart-command` and `--instance-probe-command` the cold gate prints
@@ -431,6 +438,42 @@ only when you intend to delete the downloaded model.
 
 CI runs the smoke script with `--startup` to check the Ask-enabled image,
 nginx proxy and bilingual reviewed replies without downloading model weights.
+
+### Release receipt
+
+An HTTP run writes `receipt` into its report: a versioned record that separates
+a measured fact from a release pass. It holds the requested candidate SHA
+(`--candidate-sha`), the checkout commit and state (`clean`, `dirty` or
+`unknown`; a failed `git` call is `unknown`), the image ID and embedded
+`org.opencontainers.image.revision` of the _running_ `website` and `ask`
+containers (read with `docker compose ps -q` and `docker inspect`, so it needs
+`--reset-compose-project`), the target host, runtime and effective profile, the
+weights, the observed backend, the required fixture IDs with attempted and
+completed sets, the warm and cold timings and the recovery result.
+
+`releasable` is true only when `blockers` is empty. Any of these leaves
+diagnostics only: no candidate SHA, a checkout that is another commit, dirty or
+unknown, an unidentified, unlabelled or stale image, no target host or profile,
+unverified or differing weights, an unobserved backend, a claimed GPU without
+observed offloaded layers, a subset run, no completed fixture, missing timings,
+failed recovery or a failed gate. `--release` exits non-zero when the receipt
+has a blocker.
+
+- Weights: pass the reviewed GGUF SHA-256 with `--weights-sha256` (llama-server
+  falls back to the alias digest). llama-server's observed value is the
+  `ggufSha256` the instance probe prints; Ollama's is the blob in the
+  `/api/show` modelfile. The Ollama manifest digest is never the weight hash.
+- Backend: `--backend-claim cpu|gpu` (default `cpu`). The probe may add
+  `backend` (`cpu` or `gpu`) and `gpuLayers` to its JSON next to `pid` and
+  `startTime`. Ollama reports CPU or GPU through `size_vram` but not layers, so
+  an Ollama GPU claim cannot pass.
+- `--questions <file>` appends to the mandatory set. It never replaces it, so a
+  run of only extras is a subset and cannot release.
+- Images must embed their commit. `deploy/docker-compose.ask-public.example.yml`
+  sets the label from `GIT_REVISION`; no Dockerfile sets it yet, so without it
+  the receipt cannot release.
+- The opt-in public example (placeholder `https://ask.example.org`, model host
+  `192.0.2.50`) layers over the loopback smoke profile, which stays unchanged.
 
 ## Remote model
 
@@ -515,7 +558,8 @@ unpinned Ollama model.
 **Template.** Ollama renders qwen3:1.7b with its own template, which differs
 from the GGUF's (blank line after `system`, ` /no_think` on the last user turn,
 empty think block). `deploy/llama/qwen3-1.7b-ollama.jinja` reproduces it, so
-both runtimes see the same prompt. The benchmark uses the same file.
+both runtimes see the same prompt. llama-server measured faster than Ollama at
+equal accuracy on the dev PC (Nov 2026).
 
 **Differences.** llama-server never unloads the model, so `ASK_KEEP_MODEL_WARM`
 does not apply. `ASK_WARMUP` and `ASK_TIMINGS` work for both; timings and
@@ -636,7 +680,7 @@ Use the case study, job section, or CV page that supports each claim.
 
 ## Question sets and selector-only runs
 
-The built-in 88 questions have shaped the prompt and rules, so treat them as
+`--questions` adds a file to the built-in set; it never replaces it. The built-in 88 questions have shaped the prompt and rules, so treat them as
 development data. New question sets are JSON arrays with `id`, `family`,
 `category`, `locale`, `question`, optional `history` (earlier questions with
 the fact ids they were answered with), `status` and `acceptableIds`. The

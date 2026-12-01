@@ -90,11 +90,12 @@ describe('runRecovery', () => {
     const { run, events } = harness([canonical(), outage]);
     const report = await run();
     expect(report.recovered).toBe(false);
-    expect(report.afterResume).toHaveLength(TIMEOUT_MS / POLL_MS);
+    // The poll that would start exactly at the deadline never runs.
+    expect(report.afterResume).toHaveLength(TIMEOUT_MS / POLL_MS - 1);
     expect(report.failures).toContain(
       'no canonical answer after the outage ended',
     );
-    expect(events.at(-1)).toBe('ask');
+    expect(events.at(-1)).toBe('sleep');
   });
 
   it('stops polling once the absolute deadline has passed', async () => {
@@ -170,5 +171,32 @@ describe('runRecovery', () => {
       }),
     ).rejects.toThrow('docker down');
     expect(events).toEqual([]);
+  });
+});
+
+describe('recovery budget (O6)', () => {
+  it('gives every poll the remaining budget and none at the deadline', async () => {
+    let clock = 0;
+    const budgets: (number | undefined)[] = [];
+    const report = await runRecovery({
+      ask: async (budgetMs) => {
+        budgets.push(budgetMs);
+        return outage;
+      },
+      control: { cut: async () => undefined, restore: async () => undefined },
+      now: () => clock,
+      sleep: async (ms) => void (clock += ms),
+      timeoutMs: TIMEOUT_MS,
+      pollMs: POLL_MS,
+    });
+    expect(report.recovered).toBe(false);
+    // before and outage asks are outside the deadline; polls get what is left.
+    expect(budgets.slice(0, 2)).toEqual([undefined, undefined]);
+    expect(budgets.slice(2)).toEqual(
+      Array.from(
+        { length: TIMEOUT_MS / POLL_MS - 1 },
+        (_, i) => TIMEOUT_MS - (i + 1) * POLL_MS,
+      ),
+    );
   });
 });

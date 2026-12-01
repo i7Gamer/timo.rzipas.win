@@ -67,7 +67,7 @@ export function questionLocale(question: string, fallback: Locale): Locale {
   // Let conversation state decide unless the word itself is a clear sentence cue.
   if (ambiguousShortFragment.test(text) && text !== 'work') return fallback;
   const leadingGerman =
-    /^(?:wann|wozu|warum|woran|womit|wofuer|wie|wer|welche[nr]?|nutzt|verwendet|verhindert|gib|gibt|gab|fanden|kostet|hat|hatte|hatten|haben|macht|ist|sind|war|wird|wurde|wurden|kann|kannst|spricht|sprichst|lebt|arbeitet|arbeitete|besitzt|studierte|studiert|laeuft|funktioniert|musste|muss)\b/u;
+    /^(?:wann|wo|woher|wieso|weshalb|wozu|warum|woran|womit|wofuer|wie|wer|welche[nr]?|und|bietet|bieten|unterstuetzt|unterstuetzen|enthaelt|beinhaltet|betreibt|betreibst|nutzen|nutzte|verwendete|entwickelt|baute|nutzt|verwendet|verhindert|gib|gibt|gab|fanden|kostet|hat|hatte|hatten|haben|macht|ist|sind|war|wird|wurde|wurden|kann|kannst|spricht|sprichst|lebt|arbeitet|arbeitete|besitzt|studierte|studiert|laeuft|funktioniert|musste|muss)\b/u;
   const leadingEnglish =
     /^(?:what|which|where|when|who|why|how|can|could|did|do|does|is|are|were|would|will|has|have|tell|show|please|ignore|open)\b/u;
   const startsGerman = leadingGerman.test(text);

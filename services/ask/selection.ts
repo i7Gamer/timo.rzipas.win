@@ -50,6 +50,7 @@ import {
 } from '../../src/lib/ask/recorded-details.ts';
 import {
   namesEvent,
+  namesUnsupportedMeasure,
   supportsRequest,
 } from '../../src/lib/ask/requested-attribute.ts';
 import {
@@ -888,6 +889,7 @@ function factAnswersClause(fact: Fact, clause: string, scope: string) {
 function factFitsClause(fact: Fact, terms: string) {
   return (
     !unrecordedDetail(terms, [fact.id]) &&
+    !namesUnsupportedMeasure(terms, [fact.id]) &&
     (!asksDetail(terms) || namesEvent(terms, [fact.id]))
   );
 }
@@ -956,6 +958,14 @@ function modelFlagStands(
   const terms = normalize(question);
   const ids = matches.map(({ id }) => id);
   return unrecordedDetail(terms, ids) || !supportsRequest(terms, ids);
+}
+
+/** Whether one question asks a measure none of the matched facts states. */
+function asksUnstatedMeasure(question: string, matches: readonly Fact[]) {
+  return namesUnsupportedMeasure(
+    normalize(question),
+    matches.map(({ id }) => id),
+  );
 }
 
 export async function askModel(
@@ -1098,6 +1108,7 @@ export async function askModel(
     additionalUnanswered ||
       topicPartial ||
       matches.some((fact) => fact.partial) ||
+      (clauses.length <= 1 && asksUnstatedMeasure(question, matches)) ||
       (status === 'partial' &&
         modelFlagStands(question, clauses.length, matches))
       ? 'partial'

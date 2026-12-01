@@ -2,6 +2,7 @@
 // the canonical answer returns. The way Ollama is cut (Compose pause or the
 // remote proxy) and the clock are injected so the sequence is unit-tested.
 import { recoveryOutcome, type RecoverySample } from './gate.ts';
+import { withCleanupScope } from './scope.ts';
 
 export interface RecoveryControl {
   cut(): Promise<void>;
@@ -12,9 +13,9 @@ export interface RecoveryControl {
  * Asks once before the outage, cuts Ollama, asks once during it (always
  * restoring afterwards), then asks every `pollMs` until the canonical answer
  * returns. `timeoutMs` is an absolute deadline from the end of restoration:
- * no poll starts once it has passed, a sleep never runs beyond it, and an
- * answer that finishes after it does not count. The gateway is never
- * restarted.
+ * no poll starts at or after it, a sleep never runs beyond it, every poll gets
+ * the remaining budget, and an answer that finishes after it does not count.
+ * The gateway is never restarted.
  */
 export async function runRecovery({
   ask,
@@ -24,7 +25,8 @@ export async function runRecovery({
   timeoutMs,
   pollMs,
 }: {
-  ask: () => Promise<RecoverySample>;
+  /** `budgetMs` is the time left to the deadline; absent outside polling. */
+  ask: (budgetMs?: number) => Promise<RecoverySample>;
   control: RecoveryControl;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -52,9 +54,44 @@ export async function runRecovery({
     const remaining = timeoutMs - (now() - resumed);
     if (remaining <= 0) break;
     await sleep(Math.min(pollMs, remaining));
-    const sample = await ask();
+    const left = timeoutMs - (now() - resumed);
+    if (left <= 0) break;
+    const sample = await ask(left);
     afterResume.push({ ...sample, at: Math.round(now() - resumed) });
     if (outcome().recovered) break;
   }
   return { before, duringOutage, afterResume, ...outcome() };
+}
+
+/** What the evaluator holds for the outage: closed with the scope. */
+export interface Closable {
+  close(): void | Promise<void>;
+}
+
+/**
+ * The whole recovery run in one cleanup scope. `validate` runs first, so a
+ * configuration refusal acquires nothing; then the proxy (if any) is started
+ * into the scope, `prepare` runs (reset, warm-up) and the recovery follows.
+ * The proxy is closed on success, refusal, timeout or error.
+ */
+export function runScopedRecovery<P extends Closable>({
+  validate,
+  startProxy,
+  prepare,
+  controlFor,
+  ...recovery
+}: {
+  validate: () => Promise<void>;
+  startProxy: (() => Promise<P>) | null;
+  prepare: () => Promise<void>;
+  controlFor: (proxy: P | undefined) => RecoveryControl;
+} & Omit<Parameters<typeof runRecovery>[0], 'control'>) {
+  return withCleanupScope(async (scope) => {
+    await validate();
+    const proxy = startProxy
+      ? scope.add(await startProxy(), (resource) => resource.close())
+      : undefined;
+    await prepare();
+    return runRecovery({ ...recovery, control: controlFor(proxy) });
+  });
 }

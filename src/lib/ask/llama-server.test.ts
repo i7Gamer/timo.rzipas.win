@@ -23,6 +23,7 @@ import {
   withGatewayUrl,
   type Instance,
   type LlamaSettings,
+  EXPECTED_LLAMA_PROFILE,
 } from '../../../tests/ask/llama-server.ts';
 import {
   DEFAULT_LLAMA_ALIAS,
@@ -477,6 +478,7 @@ describe('restartAndWait', () => {
       ...probeFlip(OLD, NEW),
       api: llamaApi({ url: over.url, key: FAKE_KEY }),
       alias: ALIAS,
+      expectedProfile: EXPECTED_LLAMA_PROFILE,
       timeoutMs: SHORT_TIMEOUT_MS,
       pollMs: 10,
       ...pollClock(),
@@ -538,6 +540,7 @@ describe('restartAndWait', () => {
       ...probeFlip(OLD, NEW),
       api: async () => null,
       alias: ALIAS,
+      expectedProfile: EXPECTED_LLAMA_PROFILE,
       timeoutMs: 100,
       pollMs: 40,
       sleep,

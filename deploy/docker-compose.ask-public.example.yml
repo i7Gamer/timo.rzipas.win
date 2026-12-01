@@ -1,0 +1,34 @@
+# OPT-IN example for a public HTTPS site with a private model host. Copy it,
+# replace the placeholders, and layer it over the loopback smoke profile:
+#   docker compose -f deploy/docker-compose.ask.yml \
+#     -f deploy/docker-compose.ask-remote.yml \
+#     -f deploy/docker-compose.ask-public.example.yml up --build -d
+# docker-compose.ask.yml stays the loopback smoke profile; this file never
+# replaces it. Every name below is a placeholder (RFC 5737 / RFC 2606).
+#
+# The release receipt reads org.opencontainers.image.revision from the running
+# containers. Set GIT_REVISION to the full commit SHA you built from, in the same
+# shell as `up --build`; a missing value fails the config on purpose.
+services:
+  website:
+    build:
+      args:
+        ASK_WORK: local
+        PUBLIC_BUILD_SHA: ${GIT_REVISION:?set GIT_REVISION}
+    labels:
+      org.opencontainers.image.revision: ${GIT_REVISION:?set GIT_REVISION}
+    ports:
+      !override # Terminate TLS in your own reverse proxy and forward to this port.
+      - '127.0.0.1:8080:80'
+
+  ask:
+    labels:
+      org.opencontainers.image.revision: ${GIT_REVISION:?set GIT_REVISION}
+    environment:
+      # The public site origin the gateway accepts requests from.
+      ASK_ORIGIN: https://ask.example.org
+      ASK_MODEL_RUNTIME: llama-server
+      # Private model host on a documentation-range address; never a real LAN IP
+      # in a public repository. Open only this port to the gateway.
+      ASK_LLAMA_URL: http://192.0.2.50:8091
+      ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:?set the reviewed alias}
