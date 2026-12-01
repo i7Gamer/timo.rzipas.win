@@ -17,6 +17,11 @@ const offline = args.includes('--offline');
 const gatewayOffline = args.includes('--gateway-offline');
 const STARTUP_TIMEOUT_MS = 30_000;
 const POLL_INTERVAL_MS = 500;
+/** Start of `ask.privacy.local` in src/i18n/ui.ts: the packaged image runs local-model mode. */
+const LOCAL_PRIVACY_NOTE_START: Record<string, string> = {
+  en: 'Your question and selected earlier messages may be sent',
+  de: 'Deine Frage und ausgewählte frühere Nachrichten können',
+};
 const localTimings: number[] = [];
 
 function request(path: string, options?: RequestInit) {
@@ -103,7 +108,13 @@ for (const locale of ['en', 'de']) {
   const html = await response.text();
   assert.match(html, new RegExp('<html lang="' + locale + '"'));
   assert.match(html, /data-ask-work/);
-  assert.match(html, /id="ask-work-history"/);
+  assert.match(
+    html,
+    new RegExp(
+      'id="ask-work-privacy"[^>]*>\\s*' + LOCAL_PRIVACY_NOTE_START[locale],
+    ),
+    'the packaged page must show the local-model privacy note',
+  );
   assert.match(
     html,
     new RegExp('/downloads/timo-rzipa-cv-' + locale + '\\.pdf'),
