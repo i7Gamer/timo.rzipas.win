@@ -10,7 +10,6 @@ import {
   describeSuite,
   directRouteEvidence,
   FINAL_SET_SIZE,
-  observedSiteModes,
   phaseDriftBlockers,
 } from '../../../tests/ask/receipt.ts';
 import { selectorDeadlineFromEnv } from '../../../tests/ask/gate.ts';
@@ -391,25 +390,6 @@ describe('collector, site mode and direct route from the evaluator', () => {
     httpStatus: number | null = 200,
     modelCalls: number | null = 1,
   ) => ({ locale, resultMode, httpStatus, modelCalls });
-
-  it('reads the site mode per locale from answered rows', () => {
-    expect(
-      observedSiteModes([
-        row('en', 'local'),
-        row('de', 'local'),
-        row('en', 'packaged'),
-      ]),
-    ).toEqual({ en: 'local,packaged', de: 'local' });
-  });
-  it('leaves a locale unobserved when nothing answered in it', () => {
-    expect(
-      observedSiteModes([row('en', 'local'), row('de', 'local', 503)]),
-    ).toEqual({ en: 'local', de: null });
-    expect(observedSiteModes([row('de', null)])).toEqual({
-      en: null,
-      de: null,
-    });
-  });
 
   it('proves a direct route only when no proxy stood in the way', () => {
     const rows = [row('en', 'local', 200, 2), row('de', 'local', 200, 1)];

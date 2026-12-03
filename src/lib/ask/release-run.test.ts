@@ -9,7 +9,7 @@ import {
   phaseArgs,
   runRelease,
 } from '../../../tests/ask/release-run.ts';
-import { RELEASE_EXTRAS } from './release-evidence.ts';
+import { directProof, INSTANCE, RELEASE_EXTRAS } from './release-evidence.ts';
 import type {
   PhaseEvidence,
   PhaseName,
@@ -51,7 +51,12 @@ const gateEvidence = (): PhaseEvidence => ({
     observedSha256: WEIGHTS,
     manifestDigest: null,
   },
-  backend: { claimed: 'cpu', observed: 'cpu', gpuLayers: null },
+  backend: {
+    claimed: 'cpu',
+    observed: 'cpu',
+    gpuLayers: null,
+    instance: INSTANCE,
+  },
   fixtures: {
     required: REQUIRED,
     attempted: [...REQUIRED],
@@ -305,6 +310,7 @@ describe('runRelease', () => {
     const { receipt } = await release(undefined, (e) => ({
       ...e,
       weights: { ...e.weights, observedSha256: null },
+      backend: { ...e.backend, instance: null },
     }));
     expect(receipt.blockers.join('\n')).toMatch(
       /recovery phase: the weights were not observed/,
@@ -492,10 +498,14 @@ describe('the direct route after the proxy is removed', () => {
   it('is production evidence after one direct request that used the model', async () => {
     const { receipt, events } = await run(async (host) => {
       expect(host).toBe(HOST);
-      return { host, modelCalls: 1 };
+      return { host, modelCalls: 1, proof: directProof() };
     });
     expect(events).toEqual(['close', 'direct']);
-    expect(receipt.directRoute).toEqual({ host: HOST, modelCalls: 1 });
+    expect(receipt.directRoute).toEqual({
+      host: HOST,
+      modelCalls: 1,
+      proof: directProof(),
+    });
     expect(receipt.stagingOnly).toBe(false);
     expect(receipt.blockers).toEqual([]);
     expect(receipt.releasable).toBe(true);
@@ -505,6 +515,11 @@ describe('the direct route after the proxy is removed', () => {
     ['used no model', { host: HOST, modelCalls: 0 }, /did not use the model/],
     ['reached another host', { host: 'x:1', modelCalls: 1 }, /not the target/],
     ['returned nothing', null, /no direct request/],
+    [
+      'carries no direct stack proof',
+      { host: HOST, modelCalls: 1 },
+      /no explicitly configured direct stack/,
+    ],
   ])('stays staging only when the request %s', async (_name, made, text) => {
     const { receipt } = await run(async () => made);
     expect(receipt.stagingOnly).toBe(true);

@@ -10,6 +10,8 @@ import { facts, normalize } from './catalog.ts';
  */
 interface DetailKind {
   asked?: RegExp;
+  /** A date it states may only date the page ("in his 24 November update"), not the event. */
+  datesEvent?: boolean;
   stated: RegExp;
   heads: readonly string[];
 }
@@ -75,11 +77,13 @@ const DATE: DetailKind = {
   asked: opening(
     '(?:since |seit |until |bis )?(?:when|wann)|what (?:year|month|date|day)',
   ),
+  datesEvent: true,
   stated: new RegExp(DATE_STATED, 'i'),
   heads: ['year', 'jahr', 'month', 'monat', 'date', 'datum', 'day', 'tag'],
 };
 const DURATION: DetailKind = {
   asked: opening('how long|wie lange'),
+  datesEvent: true,
   stated: new RegExp(
     String.raw`${DATE_STATED}|\b\d+ (?:years?|months?|weeks?|days?|jahren?|monaten?|wochen?|tagen?)\b`,
     'i',
@@ -216,12 +220,31 @@ function recorded(ids: readonly string[]) {
   return { answers, vocabulary };
 }
 
+const POST_WORDS =
+  'updates?|posts?|entry|entries|notes?|news|beitrags?|eintrags?';
+/** A date that only dates the page that states a fact ("In his 24 November 2026 update …"). */
+const PAGE_DATING = new RegExp(
+  String.raw`\b(?:(?:in|from|as of) (?:(?:his|her|their|the|an?) )?\d{1,2} (?:${MONTHS}) \d{4} (?:${POST_WORDS})|(?:${POST_WORDS}) (?:of|from|on|vom) \d{1,2}\.? (?:${MONTHS}) \d{4})\b`,
+  'gi',
+);
+const asksAboutPost = new RegExp(
+  String.raw`\b(?:${POST_WORDS}|latest|current|aktuell\w*|neueste\w*)\b`,
+);
+
 const unstatedKind = (
   kinds: ReadonlySet<DetailKind>,
   answers: readonly string[],
+  ignorePageDating: boolean,
 ) =>
   [...kinds].some(
-    ({ stated }) => !answers.some((answer) => stated.test(answer)),
+    ({ stated, datesEvent }) =>
+      !answers.some((answer) =>
+        stated.test(
+          datesEvent && ignorePageDating
+            ? answer.replace(PAGE_DATING, '')
+            : answer,
+        ),
+      ),
   );
 
 /**
@@ -232,7 +255,11 @@ const unstatedKind = (
  * the value without naming it ("Which colour?" – "a black cat").
  */
 export function unrecordedDetail(terms: string, ids: readonly string[]) {
-  return unstatedKind(askedDetails(terms).kinds, recorded(ids).answers);
+  return unstatedKind(
+    askedDetails(terms).kinds,
+    recorded(ids).answers,
+    !asksAboutPost.test(terms),
+  );
 }
 
 /**
@@ -246,7 +273,7 @@ export function statesAskedDetail(terms: string, ids: readonly string[]) {
   const { answers, vocabulary } = recorded(ids);
   return (
     (kinds.size > 0 || words.length > 0) &&
-    !unstatedKind(kinds, answers) &&
+    !unstatedKind(kinds, answers, !asksAboutPost.test(terms)) &&
     words.every((group) => group.every((word) => inSet(word, vocabulary)))
   );
 }
@@ -256,3 +283,20 @@ const YEAR_MENTION = new RegExp(YEAR);
 /** Whether a pronoun that points back is checked against a year ("Was that in 2014?"). */
 export const asksDateCheck = (terms: string) =>
   YEAR_MENTION.test(terms) && /\b(?:that|it|das|es)\b/.test(terms);
+
+/**
+ * Whether the question asks for the date of an event and the facts only date
+ * the page that states it ("In his 24 November update, he plans to release …").
+ */
+export function datesOnlyThePage(terms: string, ids: readonly string[]) {
+  const asked = new Set(
+    [...askedDetails(terms).kinds].filter(({ datesEvent }) => datesEvent),
+  );
+  const { answers } = recorded(ids);
+  return (
+    asked.size > 0 &&
+    !asksAboutPost.test(terms) &&
+    unstatedKind(asked, answers, true) &&
+    !unstatedKind(asked, answers, false)
+  );
+}

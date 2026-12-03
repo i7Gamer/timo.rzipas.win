@@ -125,6 +125,57 @@ describe('stagingLedger', () => {
     );
   });
 
+  it('resume unpauses only the pause this owner issued, by the pinned ID', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    await ledger.pause('ollama');
+    await ledger.resume('ollama');
+    expect(calls).toEqual([`pause ${OLLAMA_ID}`, `unpause ${OLLAMA_ID}`]);
+    expect(containers.get('ollama')!.paused).toBe(false);
+    expect((await ledger.restore()).restored).toEqual([]);
+    expect(calls).toHaveLength(2); // nothing left to undo twice
+  });
+
+  it('resume never undoes an external pause, before or during the run', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    containers.get('ollama')!.paused = true; // someone else paused it
+    await expect(ledger.resume('ollama')).rejects.toThrow(
+      /ollama was not paused by this release/,
+    );
+    expect(calls).toEqual([]);
+    expect(containers.get('ollama')!.paused).toBe(true);
+  });
+
+  it('resume refuses a container replaced since the pause and unpauses nothing', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    await ledger.pause('ollama');
+    containers.set('ollama', { id: REPLACEMENT_ID, paused: true });
+    await expect(ledger.resume('ollama')).rejects.toThrow(/was replaced/);
+    expect(calls).toEqual([`pause ${OLLAMA_ID}`]);
+  });
+
+  it('a resume whose unpause failed keeps the pause owned for cleanup', async () => {
+    const { adapter, containers, calls } = fakeDocker({ failUnpause: true });
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    await ledger.pause('ollama');
+    await expect(ledger.resume('ollama')).rejects.toThrow(/would not unpause/);
+    expect(containers.get('ollama')!.paused).toBe(true);
+    expect((await ledger.restore()).failures.join(' ')).toMatch(
+      /would not unpause/,
+    );
+    expect(calls).toEqual([
+      `pause ${OLLAMA_ID}`,
+      `unpause ${OLLAMA_ID}`,
+      `unpause ${OLLAMA_ID}`,
+    ]);
+  });
+
   it('records a pause only once the pause succeeded', async () => {
     const { adapter, containers, calls } = fakeDocker({ failPause: true });
     const ledger = stagingLedger(adapter, STAGED_SERVICES);

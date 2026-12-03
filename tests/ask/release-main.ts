@@ -22,6 +22,7 @@ import {
   composeAdapter,
   stagingLedger,
 } from './release-docker.ts';
+import { instanceProbeCommand, runInstanceProbe } from './llama-server.ts';
 import { directRouteRequest } from './release-direct.ts';
 import {
   PHASE_LIFETIME_MS,
@@ -31,6 +32,9 @@ import {
 } from './release-publish.ts';
 import { superviseChild } from './release-watchdog.ts';
 import {
+  DIRECT_GATEWAY_FLAG,
+  DIRECT_HTTP_FLAG,
+  DIRECT_ORIGIN_FLAG,
   dockerCommand,
   isRouteRequest,
   releaseRoutePlan,
@@ -145,6 +149,7 @@ export async function runReleaseAttempt({
       );
     });
 
+  const probe = instanceProbeCommand(argv);
   const docker = dockerCommand(process.env);
   const adapter =
     project && httpUrl
@@ -167,12 +172,23 @@ export async function runReleaseAttempt({
     attemptId,
     prepare: ledger ? () => ledger.begin() : undefined,
     cleanup: ledger ? () => ledger.restore() : undefined,
-    startRoute: () => startReleaseRoute(plan, startCuttableProxy),
-    // Through the proxy nothing proves the direct route: ask once without it.
-    directRoute:
-      plan.kind === 'proxy' && httpUrl
-        ? (host) => directRouteRequest({ httpUrl, host })
-        : undefined,
+    startRoute: () => startReleaseRoute(plan, startCuttableProxy, ledger),
+    // Through the proxy nothing proves the direct route: only an explicitly
+    // configured direct stack does, never the closed proxy's gateway. With no
+    // proxy on the route the --http stack is itself the direct stack.
+    directRoute: (host, publicOrigin) => {
+      const proxied = plan.kind === 'proxy';
+      const own = proxied ? null : (httpUrl ?? null);
+      return directRouteRequest({
+        directUrl: flagValue(argv, DIRECT_HTTP_FLAG) ?? own,
+        directGatewayUrl: flagValue(argv, DIRECT_GATEWAY_FLAG) ?? own,
+        closedProxyUrl: proxied ? plan.gatewayUrl : null,
+        directOrigin: flagValue(argv, DIRECT_ORIGIN_FLAG) ?? null,
+        publicOrigin,
+        host,
+        observeInstance: probe ? () => runInstanceProbe(probe) : undefined,
+      });
+    },
     runPhase: async (phase, route): Promise<PhaseRun> => {
       if (interrupted) throw new Error('the release was interrupted');
       const report = reportPath(phase);
@@ -185,7 +201,7 @@ export async function runReleaseAttempt({
         ]),
         (message) => {
           if (route && isRouteRequest(message))
-            child?.send(route.answer(message));
+            void route.answer(message).then((ack) => child?.send(ack));
         },
       );
       if (expired)

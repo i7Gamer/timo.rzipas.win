@@ -9,9 +9,12 @@ import { assertReleaseSuite } from './suite-selection.ts';
 import {
   backendBlockers,
   buildReceipt,
+  collectorBlockers,
   imageBlockers,
   phaseDriftBlockers,
   profileBlockers,
+  sameInstance,
+  templateBlockers,
   type CleanupRecord,
   type DirectRouteEvidence,
   type PhaseEvidence,
@@ -120,11 +123,6 @@ const sameRecord = (a: object, b: object) =>
 const sameImage = (a: RunningImage | null, b: RunningImage | null) =>
   a?.imageId === b?.imageId && a?.revision === b?.revision;
 
-const sameInstance = (
-  a: PhaseEvidence['backend']['instance'],
-  b: PhaseEvidence['backend']['instance'],
-) => Boolean(a && b && a.pid === b.pid && a.startTime === b.startTime);
-
 /** What differs between the phases; each phase must describe one run. */
 function identityBlockers(gate: PhaseEvidence, recovery: PhaseEvidence) {
   const seen = (x: string | null, y: string | null) =>
@@ -228,6 +226,13 @@ function recoveryBlockers(gate: PhaseEvidence, recovery: PhaseEvidence) {
     ...imageBlockers('site', recovery.running.site, requestedSha),
     ...imageBlockers('gateway', recovery.running.gateway, requestedSha),
     ...profileBlockers(recovery.target.profile),
+    ...collectorBlockers(recovery.collector),
+    ...templateBlockers(recovery),
+    ...(recovery.weights.observedSha256 &&
+    recovery.weights.expectedSha256 &&
+    recovery.weights.observedSha256 !== recovery.weights.expectedSha256
+      ? ['the observed weights differ from the reviewed digest']
+      : []),
     ...(carried.weightsObserved ? [] : ['the weights were not observed']),
     ...backendBlockers(carried.backend),
     ...(gate.backend.gpuLayers !== null &&
@@ -403,10 +408,14 @@ export async function runRelease<Route extends ReleaseRoute | undefined>({
   prepare?: () => Promise<void>;
   startRoute?: () => Promise<Route>;
   /**
-   * One request that bypasses the removed proxy; given the target host the
-   * phases reported. Only runs when this attempt started a route.
+   * The direct proof after the proxy is removed; given the target host and
+   * the public origin the phases reported. Only runs when this attempt started
+   * a route.
    */
-  directRoute?: (host: string | null) => Promise<DirectRouteEvidence | null>;
+  directRoute?: (
+    host: string | null,
+    publicOrigin: string | null,
+  ) => Promise<DirectRouteEvidence | null>;
   cleanup?: () => Promise<CleanupRecord>;
   runPhase: (phase: PhaseName, route: Route) => Promise<PhaseRun>;
 }) {
@@ -472,8 +481,10 @@ export async function runRelease<Route extends ReleaseRoute | undefined>({
   let direct: DirectRouteEvidence | null = null;
   if (route && directRoute && !closeError) {
     try {
+      const reported = evidence.gate ?? evidence.recovery;
       direct = await directRoute(
-        (evidence.gate ?? evidence.recovery)?.target.host ?? null,
+        reported?.target.host ?? null,
+        reported?.record?.browser ?? null,
       );
     } catch (error) {
       directNotes.push(`the direct request failed: ${errorText(error)}`);

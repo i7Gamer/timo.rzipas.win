@@ -61,6 +61,7 @@ export function browserRequest({
   body,
   timeoutMs,
   path = '/api/ask',
+  headers = {},
 }: {
   transport: URL;
   identity: BrowserIdentity;
@@ -68,6 +69,8 @@ export function browserRequest({
   body: string;
   timeoutMs: number;
   path?: string;
+  /** Extra request headers (e.g. Accept-Language); never Host or Origin. */
+  headers?: Record<string, string>;
 }): Promise<BrowserResponse> {
   return new Promise((resolve, reject) => {
     const timeout = wholeBudgetMs(timeoutMs);
@@ -81,6 +84,7 @@ export function browserRequest({
         method,
         signal: AbortSignal.timeout(timeout),
         headers: {
+          ...headers,
           Host: identity.host,
           Origin: identity.origin,
           'Content-Type': 'application/json',

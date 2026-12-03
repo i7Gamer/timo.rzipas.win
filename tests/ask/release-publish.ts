@@ -82,6 +82,13 @@ const isCode = (error: unknown, code: string) =>
 const delay = (ms: number) =>
   new Promise<void>((resolveDelay) => setTimeout(resolveDelay, ms));
 
+/** The time source of the lock wait; tests inject a virtual one. */
+export interface LockClock {
+  now: () => number;
+  delay: (ms: number) => Promise<void>;
+}
+const REAL_CLOCK: LockClock = { now: () => Date.now(), delay };
+
 /** What identifies the stack a release operates on. */
 export function stackKey({
   project,
@@ -159,11 +166,12 @@ async function withStackLock<T>(
   stackDir: string,
   lockWaitMs: number,
   action: () => Promise<T>,
+  clock: LockClock = REAL_CLOCK,
 ) {
   await mkdir(stackDir, { recursive: true });
   const lock = join(stackDir, LOCK_DIR);
   const token = randomBytes(TOKEN_BYTES).toString('hex');
-  const deadline = Date.now() + lockWaitMs;
+  const deadline = clock.now() + lockWaitMs;
   for (;;) {
     try {
       await mkdir(lock);
@@ -187,11 +195,11 @@ async function withStackLock<T>(
             rm(`${lock}.reclaimed-${token}`, { recursive: true, force: true }),
           () => undefined,
         );
-      } else if (Date.now() > deadline) {
+      } else if (clock.now() > deadline) {
         throw new Error(
           `could not lock ${stackDir} for publishing: held by pid ${holder?.pid ?? 'unknown'}`,
         );
-      } else await delay(LOCK_RETRY_MS);
+      } else await clock.delay(LOCK_RETRY_MS);
     }
   }
   try {
@@ -257,6 +265,7 @@ export async function registerAttempt({
   now = Date.now(),
   leaseMs = ATTEMPT_LEASE_MS,
   lockWaitMs = LOCK_WAIT_MS,
+  lockClock,
 }: {
   stack: string;
   attemptId: string;
@@ -265,45 +274,51 @@ export async function registerAttempt({
   now?: number;
   leaseMs?: number;
   lockWaitMs?: number;
+  lockClock?: LockClock;
 }): Promise<Registration> {
   const stackDir = stackDirFor(root, stack);
-  return withStackLock(stackDir, lockWaitMs, async () => {
-    const state = await readState(stackDir);
-    const previous = state.holder;
-    const notes: string[] = [];
-    if (previous && !previous.finished)
-      notes.push(
-        previous.expiresAt < now
-          ? `attempt ${previous.attemptId} never finished (its lease expired); recovering`
-          : `supersedes ${previous.attemptId}, which may still be running`,
-      );
-    const generation = state.generation + 1;
-    const receipts = [...new Set([...state.receipts, receiptPath])];
-    const pending = {
-      ...pendingVerdict(attemptId),
-      generation,
-      ...(notes.length ? { notes } : {}),
-    };
-    for (const path of receipts) {
-      mkdirSync(dirname(path), { recursive: true });
-      await writeAtomic(path, toText(pending), attemptId);
-    }
-    await writeAtomic(
-      join(stackDir, STATE_FILE),
-      toText({
+  return withStackLock(
+    stackDir,
+    lockWaitMs,
+    async () => {
+      const state = await readState(stackDir);
+      const previous = state.holder;
+      const notes: string[] = [];
+      if (previous && !previous.finished)
+        notes.push(
+          previous.expiresAt < now
+            ? `attempt ${previous.attemptId} never finished (its lease expired); recovering`
+            : `supersedes ${previous.attemptId}, which may still be running`,
+        );
+      const generation = state.generation + 1;
+      const receipts = [...new Set([...state.receipts, receiptPath])];
+      const pending = {
+        ...pendingVerdict(attemptId),
         generation,
-        holder: {
-          attemptId,
+        ...(notes.length ? { notes } : {}),
+      };
+      for (const path of receipts) {
+        mkdirSync(dirname(path), { recursive: true });
+        await writeAtomic(path, toText(pending), attemptId);
+      }
+      await writeAtomic(
+        join(stackDir, STATE_FILE),
+        toText({
           generation,
-          expiresAt: now + leaseMs,
-          finished: false,
-        },
-        receipts,
-      } satisfies StackState),
-      attemptId,
-    );
-    return { stackDir, generation, attemptId };
-  });
+          holder: {
+            attemptId,
+            generation,
+            expiresAt: now + leaseMs,
+            finished: false,
+          },
+          receipts,
+        } satisfies StackState),
+        attemptId,
+      );
+      return { stackDir, generation, attemptId };
+    },
+    lockClock,
+  );
 }
 
 /** Only a success that is also the current attempt exits 0. */
@@ -329,68 +344,77 @@ export async function publishVerdict(
     registration,
     now = Date.now(),
     lockWaitMs = LOCK_WAIT_MS,
+    lockClock,
   }: {
     immutable: boolean;
     registration: Registration;
     now?: number;
     lockWaitMs?: number;
+    lockClock?: LockClock;
   },
 ): Promise<PublishOutcome> {
   await mkdir(dirname(receiptPath), { recursive: true });
-  return withStackLock(registration.stackDir, lockWaitMs, async () => {
-    const state = await readState(registration.stackDir);
-    const latest = state.holder;
-    let outcome: PublishOutcome = { published: true };
-    let stored: Verdict = { ...verdict, generation: registration.generation };
-    if (!latest || latest.generation !== registration.generation) {
-      const by = latest?.attemptId ?? 'a newer attempt';
-      outcome = { published: false, reason: 'superseded', supersededBy: by };
-      stored = {
-        ...stored,
-        releasable: false,
-        superseded: true,
-        blockers: [
-          `attempt ${verdict.attemptId} was superseded by ${by}; this result is not current`,
-          ...verdict.blockers,
-        ],
-      };
-    } else if (latest.expiresAt < now) {
-      outcome = { published: false, reason: 'expired' };
-      stored = {
-        ...stored,
-        releasable: false,
-        expired: true,
-        blockers: [
-          `attempt ${verdict.attemptId} lease expired before it finished; this result is not current`,
-          ...verdict.blockers,
-        ],
-      };
-    }
-    if (immutable) {
-      try {
-        await writeFile(
-          resultPath(receiptPath, verdict.attemptId),
-          toText(stored),
-          { flag: 'wx' },
-        );
-      } catch (error) {
-        if (isCode(error, ALREADY_EXISTS))
-          throw new Error(`attempt ${verdict.attemptId} already has a result`);
-        throw error;
+  return withStackLock(
+    registration.stackDir,
+    lockWaitMs,
+    async () => {
+      const state = await readState(registration.stackDir);
+      const latest = state.holder;
+      let outcome: PublishOutcome = { published: true };
+      let stored: Verdict = { ...verdict, generation: registration.generation };
+      if (!latest || latest.generation !== registration.generation) {
+        const by = latest?.attemptId ?? 'a newer attempt';
+        outcome = { published: false, reason: 'superseded', supersededBy: by };
+        stored = {
+          ...stored,
+          releasable: false,
+          superseded: true,
+          blockers: [
+            `attempt ${verdict.attemptId} was superseded by ${by}; this result is not current`,
+            ...verdict.blockers,
+          ],
+        };
+      } else if (latest.expiresAt < now) {
+        outcome = { published: false, reason: 'expired' };
+        stored = {
+          ...stored,
+          releasable: false,
+          expired: true,
+          blockers: [
+            `attempt ${verdict.attemptId} lease expired before it finished; this result is not current`,
+            ...verdict.blockers,
+          ],
+        };
       }
-    }
-    if (outcome.published) {
-      await writeAtomic(receiptPath, toText(stored), verdict.attemptId);
-      await writeAtomic(
-        join(registration.stackDir, STATE_FILE),
-        toText({
-          ...state,
-          holder: { ...latest!, finished: latest!.finished || immutable },
-          receipts: [...new Set([...state.receipts, receiptPath])],
-        } satisfies StackState),
-        verdict.attemptId,
-      );
-    }
-    return outcome;
-  });
+      if (immutable) {
+        try {
+          await writeFile(
+            resultPath(receiptPath, verdict.attemptId),
+            toText(stored),
+            { flag: 'wx' },
+          );
+        } catch (error) {
+          if (isCode(error, ALREADY_EXISTS))
+            throw new Error(
+              `attempt ${verdict.attemptId} already has a result`,
+            );
+          throw error;
+        }
+      }
+      if (outcome.published) {
+        await writeAtomic(receiptPath, toText(stored), verdict.attemptId);
+        await writeAtomic(
+          join(registration.stackDir, STATE_FILE),
+          toText({
+            ...state,
+            holder: { ...latest!, finished: latest!.finished || immutable },
+            receipts: [...new Set([...state.receipts, receiptPath])],
+          } satisfies StackState),
+          verdict.attemptId,
+        );
+      }
+      return outcome;
+    },
+    lockClock,
+  );
 }

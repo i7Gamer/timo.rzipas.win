@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { joinPhases } from '../../../tests/ask/release-run.ts';
 import type { PhaseEvidence } from '../../../tests/ask/receipt.ts';
-import { RELEASE_EXTRAS } from './release-evidence.ts';
+import { INSTANCE, RELEASE_EXTRAS } from './release-evidence.ts';
 
 const EVALUATOR = 'tests/ask/evaluate.ts';
 const TRANSPORT = 'http://127.0.0.1:18093';
@@ -111,7 +111,12 @@ describe('an extra that is required but not covered', () => {
       observedSha256: WEIGHTS,
       manifestDigest: null,
     },
-    backend: { claimed: 'cpu', observed: 'cpu', gpuLayers: null },
+    backend: {
+      claimed: 'cpu',
+      observed: 'cpu',
+      gpuLayers: null,
+      instance: INSTANCE,
+    },
     fixtures: { required, attempted, completed: attempted, matched: attempted },
     timings: { warmP95Ms: 1, coldMs: 1 },
     recovery: { recovered: true },

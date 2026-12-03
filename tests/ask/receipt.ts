@@ -45,12 +45,63 @@ export interface CleanupRecord {
 /** Where the observations came from: only the live collector is evidence. */
 export type Collector = 'live' | 'fixture';
 
+/** The one control question the reviewed fallback cannot answer. */
+export const DIRECT_CONTROL = {
+  question: 'Which project used Flask?',
+  fact: 'spotify-python',
+  source: 'spotify-code',
+} as const;
+
+/**
+ * The data-mode of a built page whose Ask panel is backed by the model (the
+ * site builds as off, index or local), and of a build without the panel.
+ */
+export const FRONTEND_MODEL_MODE = 'local';
+export const FRONTEND_OFF_MODE = 'off';
+
+/** The status of a real answer; a fallback or abstention is anything else. */
+const ANSWER_STATUS = 'answer';
+
+/**
+ * What the direct route proved. Every field is what the evaluator observed
+ * itself: the explicitly configured direct stack, the control answer and the
+ * built pages' frontend mode. Absent or null never passes.
+ */
+export interface DirectProof {
+  stack: {
+    /** The explicitly configured direct gateway; null = none was configured. */
+    gatewayUrl: string | null;
+    /** The gateway the fault-injection proxy served and that is now closed. */
+    closedProxyUrl: string | null;
+    /** The origin and Host the control request actually used. */
+    origin: string;
+    host: string;
+    /** The intended public origin and Host (the candidate's configured one). */
+    publicOrigin: string | null;
+    publicHost: string | null;
+  };
+  control: {
+    /** The control answer's status; null = no readable answer. */
+    status: string | null;
+    fact: string | null;
+    source: string | null;
+    modelCalls: number | null;
+  };
+  /** The data-mode the built page of each locale reports; 'off' = no Ask panel. */
+  frontend: { en: string | null; de: string | null };
+  /** The model process that answered; null = not observed. */
+  instance: { pid: number; startTime: string } | null;
+  collector: Collector;
+}
+
 /** A direct request to the model host, made with no fault-injection proxy. */
 export interface DirectRouteEvidence {
   /** The host the direct request reached. */
   host: string | null;
   /** Model calls the gateway reported for that request. */
   modelCalls: number | null;
+  /** The direct stack's proof; without it the receipt is staging only. */
+  proof?: DirectProof | null;
 }
 
 export interface ReceiptInput {
@@ -457,10 +508,93 @@ function fixtureBlockers({
 
 const STAGING_ONLY = 'staging only: ';
 
-/** Without a direct request that used the model, the receipt is staging only. */
+/** The same process: pid and start time both match; unknown never matches. */
+export const sameInstance = (
+  a: { pid: number; startTime: string } | null | undefined,
+  b: { pid: number; startTime: string } | null | undefined,
+) => Boolean(a && b && a.pid === b.pid && a.startTime === b.startTime);
+
+const sameUrl = (left: string | null, right: string | null) => {
+  if (!left || !right) return false;
+  try {
+    return new URL(left).origin === new URL(right).origin;
+  } catch {
+    return left === right;
+  }
+};
+
+function proofBlockers(
+  proof: DirectProof,
+  expectedInstance: { pid: number; startTime: string } | null | undefined,
+) {
+  const { stack, control, frontend } = proof;
+  const found: string[] = [];
+  if (!stack.gatewayUrl)
+    found.push('no direct gateway was configured for the direct route');
+  else if (sameUrl(stack.gatewayUrl, stack.closedProxyUrl))
+    found.push(
+      `the direct gateway ${stack.gatewayUrl} is the closed proxy, not a direct stack`,
+    );
+  if (!stack.publicOrigin || !stack.publicHost)
+    found.push('the intended public origin was not recorded');
+  else {
+    if (stack.origin !== stack.publicOrigin)
+      found.push(
+        `the request origin ${stack.origin} is not the public origin ${stack.publicOrigin}`,
+      );
+    if (stack.host !== stack.publicHost)
+      found.push(
+        `the request Host ${stack.host} is not the public Host ${stack.publicHost}`,
+      );
+  }
+  for (const locale of LOCALES) {
+    const mode = frontend[locale];
+    if (mode === null)
+      found.push(`the ${locale} frontend was not observed on the built page`);
+    else if (mode !== FRONTEND_MODEL_MODE)
+      found.push(
+        `the ${locale} frontend mode is ${mode}, not ${FRONTEND_MODEL_MODE}`,
+      );
+  }
+  if (control.status !== ANSWER_STATUS)
+    found.push(
+      `the control question got a fallback or unknown answer (${control.status ?? 'none'})`,
+    );
+  else {
+    if (control.fact !== DIRECT_CONTROL.fact)
+      found.push(
+        `the control answer used fact ${control.fact ?? 'none'}, not ${DIRECT_CONTROL.fact}`,
+      );
+    if (control.source !== DIRECT_CONTROL.source)
+      found.push(
+        `the control answer cited source ${control.source ?? 'none'}, not ${DIRECT_CONTROL.source}`,
+      );
+  }
+  if (!(control.modelCalls && control.modelCalls > 0))
+    found.push('the control question did not use the model');
+  // undefined: the runtime has no process identity (only llama-server does).
+  if (expectedInstance === undefined) {
+    /* nothing to compare */
+  } else if (!proof.instance)
+    found.push('the model process listener was not observed');
+  else if (!sameInstance(proof.instance, expectedInstance))
+    found.push(
+      `the model process was replaced (pid ${proof.instance.pid}, expected ${expectedInstance?.pid ?? 'none'})`,
+    );
+  if (proof.collector !== 'live')
+    found.push('the direct proof did not come from the live collector');
+  return found;
+}
+
+/**
+ * Without a direct stack that answered the control question, the receipt is
+ * staging only. The proof must come from an explicitly configured direct
+ * gateway with the intended public origin and Host.
+ */
 export function directRouteBlockers(
   direct: DirectRouteEvidence | null | undefined,
   host: string | null,
+  expectedInstance?: { pid: number; startTime: string } | null,
 ) {
   if (!direct)
     return [
@@ -473,17 +607,24 @@ export function directRouteBlockers(
     ];
   if (!(direct.modelCalls && direct.modelCalls > 0))
     return [STAGING_ONLY + 'the direct request did not use the model'];
-  return [];
+  if (!direct.proof)
+    return [
+      STAGING_ONLY +
+        'no explicitly configured direct stack answered the control question',
+    ];
+  return proofBlockers(direct.proof, expectedInstance).map(
+    (text) => STAGING_ONLY + text,
+  );
 }
 
-const collectorBlockers = (collector: Collector | undefined) =>
+export const collectorBlockers = (collector: Collector | undefined) =>
   collector === 'live'
     ? []
     : collector === 'fixture'
       ? ['the observations came from a fixture or test adapter']
       : ['the observation collector was not recorded'];
 
-function templateBlockers(input: ReceiptInput) {
+export function templateBlockers(input: ReceiptInput) {
   if (input.target.runtime !== 'llama-server') return [];
   const { expectedSha256, observedSha256 } = input.template ?? {
     expectedSha256: null,
@@ -499,29 +640,20 @@ function templateBlockers(input: ReceiptInput) {
 }
 
 const LOCALES = ['en', 'de'] as const;
-const siteBlockers = (site: ReceiptInput['observedSite']) =>
-  LOCALES.filter((locale) => !site?.[locale]).map(
+const siteBlockers = (site: ReceiptInput['observedSite']) => [
+  ...LOCALES.filter((locale) => !site?.[locale]).map(
     (locale) => `the ${locale} site mode was not observed`,
-  );
+  ),
+  ...LOCALES.filter((locale) => site?.[locale] === FRONTEND_OFF_MODE).map(
+    (locale) => `the ${locale} site has no Ask panel (mode off)`,
+  ),
+];
 
 interface AnsweredRow {
   locale: string;
   resultMode: string | null;
   httpStatus: number | null;
   modelCalls: number | null;
-}
-
-/** The site mode(s) seen in each locale's answered rows; null = none seen. */
-export function observedSiteModes(rows: readonly AnsweredRow[]) {
-  const modes = (locale: string) => {
-    const seen = new Set(
-      rows
-        .filter((row) => row.locale === locale && row.httpStatus === 200)
-        .flatMap((row) => (row.resultMode ? [row.resultMode] : [])),
-    );
-    return seen.size ? [...seen].sort().join(',') : null;
-  };
-  return { en: modes('en'), de: modes('de') };
 }
 
 /**
@@ -923,7 +1055,13 @@ export function receiptBlockers(
     ...weightBlockers(input.weights),
     ...templateBlockers(input),
     ...siteBlockers(input.observedSite),
-    ...directRouteBlockers(input.directRoute, target.host),
+    ...directRouteBlockers(
+      input.directRoute,
+      target.host,
+      target.runtime === 'llama-server'
+        ? (input.backend.instance ?? null)
+        : undefined,
+    ),
     ...(input.cleanup?.adapter === 'diagnostic'
       ? ['a diagnostic Docker adapter cannot qualify as production evidence']
       : []),

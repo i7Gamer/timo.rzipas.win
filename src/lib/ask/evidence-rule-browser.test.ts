@@ -31,6 +31,8 @@ describe.each([
       'Was the Coilwatch compact list independently verified?',
       'Did anyone outside confirm the Coilwatch push notifications work?',
       'Why a compact list over large cards in Coilwatch?',
+      'Did Timo choose Coilwatch’s compact list after usability testing?',
+      'Did Timo pick a compact list in Coilwatch because of user feedback?',
     ],
     [
       'Does Coilwatch use a compact list over large cards?',
@@ -45,6 +47,8 @@ describe.each([
       'Wurde die kompakte Liste in Coilwatch unabhängig überprüft?',
       'Hat jemand Externes die Push-Benachrichtigungen von Coilwatch bestätigt?',
       'Warum eine kompakte Liste statt grosser Karten in Coilwatch?',
+      'Wählte Timo die kompakte Liste in Coilwatch nach einem Usability-Test?',
+      'Hat Timo die kompakte Liste in Coilwatch wegen Nutzerfeedback gewählt?',
     ],
     [
       'Nutzt Coilwatch eine kompakte Liste statt grosser Karten?',

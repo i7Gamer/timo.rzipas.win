@@ -51,7 +51,6 @@ import {
   describeSuite,
   directRouteEvidence,
   fixtureKey,
-  observedSiteModes,
   ollamaBackend,
   ollamaContext,
   ollamaWeightBlob,
@@ -76,6 +75,7 @@ import {
 } from './release-route.ts';
 import { ATTEMPT_FLAG, CANDIDATE_FLAG } from './release-run.ts';
 import { assertReleaseSuite } from './suite-selection.ts';
+import { observeFrontend } from './site-pages.ts';
 import { browserRequest, identityFromEnvironment } from './transport.ts';
 import heldOut from './held-out.json' with { type: 'json' };
 import paraphrases from './paraphrases.json' with { type: 'json' };
@@ -267,12 +267,10 @@ if (forwardedUrl && (recoveryProxyUrl || recoveryProxyBind))
   throw new Error(
     FORWARDED_URL_FLAG + ' and --recovery-proxy are two route owners; use one',
   );
-if (routeIpc && !(recovery && forwardedUrl && process.send))
+if (routeIpc && !(recovery && process.send))
   throw new Error(
     ROUTE_CONTROL_FLAG +
-      ' ipc needs --recovery, ' +
-      FORWARDED_URL_FLAG +
-      ' and a parent that owns the route',
+      ' ipc needs --recovery and a parent that owns the route',
   );
 const mode = httpOrigin
   ? 'http'
@@ -318,10 +316,17 @@ if ((coldRestart || instanceProbe) && !llama)
   );
 // Read once; sent only as a bearer header and never printed or recorded.
 const llamaKey = llama ? readApiKey(llama.keyFile) : undefined;
+// Under the release the parent owns the outage: a forwarder it cuts, or the
+// pause of the pinned container it issues and records itself (never by name).
 const recoveryRoute:
-  RecoveryPlan | { kind: 'forwarded'; gatewayUrl: string } | null =
+  | RecoveryPlan
+  | { kind: 'forwarded'; gatewayUrl: string }
+  | { kind: 'owned-pause' }
+  | null =
   recovery && routeIpc
-    ? { kind: 'forwarded', gatewayUrl: forwardedUrl! }
+    ? forwardedUrl
+      ? { kind: 'forwarded', gatewayUrl: forwardedUrl }
+      : { kind: 'owned-pause' }
     : recovery
       ? recoveryPlan({
           settings: modelServer,
@@ -677,6 +682,19 @@ async function resetQuotaForRecovery() {
       confirmed.reason,
   );
   quotaResetConfirmed = true;
+}
+
+let siteModes: Awaited<ReturnType<typeof observeFrontend>> | undefined;
+/**
+ * The mode of the built site's own pages per locale; never the API's answer
+ * mode, which says nothing about whether a visitor sees the Ask panel.
+ */
+async function siteModesOnce() {
+  siteModes ??=
+    mode === 'http' && httpOrigin
+      ? await observeFrontend({ origin: httpOrigin })
+      : { en: null, de: null };
+  return siteModes;
 }
 
 let browser: ReturnType<typeof identityFromEnvironment> | undefined;
@@ -1247,7 +1265,7 @@ if (recoveryRoute) {
     startProxy: route.kind === 'proxy' ? () => startCuttableProxy(route) : null,
     prepare: resetQuotaForRecovery,
     controlFor: (proxy) =>
-      route.kind === 'forwarded'
+      route.kind === 'forwarded' || route.kind === 'owned-pause'
         ? ipcRouteControl(
             {
               send: (message, callback) =>
@@ -1460,7 +1478,7 @@ const phaseEvidence: PhaseEvidence | null =
                     site: await runningServiceImage('website'),
                     gateway: await runningServiceImage('ask'),
                   },
-                  observedSite: observedSiteModes(rows),
+                  observedSite: await siteModesOnce(),
                   browser: (await browserIdentityOnce()).origin,
                   instance: after,
                   launcher: {
@@ -1474,7 +1492,7 @@ const phaseEvidence: PhaseEvidence | null =
               }
             : {}),
           evaluatorTransport: mode,
-          observedSite: observedSiteModes(rows),
+          observedSite: await siteModesOnce(),
           routes: [...new Set(rows.map(({ route }) => route))].join(','),
           // Proved only without a fault-injection proxy on the route.
           directRoute: directRouteEvidence({

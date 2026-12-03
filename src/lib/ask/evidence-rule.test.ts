@@ -103,6 +103,106 @@ const CASES: Case[] = [
     },
   },
   {
+    name: 'yes/no or statement with an undocumented premise "after usability testing"',
+    offered: ['coilwatch-mobile-dashboard', 'coilwatch-push-notifications'],
+    survive: ['coilwatch-mobile-dashboard'],
+    complete: false,
+    questions: {
+      en: [
+        'Did Timo choose Coilwatch’s compact list after usability testing?',
+        'Was Coilwatch moved to a compact list once users had tested it?',
+        'Timo chose the compact list in Coilwatch after usability testing.',
+      ],
+      de: [
+        'Wählte Timo die kompakte Liste in Coilwatch nach einem Usability-Test?',
+        'Wurde Coilwatch nach Nutzertests auf eine kompakte Liste umgestellt?',
+        'Timo hat die kompakte Liste in Coilwatch nach Usability-Tests gewählt.',
+      ],
+    },
+  },
+  {
+    name: 'a cause that no fact records ("because of", "wegen")',
+    offered: ['coilwatch-mobile-dashboard', 'coilwatch-push-notifications'],
+    survive: ['coilwatch-mobile-dashboard'],
+    complete: false,
+    questions: {
+      en: [
+        'Did Timo pick a compact list for Coilwatch because of user feedback?',
+        'Is the Coilwatch compact list there due to accessibility complaints?',
+        'Timo chose the Coilwatch compact list because of customer interviews.',
+      ],
+      de: [
+        'Hat Timo die kompakte Liste in Coilwatch wegen Nutzerfeedback gewählt?',
+        'Gibt es die kompakte Liste in Coilwatch aufgrund von Kundeninterviews?',
+        'Timo wählte die kompakte Liste in Coilwatch dank Nutzerbefragungen.',
+      ],
+    },
+  },
+  {
+    name: 'the same yes/no without a premise stays complete',
+    offered: ['coilwatch-mobile-dashboard', 'coilwatch-push-notifications'],
+    survive: ['coilwatch-mobile-dashboard'],
+    complete: true,
+    questions: {
+      en: [
+        'Did Timo choose a compact list for Coilwatch?',
+        'Does Coilwatch use a compact list?',
+      ],
+      de: [
+        'Wählte Timo eine kompakte Liste für Coilwatch?',
+        'Nutzt Coilwatch eine kompakte Liste?',
+      ],
+    },
+  },
+  {
+    name: 'the date of an update is not the date of the event it plans',
+    offered: ['hearthcoil-release-plan'],
+    survive: ['hearthcoil-release-plan'],
+    complete: false,
+    questions: {
+      en: [
+        'On which date will Hearthcoil be released on Steam?',
+        'When exactly will Hearthcoil come out on Steam?',
+      ],
+      de: [
+        'An welchem Datum erscheint Hearthcoil auf Steam?',
+        'Wann genau wird Hearthcoil auf Steam veröffentlicht?',
+      ],
+    },
+  },
+  {
+    name: 'the release plan itself stays complete',
+    offered: ['hearthcoil-release-plan'],
+    survive: ['hearthcoil-release-plan'],
+    complete: true,
+    questions: {
+      en: [
+        'Does Timo plan to release Hearthcoil independently on Steam?',
+        'What did Timo say in his November update about releasing Hearthcoil?',
+      ],
+      de: [
+        'Plant Timo, Hearthcoil unabhängig auf Steam zu veröffentlichen?',
+        'Was schreibt Timo in seinem November-Update über die Veröffentlichung von Hearthcoil?',
+      ],
+    },
+  },
+  {
+    name: 'a how question keeps its condition as context',
+    offered: ['spotify-recovery'],
+    survive: ['spotify-recovery'],
+    complete: true,
+    questions: {
+      en: [
+        'How did Timo keep the SpotifyTracker listening log intact after downtime?',
+        'How does SpotifyTracker recover its history after an outage?',
+      ],
+      de: [
+        'Wie hat Timo das Hörprotokoll von SpotifyTracker nach Ausfällen intakt gehalten?',
+        'Wie stellt SpotifyTracker den Verlauf nach einem Absturz wieder her?',
+      ],
+    },
+  },
+  {
     name: 'why self-host: a how fact is not a why',
     offered: ['portfolio-website-architecture', 'portfolio-spoken-languages'],
     survive: ['portfolio-website-architecture'],

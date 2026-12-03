@@ -13,6 +13,9 @@ import {
   isRouteRequest,
   releaseRoutePlan,
   routePhaseArgs,
+  DIRECT_GATEWAY_FLAG,
+  DIRECT_HTTP_FLAG,
+  DIRECT_ORIGIN_FLAG,
   ROUTE_CONTROL_FLAG,
   startReleaseRoute,
   stripRouteFlags,
@@ -53,6 +56,21 @@ describe('stripRouteFlags', () => {
     ).toEqual(['--http', 'http://127.0.0.1:8080', '--candidate-sha', 'abc']);
   });
 
+  it('keeps the direct-stack flags away from the phases', () => {
+    expect(
+      stripRouteFlags([
+        '--candidate-sha',
+        'abc',
+        DIRECT_HTTP_FLAG,
+        'http://127.0.0.1:8081',
+        DIRECT_GATEWAY_FLAG,
+        'http://127.0.0.1:8081',
+        DIRECT_ORIGIN_FLAG,
+        'https://site.example',
+      ]),
+    ).toEqual(['--candidate-sha', 'abc']);
+  });
+
   it('leaves a command line without route flags alone', () => {
     expect(stripRouteFlags(['--http', 'x'])).toEqual(['--http', 'x']);
   });
@@ -77,9 +95,12 @@ describe('routePhaseArgs', () => {
     expect(args).not.toContain('--recovery-proxy');
   });
 
-  it('gives a compose-pause plan nothing', () => {
+  it('gives a compose-pause plan IPC control only in the recovery, no URL', () => {
     expect(routePhaseArgs({ kind: 'compose-pause' }, 'gate')).toEqual([]);
-    expect(routePhaseArgs({ kind: 'compose-pause' }, 'recovery')).toEqual([]);
+    expect(routePhaseArgs({ kind: 'compose-pause' }, 'recovery')).toEqual([
+      ROUTE_CONTROL_FLAG,
+      'ipc',
+    ]);
   });
 });
 
@@ -223,12 +244,62 @@ describe('ipcRouteControl', () => {
 });
 
 describe('startReleaseRoute', () => {
-  it('starts nothing for a compose-pause plan', async () => {
+  it('starts nothing for a compose-pause plan without a ledger', async () => {
     const start = vi.fn();
     expect(await startReleaseRoute({ kind: 'compose-pause' }, start)).toBe(
       undefined,
     );
     expect(start).not.toHaveBeenCalled();
+  });
+
+  describe('a compose-pause plan with the release ledger', () => {
+    const ledger = () => ({
+      begin: vi.fn(),
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(async () => undefined),
+      restore: vi.fn(),
+    });
+    const open = async (l = ledger()) => ({
+      l,
+      route: (await startReleaseRoute({ kind: 'compose-pause' }, vi.fn(), l))!,
+    });
+
+    it('starts no forwarder; a cut pauses and a restore resumes the model server', async () => {
+      const start = vi.fn();
+      const l = ledger();
+      const route = (await startReleaseRoute(
+        { kind: 'compose-pause' },
+        start,
+        l,
+      ))!;
+      expect(start).not.toHaveBeenCalled();
+      expect(await route.answer({ type: 'route', op: 'cut', id: 1 })).toEqual({
+        type: 'route-ack',
+        id: 1,
+        ok: true,
+      });
+      expect(
+        await route.answer({ type: 'route', op: 'restore', id: 2 }),
+      ).toMatchObject({ id: 2, ok: true });
+      expect(l.pause).toHaveBeenCalledWith('ollama');
+      expect(l.resume).toHaveBeenCalledWith('ollama');
+      await route.close();
+    });
+
+    it('answers a refused pause as a failed ack, never a throw', async () => {
+      const { l, route } = await open();
+      l.pause.mockRejectedValue(new Error('ollama was already paused'));
+      expect(await route.answer({ type: 'route', op: 'cut', id: 3 })).toEqual({
+        type: 'route-ack',
+        id: 3,
+        ok: false,
+        error: 'ollama was already paused',
+      });
+      l.resume.mockRejectedValue('plain');
+      expect(
+        await route.answer({ type: 'route', op: 'restore', id: 4 }),
+      ).toMatchObject({ ok: false, error: 'plain' });
+    });
   });
 
   it('starts one forwarder, answers on it and closes it', async () => {
@@ -237,7 +308,9 @@ describe('startReleaseRoute', () => {
     const route = await startReleaseRoute(PROXY_PLAN, start);
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith(PROXY_PLAN);
-    expect(route!.answer({ type: 'route', op: 'cut', id: 1 }).ok).toBe(true);
+    expect((await route!.answer({ type: 'route', op: 'cut', id: 1 })).ok).toBe(
+      true,
+    );
     expect(proxy.cut).toHaveBeenCalledOnce();
     await route!.close();
     expect(proxy.close).toHaveBeenCalledOnce();

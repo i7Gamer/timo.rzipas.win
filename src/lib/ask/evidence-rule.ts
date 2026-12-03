@@ -1,6 +1,6 @@
-import { normalize, sources } from './catalog.ts';
+import { facts, normalize, sources } from './catalog.ts';
 import type { Fact } from './catalog.ts';
-import { unrecordedDetail } from './recorded-details.ts';
+import { datesOnlyThePage, unrecordedDetail } from './recorded-details.ts';
 import {
   contentWords,
   establishesRelation,
@@ -23,12 +23,21 @@ import {
 /** A question that asks for a reason ("why", "the reason for", "aus welchem Grund"). */
 const asksReason =
   /\b(?:why|warum|wieso|weshalb)\b|\breason\b|\b(?:aus welchem|was ist der) grund\b|\bgrund (?:fuer|dafuer)\b/;
+/** A question that opens by asking how something was done ("how did", "wie hat"). */
+const methodOpening = /^(?:how|wie)\b/;
 /** A question that proposes one thing contains another ("does the hosting include backups"). */
 const asksContainment =
   /(?:include|includes|contain|contains|enthaelt|enthalten|beinhaltet|beinhalten)/;
-/** Words that open a premise about order: "after usability testing", "nach Nutzertests". */
+/**
+ * Words that open a premise about order or cause ("after usability testing",
+ * "because of feedback", "nach Nutzertests", "wegen Kundeninterviews"): what
+ * follows must be recorded by the facts, in any question form.
+ */
 const sequenceMarkers = new Set(
-  'after before once following nach nachdem vor bevor sobald'.split(' '),
+  (
+    'after before once following because due since nach nachdem vor bevor sobald ' +
+    'wegen aufgrund dank weil'
+  ).split(' '),
 );
 /**
  * Words that ask whether a claim was checked, certified or run without a
@@ -152,6 +161,16 @@ export function retainEvidence(
     .map(({ fact }) => fact);
 }
 
+/** The IDs of every fact that shares a source with one of the given facts. */
+function idsOfSameSources(ids: readonly string[]) {
+  const sourceIds = new Set(
+    facts.filter(({ id }) => ids.includes(id)).map(({ sourceId }) => sourceId),
+  );
+  return facts
+    .filter(({ sourceId }) => sourceIds.has(sourceId))
+    .map(({ id }) => id);
+}
+
 /**
  * Whether the facts document the order a question presupposes ("after
  * usability testing"): every content word after a sequence marker must be one
@@ -159,12 +178,26 @@ export function retainEvidence(
  */
 function documentsPremise(terms: string, ids: readonly string[]) {
   const words = terms.split(' ');
-  const vocabulary = [...supportedVocabulary(ids)];
+  // "How did he keep the log intact after downtime?" asks for a method; the
+  // condition after the marker is context, not a claim to confirm.
+  if (!asksReason.test(terms) && methodOpening.test(terms)) return true;
+  // A yes/no or statement may place the answer by a name its source records
+  // elsewhere ("nach der FH Vorarlberg"); a reason may not.
+  const vocabulary = [
+    ...supportedVocabulary(
+      asksReason.test(terms) ? ids : idsOfSameSources(ids),
+    ),
+  ];
   return words.every(
     (word, index) =>
       !sequenceMarkers.has(word) ||
       contentWords(words.slice(index + 1).join(' '), eventFunctionWords)
-        .filter((next) => !/\d/.test(next) && !connectives.has(next))
+        .filter(
+          (next) =>
+            !/\d/.test(next) &&
+            !connectives.has(next) &&
+            !subjectWords.has(next),
+        )
         .every((next) => vocabulary.some((known) => sameWord(next, known))),
   );
 }
@@ -188,12 +221,13 @@ export function coversRequest(
   const terms = normalize(question);
   const reason = asksReason.test(terms);
   return !(
-    (reason && !documentsPremise(terms, ids)) ||
+    !documentsPremise(terms, ids) ||
     (reason && !topicSelected && !statesReason(terms, ids)) ||
     (!reason &&
       asksContainment.test(terms) &&
       !establishesRelation(terms, ids)) ||
     (!reason && namesUnrecordedConcept(terms, ids)) ||
+    datesOnlyThePage(terms, ids) ||
     (flagged && (unrecordedDetail(terms, ids) || !supportsRequest(terms, ids)))
   );
 }
@@ -209,7 +243,7 @@ export function coversReasonAndPremise(
 ) {
   const terms = normalize(question);
   return (
-    !asksReason.test(terms) ||
-    (documentsPremise(terms, ids) && statesReason(terms, ids))
+    documentsPremise(terms, ids) &&
+    (!asksReason.test(terms) || statesReason(terms, ids))
   );
 }

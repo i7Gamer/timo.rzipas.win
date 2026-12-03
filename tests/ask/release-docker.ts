@@ -39,6 +39,8 @@ export interface StagingLedger {
   begin(): Promise<void>;
   /** Pauses the pinned container by ID and records it once that succeeded. */
   pause(service: string): Promise<void>;
+  /** Unpauses a pause this owner issued, by the pinned ID; refuses any other. */
+  resume(service: string): Promise<void>;
   /** Undoes only this owner's own pauses; reports everything it did not. */
   restore(): Promise<CleanupRecord>;
 }
@@ -75,6 +77,16 @@ export function stagingLedger(
         throw new Error(`${service} was replaced since it was pinned`);
       await adapter.pause(before.id);
       owned.set(service, before.id);
+    },
+    async resume(service) {
+      const ownedId = owned.get(service);
+      if (!ownedId)
+        throw new Error(`${service} was not paused by this release`);
+      const now = await adapter.inspect(service);
+      if (!now || now.id !== ownedId)
+        throw new Error(`${service} was replaced since it was paused`);
+      await adapter.unpause(ownedId);
+      owned.delete(service);
     },
     async restore() {
       const result: CleanupRecord = {

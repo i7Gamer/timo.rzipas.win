@@ -3,6 +3,7 @@
 // an IPC channel) to cut and restore it, so no second forwarder is ever created
 // and the gateway talks to the same address in both phases.
 import type { CuttableProxy } from './ollama-proxy.ts';
+import { STAGED_SERVICES, type StagingLedger } from './release-docker.ts';
 import type { PhaseName } from './receipt.ts';
 import { modelSettings, modelSettingsEnv } from './llama-server.ts';
 import { flagValue, recoveryPlan, type RecoveryPlan } from './remote-ollama.ts';
@@ -12,8 +13,18 @@ export const ROUTE_CONTROL_FLAG = '--route-control';
 export const ROUTE_CONTROL_IPC = 'ipc';
 export const RECOVERY_PROXY_FLAG = '--recovery-proxy';
 export const RECOVERY_PROXY_BIND_FLAG = '--recovery-proxy-bind';
+/** The explicitly configured direct stack the release proves the route with. */
+export const DIRECT_HTTP_FLAG = '--direct-http';
+export const DIRECT_GATEWAY_FLAG = '--direct-gateway-url';
+export const DIRECT_ORIGIN_FLAG = '--direct-origin';
 /** Flags that carry a value and belong to the route, not to a phase. */
-const ROUTE_VALUE_FLAGS = [RECOVERY_PROXY_FLAG, RECOVERY_PROXY_BIND_FLAG];
+const ROUTE_VALUE_FLAGS = [
+  RECOVERY_PROXY_FLAG,
+  RECOVERY_PROXY_BIND_FLAG,
+  DIRECT_HTTP_FLAG,
+  DIRECT_GATEWAY_FLAG,
+  DIRECT_ORIGIN_FLAG,
+];
 /** Flags only the release chooses, per phase. */
 export const RESERVED_ROUTE_FLAGS = [FORWARDED_URL_FLAG, ROUTE_CONTROL_FLAG];
 
@@ -44,7 +55,8 @@ export function stripRouteFlags(argv: readonly string[]) {
 
 /** The route-only arguments of one phase: none without a proxy plan. */
 export function routePhaseArgs(plan: RecoveryPlan, phase: PhaseName) {
-  if (plan.kind !== 'proxy') return [];
+  if (plan.kind !== 'proxy')
+    return phase === 'recovery' ? [ROUTE_CONTROL_FLAG, ROUTE_CONTROL_IPC] : [];
   return [
     FORWARDED_URL_FLAG,
     plan.gatewayUrl,
@@ -137,19 +149,47 @@ export function ipcRouteControl(channel: RouteChannel, timeoutMs: number) {
   };
 }
 
-/** Starts the one forwarder for a proxy plan; no proxy plan, no route. */
+/** A failed ack carrying the reason; never throws. */
+const failedAck = (id: number, error: unknown): RouteAck => ({
+  type: 'route-ack',
+  id,
+  ok: false,
+  error: error instanceof Error ? error.message : String(error),
+});
+
+/**
+ * The route the release owns: for a proxy plan the one forwarder; for a local
+ * Ollama (compose-pause with the release ledger) no forwarder, but the child's
+ * cut and restore become this owner's pause and unpause of the pinned container.
+ */
 export async function startReleaseRoute(
   plan: RecoveryPlan,
   start: (
     plan: Extract<RecoveryPlan, { kind: 'proxy' }>,
   ) => Promise<CuttableProxy>,
+  ledger?: Pick<StagingLedger, 'pause' | 'resume'> | null,
 ) {
-  if (plan.kind !== 'proxy') return undefined;
+  if (plan.kind === 'compose-pause') {
+    if (!ledger) return undefined;
+    const [service] = STAGED_SERVICES;
+    return {
+      answer: async (request: RouteRequest): Promise<RouteAck> => {
+        try {
+          if (request.op === 'cut') await ledger.pause(service);
+          else await ledger.resume(service);
+          return { type: 'route-ack', id: request.id, ok: true };
+        } catch (error) {
+          return failedAck(request.id, error);
+        }
+      },
+      close: async () => undefined,
+    };
+  }
   const proxy = await start(plan);
   return {
     proxy,
     /** Answers the recovery phase's requests on the one forwarder. */
-    answer: (request: RouteRequest) => answerRouteRequest(proxy, request),
+    answer: async (request: RouteRequest) => answerRouteRequest(proxy, request),
     close: () => proxy.close(),
   };
 }

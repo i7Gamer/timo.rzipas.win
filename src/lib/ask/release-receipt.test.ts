@@ -14,6 +14,7 @@ import {
   type ReceiptInput,
 } from '../../../tests/ask/receipt.ts';
 import { parseInstance } from '../../../tests/ask/llama-server.ts';
+import { directRoute, INSTANCE } from './release-evidence.ts';
 
 const SHA = 'a'.repeat(40);
 const OTHER_SHA = 'b'.repeat(40);
@@ -34,7 +35,7 @@ const good = (): ReceiptInput => ({
   collector: 'live',
   template: { expectedSha256: WEIGHTS, observedSha256: WEIGHTS },
   observedSite: { en: 'model', de: 'model' },
-  directRoute: { host: '192.0.2.55:8091', modelCalls: 1 },
+  directRoute: directRoute(),
   deadline: { selectorMs: 6_000 },
   requestedSha: SHA,
   checkout: { commit: SHA, status: 'clean' },
@@ -53,7 +54,12 @@ const good = (): ReceiptInput => ({
     observedSha256: WEIGHTS,
     manifestDigest: null,
   },
-  backend: { claimed: 'cpu', observed: 'cpu', gpuLayers: null },
+  backend: {
+    claimed: 'cpu',
+    observed: 'cpu',
+    gpuLayers: null,
+    instance: INSTANCE,
+  },
   fixtures: {
     required: REQUIRED,
     attempted: [...REQUIRED],
@@ -306,7 +312,12 @@ describe('buildReceipt', () => {
   it('accepts a GPU run only with observed GPU and layers', () => {
     const receipt = buildReceipt({
       ...good(),
-      backend: { claimed: 'gpu', observed: 'gpu', gpuLayers: 29 },
+      backend: {
+        claimed: 'gpu',
+        observed: 'gpu',
+        gpuLayers: 29,
+        instance: INSTANCE,
+      },
     });
     expect(receipt.releasable).toBe(true);
   });

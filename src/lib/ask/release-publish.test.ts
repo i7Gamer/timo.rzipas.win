@@ -32,11 +32,24 @@ const SAME_MS = '20261201T100000000Z';
 const idWith = (suffix: string) => `attempt-${SAME_MS}-${suffix}`;
 const PARALLEL_ATTEMPTS = 12;
 const LEASE_MS = 60_000;
+const NOW = 1_800_000_000_000;
 const SHORT_WAIT_MS = 60;
+/** A clock that only moves when the lock wait sleeps: no real waiting. */
+const virtualClock = (start = NOW) => {
+  let time = start;
+  const slept: number[] = [];
+  return {
+    slept,
+    now: () => time,
+    delay: async (ms: number) => {
+      slept.push(ms);
+      time += ms;
+    },
+  };
+};
 /** Windows file locking is slow under a loaded full run. */
 const SLOW_FS_TIMEOUT_MS = 30_000;
 const DEAD_PID = 0x7ffffffe;
-const NOW = 1_800_000_000_000;
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
@@ -337,6 +350,7 @@ describe('the lock holder', { timeout: SLOW_FS_TIMEOUT_MS }, () => {
     expect(inspectLock(stackDir, Date.now()).state).toBe('interrupted');
     const entry = await register(env, idWith('aaaaaaaa'), {
       lockWaitMs: SHORT_WAIT_MS,
+      lockClock: virtualClock(),
     });
     expect(entry.generation).toBeGreaterThan(1);
   });
@@ -350,7 +364,10 @@ describe('the lock holder', { timeout: SLOW_FS_TIMEOUT_MS }, () => {
     });
     const stackDir = join(env.leaseRoot, readdirSync(env.leaseRoot)[0]!);
     expect(inspectLock(stackDir, Date.now()).state).toBe('expired');
-    await register(env, idWith('aaaaaaaa'), { lockWaitMs: SHORT_WAIT_MS });
+    await register(env, idWith('aaaaaaaa'), {
+      lockWaitMs: SHORT_WAIT_MS,
+      lockClock: virtualClock(),
+    });
   });
 
   it('waits for a live holder and then names it', async () => {
@@ -361,8 +378,30 @@ describe('the lock holder', { timeout: SLOW_FS_TIMEOUT_MS }, () => {
       expiresAt: Date.now() + LEASE_MS,
     });
     await expect(
-      register(env, idWith('aaaaaaaa'), { lockWaitMs: SHORT_WAIT_MS }),
+      register(env, idWith('aaaaaaaa'), {
+        lockWaitMs: SHORT_WAIT_MS,
+        lockClock: virtualClock(),
+      }),
     ).rejects.toThrow(/held by pid \d+/);
+  });
+
+  it('gives up exactly when the virtual wait has passed', async () => {
+    const env = setup();
+    await plantHolder(env, {
+      pid: process.pid,
+      token: 'x',
+      expiresAt: Date.now() + LEASE_MS,
+    });
+    const clock = virtualClock();
+    await expect(
+      register(env, idWith('aaaaaaaa'), {
+        lockWaitMs: SHORT_WAIT_MS,
+        lockClock: clock,
+      }),
+    ).rejects.toThrow(/held by pid/);
+    const waited = clock.slept.reduce((sum, ms) => sum + ms, 0);
+    expect(waited).toBeGreaterThanOrEqual(SHORT_WAIT_MS);
+    expect(waited).toBeLessThan(SHORT_WAIT_MS * 2);
   });
 
   it('does not remove a lock somebody else took over', async () => {
@@ -374,6 +413,7 @@ describe('the lock holder', { timeout: SLOW_FS_TIMEOUT_MS }, () => {
     });
     const entry = await register(env, idWith('aaaaaaaa'), {
       lockWaitMs: SHORT_WAIT_MS,
+      lockClock: virtualClock(),
     }).catch(() => null);
     expect(entry).toBeNull();
     expect(existsSync(dir)).toBe(true);
