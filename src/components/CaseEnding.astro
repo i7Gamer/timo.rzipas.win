@@ -1,0 +1,44 @@
+---
+import { pageHref } from '../data/routes';
+import { EMAIL } from '../data/site';
+import { pick, t, type Locale } from '../i18n';
+import type { ProjectStoryContent } from '../lib/projects';
+import CvLinks from './CvLinks.astro';
+
+interface Props {
+  locale: Locale;
+  evidence?: ProjectStoryContent['evidence'];
+}
+const { locale, evidence } = Astro.props;
+---
+
+{evidence && evidence.length > 0 && (
+  <section class="mb-9" aria-labelledby="case-evidence">
+    <h2 id="case-evidence" class="text-ink font-mono text-lg font-semibold">
+      {t(locale, 'project.evidence')}
+    </h2>
+    <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-3">
+      {evidence.map(({ href, label }) => (
+        <li>
+          <a href={href} class="link-accent">
+            {pick(locale, label)}
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+)}
+<section class="border-line mb-10 border-t pt-6" aria-labelledby="case-next">
+  <h2 id="case-next" class="text-ink font-mono text-lg font-semibold">
+    {t(locale, 'project.next.title')}
+  </h2>
+  <div class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-4">
+    <a href={`${pageHref('about')}#experience`} class="link-accent">
+      {t(locale, 'project.next.experience')}
+    </a>
+    <CvLinks locale={locale} />
+    <a href={`mailto:${EMAIL}`} class="link-accent">
+      {t(locale, 'project.next.email')}
+    </a>
+  </div>
+</section>
