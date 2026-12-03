@@ -19,6 +19,7 @@ const rescued = (question: string, locale: Locale) =>
 const BOTH_TURN: ChatTurn = {
   question: 'What are Tutto and Hearthcoil?',
   answer: 'Tutto is a dice game and Hearthcoil is a game.',
+  claimIds: ['tutto-modes', 'hearthcoil-game'],
 };
 
 describe('one subject per query', () => {
@@ -114,6 +115,7 @@ describe('two subjects in one clause both reach the pool', () => {
 const ABACUS_ANSWER_TURN: ChatTurn = {
   question: 'What did he build for his team lead?',
   answer: facts.find(({ id }) => id === 'abacus-workflow')!.answer.en,
+  claimIds: ['abacus-workflow'],
 };
 
 describe('a follow-up pronoun adds the earlier subject', () => {
@@ -131,10 +133,11 @@ describe('a follow-up pronoun adds the earlier subject', () => {
     expect(carried.length).toBeLessThanOrEqual(MAX_CANDIDATES);
   });
 
-  it('takes the subject from the answer, not the question words', () => {
+  it('takes the subject from the presented facts, not the question words', () => {
     const turn: ChatTurn = {
       question: 'Tell me about the Hearthcoil dashboard.',
       answer: ABACUS_ANSWER_TURN.answer,
+      claimIds: ABACUS_ANSWER_TURN.claimIds,
     };
     const carried = ids('Is python used, and which tests exist for it?', 'en', [
       turn,

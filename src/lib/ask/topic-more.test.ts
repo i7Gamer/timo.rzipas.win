@@ -11,6 +11,7 @@ const text = (id: string, locale: 'en' | 'de' = 'en') =>
 const turn = (question: string, ids: readonly string[]) => ({
   question,
   answer: ids.map((id) => text(id)).join(' '),
+  claimIds: [...ids],
 });
 
 describe('requests for more', () => {

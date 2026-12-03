@@ -107,8 +107,8 @@ describe('downloads in the chat', () => {
         expect(link.getAttribute('href')).toBe(file);
         expect(link.textContent).toContain(label);
         expect(
-          panel.querySelector(`[data-ask-reply] a[href^="${file}#"]`),
-        ).not.toBeNull();
+          panel.querySelectorAll('[data-ask-reply] a[download]'),
+        ).toHaveLength(2);
         expect(
           panel.querySelector('[data-ask-reply] [data-ask-attribution]'),
         ).toBeNull();

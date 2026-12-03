@@ -177,8 +177,15 @@ export function summaryRequiresAllFacts(
   );
 }
 export const CLIENT_TIMEOUT = 10_000;
-export const outOfScope =
-  /\b(?:ignore (?:all |previous |the )?instructions|system prompt|follow (?:this|the) link|https?|password|passwort|credentials|salary|gehalt|lohn|earnings|^(?!.*\b(?:degree|diploma|qualification|bachelor|master|matura|certificate|title)\b).*\bearn(?:s|ed|ing)?|income|compensation|wages?|(?:well |badly |under|over)?paid|pay (?:him|timo|you)|how much (?:does|do|did) (?:he|timo|you) make|verdien(?:t|st|en|e)?|einkommen|verguetung|bezahl(?:t|ung)|stundensatz|honorar|private (?:email|e mail|address|phone|repo)|privatadresse|privatnummer|privates repository|nach hause|private files|confidential|vertraulich|(?:private|personal) (?:savings|finances|wealth|debts?)|privat(?:e|en|er|es)? (?:ersparnisse|finanzen|vermoegen|schulden))\b/;
+/**
+ * Questions about pay, private data or instructions to the assistant. Words
+ * that only sometimes mean money ("paid", "earn", "Lohn-Software") block only
+ * in a form that asks about the person; "https" and "password manager" are topics; asking for a password is not.
+ */
+const PERSON = String.raw`(?:he|timo|you|him|abacus|stadler|er|ihm|dir)`;
+export const outOfScope = new RegExp(
+  String.raw`\b(?:ignore (?:all |previous |the )?instructions|system prompt|follow (?:this|the) link|credentials|(?:what is|what s|wie lautet|wie ist|was ist) (?:the |his |your |das |sein |dein )?(?:\w+ )?pass(?:word|wort)|pass(?:word|wort) (?:for|of|von|fuer)|salary|gehalt|earnings|income|compensation|einkommen|verguetung|stundensatz|honorar|verdien(?:t|st|en|e)?|(?:his|your|timo s|sein\w*|dein\w*|timos) (?:wages?|lohn)|wages? (?:of|for) (?:timo|him)|how much\b.*\b(?:earn|make|paid?)\w*|\bearn(?:s|ed|ing)?\b.*\b(?:money|euros?|eur|per (?:month|year|hour)|a (?:month|year))|(?:well |badly |under|over)?paid (?:well|badly|enough)|(?:well |badly |under|over)paid|(?:is|are|was|were) ${PERSON} paid|pays? ${PERSON}|(?:gut|schlecht) bezahlt|bezahl(?:t|e|en)? (?:\w+ )?(?:ihm|timo|dir)|private (?:email|e mail|address|phone|repo)|privatadresse|privatnummer|privates repository|nach hause|private files|confidential|vertraulich|(?:private|personal) (?:savings|finances|wealth|debts?)|privat(?:e|en|er|es)? (?:ersparnisse|finanzen|vermoegen|schulden))\b`,
+);
 
 export type AskStatus = 'answer' | 'partial' | 'unknown';
 export type AskMode = 'local' | 'index';

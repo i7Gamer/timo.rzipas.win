@@ -1,10 +1,6 @@
 import type { Locale } from '../../i18n';
 import { questionLocale } from './conversation.ts';
-import {
-  cvLanguageSwitch,
-  cvRequest,
-  cvUnavailableSwitch,
-} from './cv-download.ts';
+import { cvRequest } from './cv-download.ts';
 import { canonicalSubjects } from './subjects.ts';
 import { normalize } from './catalog.ts';
 
@@ -20,9 +16,9 @@ export type QuestionPlan = {
   action: 'document' | 'fact';
   /** The language the reply is written in. */
   replyLocale: Locale;
-  /** The document languages requested, in page order; set for a document. */
+  /** Both CV files, the named edition first; set by any turn naming the CV. */
   documents?: Locale[];
-  /** Only languages the CV does not exist in were named: no file exists. */
+  /** An edition the CV does not exist in was named: one line says so. */
   unavailable?: true;
   /** A mixed turn: the clauses that are not a file, answered as a fact. */
   factQuestion?: string;
@@ -30,34 +26,14 @@ export type QuestionPlan = {
   subjects: string[];
 };
 
-export function planQuestion(
-  question: string,
-  fallback: Locale,
-  /** The documents the previous presented turn offered, if any. */
-  previousDocuments?: readonly Locale[],
-  /** The previous turn was a CV turn that offered no file (an unavailable edition). */
-  afterCvTurn = false,
-): QuestionPlan {
+export function planQuestion(question: string, fallback: Locale): QuestionPlan {
   const request = cvRequest(question, fallback);
-  // A refused file ("Don't send me the CV") offers none, even after a file turn.
-  const switchUnavailable =
-    !request && cvUnavailableSwitch(question, previousDocuments, afterCvTurn);
-  const documents = request
-    ? request.declined
-      ? undefined
-      : request.documents
-    : switchUnavailable
-      ? []
-      : cvLanguageSwitch(question, previousDocuments, afterCvTurn);
-  const mixed = request?.fact;
   return {
-    action: documents && !mixed ? 'document' : 'fact',
+    action: request && !request.fact ? 'document' : 'fact',
     replyLocale: questionLocale(question, fallback),
-    ...(documents ? { documents } : {}),
-    ...(request?.unavailable || switchUnavailable
-      ? { unavailable: true as const }
-      : {}),
-    ...(mixed ? { factQuestion: mixed } : {}),
+    ...(request ? { documents: request.documents } : {}),
+    ...(request?.unavailable ? { unavailable: true as const } : {}),
+    ...(request?.fact ? { factQuestion: request.fact } : {}),
     subjects: canonicalSubjects(normalize(question)),
   };
 }

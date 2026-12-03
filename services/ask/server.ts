@@ -4,14 +4,13 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from 'node:http';
-import { setTimeout as delay } from 'node:timers/promises';
 import {
   exceedsQuestionLimit,
   sourceLink,
   summaryRequiresAllFacts,
   type AskResult,
 } from '../../src/lib/ask/catalog.ts';
-import { isChatHistory } from '../../src/lib/ask/history.ts';
+import { isChatHistory, isClaimIds } from '../../src/lib/ask/history.ts';
 import {
   LOCAL_PETS_PATH,
   parseLocalPets,
@@ -23,8 +22,16 @@ import {
   withRescue,
   type RankFacts,
 } from './granite.ts';
+import {
+  gitShaFromEnv,
+  healthBody,
+  HEALTH_PATH,
+  serveHealth,
+} from './health.ts';
+import { modelRuntime } from './llama.ts';
 import { graniteLocal, localPorts, LOOPBACK } from './local-profile.ts';
 import {
+  MODEL,
   selectWithOllama,
   summarizeWithOllama,
   warmSelector,
@@ -55,6 +62,29 @@ const SETTLE_DEADLINE_DIVISOR = 4;
 const INFERENCE_LIMIT = 60;
 /** Response header with the number of model calls the request made. */
 export const MODEL_CALLS_HEADER = 'X-Ask-Model-Calls';
+const health = () =>
+  healthBody({
+    gitSha: gitShaFromEnv(process.env),
+    modelRuntime: modelRuntime(process.env),
+    modelAlias: MODEL,
+  });
+/** Response headers with the selector and the ranker/embedding calls, counted apart. */
+export const SELECTOR_CALLS_HEADER = 'X-Ask-Selector-Calls';
+export const RANKER_CALLS_HEADER = 'X-Ask-Ranker-Calls';
+/** A question needs at most one selector call; more is a bug, not a retry. */
+const MAX_SELECTOR_CALLS = 1;
+const REQUESTS_PER_CLIENT_PER_MINUTE = 6;
+/** Every client together: a few visitors at once, not a flood. */
+const REQUESTS_PER_MINUTE_ALL_CLIENTS = 30;
+const RETRIEVALS_PER_CLIENT_PER_MINUTE = 4;
+const RETRIEVALS_PER_MINUTE_ALL_CLIENTS = 20;
+/** Clients remembered by the per-client quota; the oldest is forgotten first. */
+const MAX_TRACKED_CLIENTS = 1_000;
+/** Questions waiting for the model; one more is refused at once. */
+const MAX_QUEUED_REQUESTS = 3;
+/** How long a request may wait for its turn, counted inside its own deadline. */
+const MAX_QUEUE_WAIT_MS = 2_000;
+const UNKNOWN_CLIENT = 'unknown';
 
 /** The hourly inference quota was spent when the model was first needed. */
 class InferenceQuotaError extends Error {
@@ -114,6 +144,153 @@ function quota(limit: number, window: number) {
   };
 }
 
+/**
+ * The last address of an X-Forwarded-For chain: the one the trusted proxy
+ * itself appended or wrote. Earlier entries are client-supplied and ignored.
+ */
+export function lastHop(header: string | string[] | undefined) {
+  const hops = (Array.isArray(header) ? header.join(',') : (header ?? ''))
+    .split(',')
+    .map((hop) => hop.trim())
+    .filter(Boolean);
+  return hops.at(-1);
+}
+
+/**
+ * Counts one request's model calls: the first call charges the inference
+ * quota, a question may make at most one selector call, ranker calls are
+ * counted apart. `publish` reports the counts after every call.
+ */
+export function createCallCounter(
+  charge: () => void,
+  publish: (counts: { selector: number; ranker: number }) => void,
+) {
+  const counts = { selector: 0, ranker: 0 };
+  let charged = false;
+  return (kind: 'selector' | 'ranker') => {
+    if (!charged) {
+      charge();
+      charged = true;
+    }
+    if (kind === 'selector') {
+      if (counts.selector >= MAX_SELECTOR_CALLS)
+        throw new Error('A question made a second selector call');
+      counts.selector++;
+    } else counts.ranker++;
+    publish(counts);
+  };
+}
+
+/** One quota per client, with a bounded table of client identifiers. */
+function clientQuota(limit: number, window: number) {
+  const clients = new Map<string, ReturnType<typeof quota>>();
+  return (client: string) => {
+    let check = clients.get(client);
+    if (!check) {
+      if (clients.size >= MAX_TRACKED_CLIENTS)
+        clients.delete(clients.keys().next().value!);
+      check = quota(limit, window);
+      clients.set(client, check);
+    }
+    return check();
+  };
+}
+
+/** The time the deadline logic reads; tests replace it with a virtual one. */
+export interface GatewayClock {
+  /** Milliseconds on a clock that never runs backwards. */
+  now(): number;
+  /** Calls `fn` after `ms` and returns a function that cancels the call. */
+  after(ms: number, fn: () => void): () => void;
+}
+
+const realClock: GatewayClock = {
+  now: () => performance.now(),
+  after: (ms, fn) => {
+    const timer = setTimeout(fn, ms);
+    timer.unref();
+    return () => clearTimeout(timer);
+  },
+};
+
+/** A signal that aborts after `ms` on `clock`; `cancel` drops the pending timer. */
+function deadline(clock: GatewayClock, ms: number) {
+  const controller = new AbortController();
+  const expire = () =>
+    controller.abort(new DOMException('The deadline passed', 'TimeoutError'));
+  if (ms <= 0) {
+    expire();
+    return { signal: controller.signal, cancel: () => undefined };
+  }
+  return { signal: controller.signal, cancel: clock.after(ms, expire) };
+}
+
+/** Resolves after `ms` on `clock`, or rejects with the signal's reason. */
+function sleep(clock: GatewayClock, ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      cancel();
+      reject(signal.reason);
+    };
+    const cancel = clock.after(ms, () => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    });
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * A first-in-first-out line for the single model: `enter` resolves true when
+ * the caller has the slot, or false when the line is full or the wait ran out.
+ * The caller must `leave` after using the slot.
+ */
+export function createTurnQueue(
+  maxQueued: number,
+  maxWaitMs: number,
+  clock: GatewayClock = realClock,
+) {
+  let busy = false;
+  const waiting: (() => void)[] = [];
+  const leave = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else busy = false;
+  };
+  const enter = (signal?: AbortSignal) => {
+    if (!busy) {
+      busy = true;
+      return Promise.resolve(true);
+    }
+    if (waiting.length >= maxQueued) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const turn = () => {
+        cancelTimer();
+        signal?.removeEventListener('abort', giveUp);
+        resolve(true);
+      };
+      const giveUp = () => {
+        cancelTimer();
+        signal?.removeEventListener('abort', giveUp);
+        const at = waiting.indexOf(turn);
+        if (at >= 0) waiting.splice(at, 1);
+        resolve(false);
+      };
+      const cancelTimer = clock.after(maxWaitMs, giveUp);
+      signal?.addEventListener('abort', giveUp, { once: true });
+      waiting.push(turn);
+    });
+  };
+  return {
+    enter,
+    leave,
+    get busy() {
+      return busy;
+    },
+  };
+}
+
 function reply(response: ServerResponse, status: number, payload: object) {
   if (response.destroyed) return;
   response.writeHead(status, {
@@ -148,22 +325,24 @@ async function readQuestion(request: IncomingMessage) {
     !value ||
     typeof value !== 'object' ||
     Object.keys(value).some(
-      (key) => !['question', 'locale', 'history'].includes(key),
+      (key) => !['question', 'locale', 'history', 'focusIds'].includes(key),
     )
   )
     throw 400;
-  const { question, locale, history } = value as {
+  const { question, locale, history, focusIds } = value as {
     question?: unknown;
     locale?: unknown;
     history?: unknown;
+    focusIds?: unknown;
   };
   if (typeof question !== 'string' || (locale !== 'en' && locale !== 'de'))
     throw 400;
   if (history !== undefined && !isChatHistory(history)) throw 400;
+  if (focusIds !== undefined && !isClaimIds(focusIds)) throw 400;
   const trimmed = question.trim();
   if (!trimmed || exceedsQuestionLimit(trimmed) || !trimmed.isWellFormed())
     throw 400;
-  return { question: trimmed, locale, history } as const;
+  return { question: trimmed, locale, history, focusIds } as const;
 }
 
 export function createGateway({
@@ -178,6 +357,8 @@ export function createGateway({
   origins = LOCAL_ORIGINS,
   privatePets,
   warmup,
+  trustProxy = process.env.ASK_TRUST_PROXY === 'on',
+  clock = realClock,
 }: {
   select?: SelectFacts;
   summarize?: SummarizeFacts;
@@ -188,6 +369,10 @@ export function createGateway({
   origins?: readonly string[];
   privatePets?: LocalPets;
   warmup?: (signal: AbortSignal) => Promise<void>;
+  /** Tell clients apart by the proxy's X-Forwarded-For; only behind a proxy that sets it. */
+  trustProxy?: boolean;
+  /** Source of deadlines and waits; real time unless a test passes its own. */
+  clock?: GatewayClock;
 } = {}) {
   const siteOrigins = new Map(
     origins.map((origin) => {
@@ -201,13 +386,28 @@ export function createGateway({
       return [site.host, origin];
     }),
   );
-  // Every request comes through the preview or container proxy. Forwarded
-  // identities cannot split the quota or grow a table of client identifiers.
-  const checkRequestQuota = quota(6, MINUTE);
-  const checkRetrievalQuota = quota(4, MINUTE);
+  // Behind the container proxy every connection shares one address, so clients
+  // are told apart only when the proxy is trusted to set X-Forwarded-For; the
+  // table of identifiers is bounded either way.
+  const checkClientQuota = clientQuota(REQUESTS_PER_CLIENT_PER_MINUTE, MINUTE);
+  const checkAllClientsQuota = quota(REQUESTS_PER_MINUTE_ALL_CLIENTS, MINUTE);
+  const clientOf = (request: IncomingMessage) =>
+    (trustProxy && lastHop(request.headers['x-forwarded-for'])) ||
+    request.socket.remoteAddress ||
+    UNKNOWN_CLIENT;
+  const checkRequestQuota = (request: IncomingMessage) =>
+    checkClientQuota(clientOf(request)) || checkAllClientsQuota();
+  const checkClientRetrievalQuota = clientQuota(
+    RETRIEVALS_PER_CLIENT_PER_MINUTE,
+    MINUTE,
+  );
+  const checkAllRetrievalQuota = quota(
+    RETRIEVALS_PER_MINUTE_ALL_CLIENTS,
+    MINUTE,
+  );
   const checkModelQuota = quota(INFERENCE_LIMIT, 60 * MINUTE);
   const checkSummaryQuota = quota(INFERENCE_LIMIT, 60 * MINUTE);
-  let running = false;
+  const line = createTurnQueue(MAX_QUEUED_REQUESTS, MAX_QUEUE_WAIT_MS, clock);
   let retryAt = 0;
   let settleUntil = 0;
   let failures = 0;
@@ -219,6 +419,8 @@ export function createGateway({
       connectionsCheckingInterval: 1_000,
     },
     async (request, response) => {
+      if (request.url === HEALTH_PATH)
+        return serveHealth(request, response, health());
       const asksLocalPets = request.url === LOCAL_PETS_PATH;
       if (request.url !== '/api/ask' && (!asksLocalPets || !privatePets))
         return fail(response, 404);
@@ -241,7 +443,7 @@ export function createGateway({
       }
       // Model calls made for this request, readable by the evaluator.
       response.setHeader(MODEL_CALLS_HEADER, '0');
-      const requestWait = checkRequestQuota();
+      const requestWait = checkRequestQuota(request);
 
       let input;
       try {
@@ -250,8 +452,13 @@ export function createGateway({
         return fail(response, error === 413 ? 413 : 400);
       }
       if (response.destroyed) return;
-      const { question, locale, history } = input;
-      const bounded = prepareBoundedQuestion(question, locale, history);
+      const { question, locale, history, focusIds } = input;
+      const bounded = prepareBoundedQuestion(
+        question,
+        locale,
+        history,
+        focusIds,
+      );
       let prepared: ReturnType<typeof prepareQuestion> = bounded;
       const unavailable = (status: number, wait?: number) =>
         prepared.fallback.status === 'unknown'
@@ -269,47 +476,54 @@ export function createGateway({
         return reply(response, 200, bounded.fallback);
       }
       if (bounded.retrievalRequired) {
-        const retrievalWait = checkRetrievalQuota();
+        const retrievalWait =
+          checkClientRetrievalQuota(clientOf(request)) ||
+          checkAllRetrievalQuota();
         if (retrievalWait) return unavailable(429, retrievalWait);
-        prepared = prepareQuestion(question, locale, history);
+        prepared = prepareQuestion(question, locale, history, focusIds);
       }
       const { fallback, candidates, semanticPool, allowBroadSearch } = prepared;
-      if (running || (!prepared.summary && Date.now() < retryAt)) {
-        return unavailable(503);
-      }
+      if (!prepared.summary && clock.now() < retryAt) return unavailable(503);
       // The inference quota is charged when the model is first invoked, not
       // here: an abstention without evidence never reaches a model.
       const checkInference = prepared.summary
         ? checkSummaryQuota
         : checkModelQuota;
-      let modelCalls = 0;
-      let charged = false;
-      const countModelCall = () => {
-        if (!charged) {
+      const countModelCall = createCallCounter(
+        () => {
           const wait = checkInference();
           if (wait) throw new InferenceQuotaError(wait);
-          charged = true;
-        }
-        response.setHeader(MODEL_CALLS_HEADER, String(++modelCalls));
-      };
+        },
+        ({ selector, ranker }) => {
+          response.setHeader(MODEL_CALLS_HEADER, String(selector + ranker));
+          response.setHeader(SELECTOR_CALLS_HEADER, String(selector));
+          response.setHeader(RANKER_CALLS_HEADER, String(ranker));
+        },
+      );
       const meteredSelect: SelectFacts = (...args) => {
         // Mirrors selectWithOllama, which skips the model without evidence.
         const [, , evidence, , , clarifyAbout] = args;
-        if (evidence.length || clarifyAbout) countModelCall();
+        if (evidence.length || clarifyAbout) countModelCall('selector');
         return select(...args);
       };
 
-      running = true;
       const disconnect = new AbortController();
       const onClose = () => disconnect.abort();
       response.once('close', onClose);
       const modelTimeout =
         timeout ?? (prepared.summary ? SUMMARY_TIMEOUT : selectorTimeout);
-      const signal = AbortSignal.any([
-        disconnect.signal,
-        AbortSignal.timeout(modelTimeout),
-      ]);
-      const inferenceStarted = performance.now();
+      // The wait for a turn is part of the deadline, not added to it.
+      const requested = clock.now();
+      if (!(await line.enter(disconnect.signal))) {
+        response.off('close', onClose);
+        return disconnect.signal.aborted ? undefined : unavailable(503);
+      }
+      const limit = deadline(
+        clock,
+        Math.max(0, modelTimeout - Math.floor(clock.now() - requested)),
+      );
+      const signal = AbortSignal.any([disconnect.signal, limit.signal]);
+      const inferenceStarted = clock.now();
       try {
         if (
           prepared.summary &&
@@ -317,7 +531,7 @@ export function createGateway({
           fallback.status === 'answer' &&
           fallback.claims.length
         ) {
-          countModelCall();
+          countModelCall('selector');
           const summary = reviewedSummary(
             fallback,
             await summarize(locale, fallback.claims, signal),
@@ -326,8 +540,8 @@ export function createGateway({
             throw new Error('Invalid summary result');
           return reply(response, 200, summary);
         }
-        const settleTime = settleUntil - Date.now();
-        if (settleTime > 0) await delay(settleTime, undefined, { signal });
+        const settleTime = settleUntil - clock.now();
+        if (settleTime > 0) await sleep(clock, settleTime, signal);
         const pool =
           allowBroadSearch && !semanticPool.length
             ? broadEvidencePool(question)
@@ -341,7 +555,7 @@ export function createGateway({
           (!candidates.length || candidates.every(isTopicCandidate))
         ) {
           // rankedCandidates swallows ranker errors, so charge before it.
-          countModelCall();
+          countModelCall('ranker');
           selected = rankedWithTopics(
             await rankedCandidates(rank, question, locale, pool, signal),
             candidates,
@@ -353,7 +567,7 @@ export function createGateway({
           // Weak strict hits get a bounded ranked rescue from their topics.
           const rescue = 'rescuePool' in prepared ? prepared.rescuePool : [];
           if (rank && candidates.length && rescue?.length) {
-            rescue.forEach(() => countModelCall());
+            rescue.forEach(() => countModelCall('ranker'));
             selected = await withRescue(
               rank,
               locale,
@@ -371,6 +585,7 @@ export function createGateway({
           signal,
           history,
           prepared.compound,
+          focusIds,
         );
         if (!result || signal.aborted)
           throw new Error('Invalid selector result');
@@ -393,7 +608,7 @@ export function createGateway({
             JSON.stringify({
               event: 'ask-selector-failure',
               kind: signal.aborted ? 'deadline' : 'upstream',
-              ms: Math.round(performance.now() - inferenceStarted),
+              ms: Math.round(clock.now() - inferenceStarted),
             }),
           );
         }
@@ -401,24 +616,25 @@ export function createGateway({
           // One subsequent request can reserve the slot while Ollama unwinds.
           // The wait uses that request's existing deadline.
           settleUntil =
-            Date.now() +
+            clock.now() +
             Math.min(
               SELECTOR_SETTLE_MS,
               Math.floor(modelTimeout / SETTLE_DEADLINE_DIVISOR),
             );
         } else if (++failures >= 2) {
-          retryAt = Date.now() + MINUTE;
+          retryAt = clock.now() + MINUTE;
         }
         unavailable(503);
       } finally {
         response.off('close', onClose);
-        running = false;
+        limit.cancel();
+        line.leave();
       }
     },
   );
   if (local && warmup) {
     server.once('listening', async () => {
-      running = true;
+      await line.enter();
       try {
         await warmup(AbortSignal.timeout(WARMUP_TIMEOUT_MS));
         console.log('Ask chat ready');
@@ -427,7 +643,7 @@ export function createGateway({
           'Ask chat warm-up failed; reviewed answers remain available',
         );
       } finally {
-        running = false;
+        line.leave();
       }
     });
   }

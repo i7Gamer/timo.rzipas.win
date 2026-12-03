@@ -1,4 +1,4 @@
-import { facts, MAX_CLAIMS, normalize, type Fact } from './catalog.ts';
+import { facts, MAX_CLAIMS, normalize } from './catalog.ts';
 import { acknowledgement, type ChatTurn } from './history.ts';
 import {
   modelOverviewIds,
@@ -6,6 +6,7 @@ import {
   workDetails,
   WORK_EXPERIENCE_IDS,
 } from './reviewed-questions.ts';
+import { shownFactIds } from './turn-subject.ts';
 
 const otherRoles =
   /^(?:(?:(?:and |what about |any )?(?:other|different|earlier|previous|more|additional)|(?:what|which) (?:other|different|earlier|previous)) (?:work experience|experience|jobs?|roles?|positions?|internships?)(?: (?:did|has) (?:he|timo) (?:have|had))?|(?:und )?(?:andere|weitere|fruehere) (?:berufserfahrung(?:en)?|jobs?|stellen|praktika))$/;
@@ -45,12 +46,6 @@ export function isEmployerScope(
   return scope !== undefined && Object.hasOwn(employerFacts, scope);
 }
 
-function includesFact(text: string, fact: Fact) {
-  return Object.values(fact.answer).some((answer) =>
-    text.includes(normalize(answer)),
-  );
-}
-
 export function careerAnchorIndex(history: readonly ChatTurn[]) {
   return history.findLastIndex(({ question }) => {
     const terms = normalize(question);
@@ -87,21 +82,18 @@ export function careerFollowUpScope(
   const anchor = history[careerAnchorIndex(history)] ?? history.at(-1);
   if (!anchor) return;
   const anchorQuestion = normalize(anchor.question);
+  const presented = shownFactIds([anchor]);
   if (otherRoles.test(anchorQuestion)) return 'career';
   const employer = namedEmployer(anchorQuestion);
   if (employer) {
-    if (
-      factsForEmployer(employer).some((fact) =>
-        includesFact(normalize(anchor.answer), fact),
-      )
-    )
+    if (factsForEmployer(employer).some(({ id }) => presented.has(id)))
       return employer;
     return;
   }
   if (
     modelOverviewIds(anchorQuestion) === WORK_EXPERIENCE_IDS ||
     workDetails.test(anchorQuestion) ||
-    careerFacts.some((fact) => includesFact(normalize(anchor.answer), fact))
+    careerFacts.some(({ id }) => presented.has(id))
   )
     return 'work';
 }
@@ -110,13 +102,11 @@ export function careerCandidates(
   history: readonly ChatTurn[],
   scope: CareerScope,
 ) {
-  const covered = history.map(({ answer }) => normalize(answer));
+  const covered = shownFactIds(history);
   const scopedFacts = isEmployerScope(scope)
     ? factsForEmployer(scope)
     : scope === 'work'
       ? workFacts
       : careerFacts;
-  return scopedFacts
-    .filter((fact) => !covered.some((previous) => includesFact(previous, fact)))
-    .slice(0, MAX_CLAIMS);
+  return scopedFacts.filter(({ id }) => !covered.has(id)).slice(0, MAX_CLAIMS);
 }

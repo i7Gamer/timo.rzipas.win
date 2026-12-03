@@ -311,3 +311,29 @@ describe('deterministic selection never completes an unqualified match', () => {
     },
   );
 });
+
+describe('a compound question never completes on its supported clause alone', () => {
+  const COMPOUND: { question: string; locale: Locale; offered: string }[] = [
+    {
+      question: 'Did Timo work at Carini in 2014 and what is Tutto?',
+      locale: 'en',
+      offered: 'carini-dates',
+    },
+    {
+      question: 'Was Hearthcoil built in 2019 and what is Tutto?',
+      locale: 'en',
+      offered: 'hearthcoil-game',
+    },
+  ];
+  it.each(COMPOUND)('$question', async ({ question, locale, offered }) => {
+    const { result } = await select(
+      question,
+      locale,
+      [offered],
+      'answer',
+      true,
+    );
+    expect(result?.status).not.toBe('answer');
+    expect(result?.claims.map(({ id }) => id)).toEqual([offered]);
+  });
+});

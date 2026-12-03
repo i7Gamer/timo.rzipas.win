@@ -1,0 +1,280 @@
+// The additive CV offer: any turn that mentions the CV offers BOTH published
+// PDFs as links, the named edition (else the page's) first; a fact part of the
+// turn is still answered; a file-only turn makes no model call. Nothing is
+// downloaded by itself and no wording excludes a file.
+import { Window } from 'happy-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CV_DOWNLOADS } from '../../data/cv';
+import type { Locale } from '../../i18n';
+import { prepareQuestion } from '../../../services/ask/selection.ts';
+import { facts, sourcePage } from './catalog';
+import { planQuestion } from './clause-plan';
+import { cvRequest } from './cv-download';
+import { setupAskWork } from './browser';
+import { questionClauses } from './reviewed-questions';
+
+const EN: Locale = 'en';
+const DE: Locale = 'de';
+const SPOKEN = 'portfolio-spoken-languages';
+const fact = (id: string) => facts.find((entry) => entry.id === id)!;
+const files = (...codes: Locale[]) => codes.map((code) => CV_DOWNLOADS[code]);
+
+// [question, page locale, offered files in order]
+const FILE_ONLY: readonly (readonly [string, Locale, Locale[]])[] = [
+  ['cv', EN, [EN, DE]],
+  ['Lebenslauf bitte', DE, [DE, EN]],
+  ['Send me the CV', DE, [DE, EN]],
+  ['Can I have your résumé as a PDF?', EN, [EN, DE]],
+  ['Download the German CV', EN, [DE, EN]],
+  ['Schick mir den englischen Lebenslauf', DE, [EN, DE]],
+  ['Download both CVs', DE, [DE, EN]],
+  ['Send me the CV in English and German', DE, [EN, DE]],
+  ['Send me the CV, in German', EN, [DE, EN]],
+  // Old exclusion wording is no longer special: both files are still offered.
+  ['Send me the CV, but not the German one', EN, [DE, EN]],
+  ['Do you have an English CV?', DE, [EN, DE]],
+];
+
+const UNAVAILABLE: readonly (readonly [string, Locale, Locale[]])[] = [
+  ['Send me the CV in French', EN, [EN, DE]],
+  ['Schick mir den schwedischen Lebenslauf', DE, [DE, EN]],
+  ['Send me the Swiss German CV', EN, [EN, DE]],
+];
+
+// [question, page locale, offered files, fact text pattern]
+const MIXED: readonly (readonly [string, Locale, Locale[], RegExp])[] = [
+  ['Give me a summary of his CV', EN, [EN, DE], /summary of his cv/i],
+  ['Which projects are on your CV?', DE, [DE, EN], /projects are on your cv/i],
+  [
+    'Send the German CV and tell me what you do at Abacus',
+    EN,
+    [DE, EN],
+    /abacus/i,
+  ],
+  [
+    'Schick mir den Lebenslauf und spricht Timo Englisch?',
+    DE,
+    [DE, EN],
+    /spricht timo englisch/i,
+  ],
+];
+
+const REPLY_ONLY = [
+  'Answer in German',
+  'Antworte bitte auf Englisch',
+  'auf Englisch bitte',
+  'Does Timo speak German?',
+];
+
+describe('cvRequest offers both files for every CV mention', () => {
+  it.each(FILE_ONLY)('file only: %s (%s)', (question, page, documents) => {
+    const request = cvRequest(question, page);
+    expect(request?.documents).toEqual(documents);
+    expect(request?.fact).toBeUndefined();
+    expect(request?.unavailable).toBeUndefined();
+  });
+
+  it.each(UNAVAILABLE)(
+    'an edition that does not exist: %s (%s)',
+    (question, page, documents) => {
+      const request = cvRequest(question, page);
+      expect(request?.documents).toEqual(documents);
+      expect(request?.unavailable).toBe(true);
+      expect(request?.fact).toBeUndefined();
+    },
+  );
+
+  it.each(MIXED)('mixed: %s (%s)', (question, page, documents, pattern) => {
+    const request = cvRequest(question, page);
+    expect(request?.documents).toEqual(documents);
+    expect(request?.fact).toMatch(pattern);
+  });
+
+  it.each(REPLY_ONLY)('no CV mention, no file: %s', (question) => {
+    expect(cvRequest(question, EN)).toBeNull();
+    expect(planQuestion(question, EN).documents).toBeUndefined();
+  });
+});
+
+describe('planQuestion', () => {
+  it('a file-only turn is a document action', () => {
+    const plan = planQuestion('Lebenslauf bitte', DE);
+    expect(plan).toMatchObject({ action: 'document', documents: [DE, EN] });
+    expect(plan.factQuestion).toBeUndefined();
+  });
+
+  it('a mixed turn is answered as a fact and carries the files', () => {
+    const plan = planQuestion('Give me a summary of his CV', EN);
+    expect(plan).toMatchObject({ action: 'fact', documents: [EN, DE] });
+    expect(plan.factQuestion).toMatch(/summary/);
+  });
+
+  it('keeps the reply language apart from the file order', () => {
+    const plan = planQuestion('Do you have an English CV?', DE);
+    expect(plan.replyLocale).toBe(EN);
+    expect(plan.documents).toEqual([EN, DE]);
+  });
+});
+
+type Mode = 'index' | 'local';
+
+/** A built chat: what a visitor sees (links, text) and the gateway calls. */
+function chat(lang: Locale, mode: Mode) {
+  const window = new Window({ url: 'http://127.0.0.1:4511/' });
+  const gateway: string[] = [];
+  const sent: string[] = [];
+  const pages = [
+    ...new Set(
+      facts
+        .map(({ sourceId }) => sourcePage(sourceId))
+        .filter((href) => href.endsWith('/')),
+    ),
+  ].map((href) => ({ href, title: href, overview: [], sections: [] }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.startsWith('/ask-content-'))
+        return Response.json({ locale: lang, pages });
+      gateway.push(url);
+      sent.push(String(init?.body ?? ''));
+      return new Response(null, { status: 503 });
+    }),
+  );
+  vi.stubGlobal('document', window.document);
+  window.document.documentElement.lang = lang;
+  window.document.body.innerHTML = `<section data-mode="${mode}" data-version="fixture"><div data-ask-result></div><div data-ask-actions></div><form><textarea></textarea><button type="submit">Ask</button><p data-ask-validation></p></form></section>`;
+  const panel = window.document.querySelector(
+    'section',
+  )! as unknown as HTMLElement;
+  const messages = {
+    wait: '…',
+    offline: 'Offline.',
+    length: 'Too long.',
+    topic: 'Talking about {subject}',
+    speakerYou: 'You',
+    speakerAsk: 'Ask',
+  };
+  panel.dataset.messages = JSON.stringify(messages);
+  panel.dataset.askOtherMessages = JSON.stringify(messages);
+  setupAskWork(panel);
+  const ask = async (question: string) => {
+    const before = panel.querySelectorAll('[data-ask-reply]').length;
+    panel.querySelector('textarea')!.value = question;
+    panel
+      .querySelector('form')!
+      .dispatchEvent(new window.Event('submit') as unknown as Event);
+    await vi.waitFor(() =>
+      expect(panel.querySelectorAll('[data-ask-reply]')).toHaveLength(
+        before + 1,
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(panel.querySelector('button')!.disabled).toBe(false),
+    );
+    const reply = panel.querySelectorAll('[data-ask-reply]')[before]!;
+    return {
+      text: reply.textContent ?? '',
+      hrefs: [...reply.querySelectorAll('a[download]')].map((link) =>
+        link.getAttribute('href'),
+      ),
+    };
+  };
+  return { window, ask, gateway, sent };
+}
+
+describe('the chat renders the offer', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['index', 'local'] as const)(
+    '%s: a file-only turn shows both links in order and calls no model',
+    async (mode) => {
+      const { window, ask, gateway } = chat(EN, mode);
+      try {
+        const reply = await ask('Download the German CV');
+        expect(reply.hrefs).toEqual(files(DE, EN));
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it('an unavailable edition gets both links and one short line', async () => {
+    const { window, ask, gateway } = chat(DE, 'local');
+    try {
+      const reply = await ask('Schick mir den schwedischen Lebenslauf');
+      expect(reply.hrefs).toEqual(files(DE, EN));
+      expect(reply.text).toMatch(/nur auf Englisch und Deutsch/);
+      expect(gateway).toEqual([]);
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+
+  it.each([
+    ["Which languages are listed on Timo's CV?", EN, [EN, DE]],
+    ['Welche Sprachen stehen im Lebenslauf?', DE, [DE, EN]],
+    [
+      'Give me the German CV and tell me which languages are in it',
+      EN,
+      [DE, EN],
+    ],
+  ] as const)(
+    'a fact on the CV is answered and both links follow: %s',
+    async (question, page, documents) => {
+      const { window, ask, gateway } = chat(page, 'index');
+      try {
+        const reply = await ask(question);
+        expect(reply.text).toContain(fact(SPOKEN).answer[page]);
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it('an open fact clause goes on to the gateway without the file words', async () => {
+    const { window, ask, gateway, sent } = chat(EN, 'local');
+    try {
+      const reply = await ask(
+        'Send me the German CV and why does the hosting for this website include backups?',
+      );
+      expect(reply.hrefs).toEqual(files(DE, EN));
+      expect(gateway).toEqual(['/api/ask']);
+      const forwarded = (JSON.parse(sent[0]) as { question: string }).question;
+      expect(questionClauses(forwarded)).toHaveLength(1);
+      expect(forwarded).not.toMatch(/cv|german/i);
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+
+  it('a reply-only language switch offers no file', async () => {
+    const { window, ask } = chat(EN, 'index');
+    try {
+      expect((await ask('answer in German')).hrefs).toEqual([]);
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+});
+
+describe('what the CV says still reaches the spoken-languages fact', () => {
+  it.each([
+    ["Which languages are listed on Timo's CV?", EN],
+    ['Welche Sprachkenntnisse stehen in Timos Lebenslauf?', DE],
+  ] as const)('%s', (question, locale) => {
+    const { fallback } = prepareQuestion(question, locale);
+    expect(fallback.claims.map(({ id }) => id)).toEqual([SPOKEN]);
+  });
+
+  it('programming languages are not the spoken-languages fact', () => {
+    const { fallback } = prepareQuestion(
+      "Which programming languages are listed on Timo's CV?",
+      EN,
+    );
+    expect(fallback.claims.map(({ id }) => id)).not.toContain(SPOKEN);
+  });
+});

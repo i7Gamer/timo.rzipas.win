@@ -124,6 +124,8 @@ export interface SiteAnswer {
   choices?: readonly AnswerChoice[];
   /** Reviewed files to offer as downloads, when the visitor asked for one. */
   downloads?: readonly string[];
+  /** The catalogue facts this answer presents: the subject of a follow-up. */
+  claimIds?: readonly string[];
 }
 
 export interface SiteSubject {
@@ -995,6 +997,7 @@ export function findSiteContent(
           : {}),
         sources: [...sources.values()],
         subjects: [...subjects.values()],
+        claimIds: matched.map(({ fact }) => fact.id),
         missing: [],
         note: approved?.missing
           ? missingDetails[approved.missing][index.locale]

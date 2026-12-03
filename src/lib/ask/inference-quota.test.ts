@@ -32,6 +32,7 @@ function send(question: string) {
   return new Promise<{
     status: number;
     modelCalls: string | undefined;
+    headers: Record<string, string | string[] | undefined>;
     body: Record<string, unknown>;
   }>((resolve, reject) => {
     const req = request(
@@ -53,6 +54,7 @@ function send(question: string) {
           resolve({
             status: response.statusCode ?? 0,
             modelCalls: response.headers[HEADER] as string | undefined,
+            headers: response.headers,
             body: JSON.parse(text),
           }),
         );
@@ -115,6 +117,16 @@ describe('model-call count', () => {
     expect(result.status).toBe(200);
     expect(rank).toHaveBeenCalledOnce();
     expect(result.modelCalls).toBe('2');
+  });
+
+  it('reports selector and ranker calls in their own headers', async () => {
+    const ids = ['bachelor-methods', 'bachelor-contribution'];
+    const rank = vi.fn(async () => ({ corpusVersion, ids }));
+    const select = vi.fn(async () => ({ status: 'answer', slots: [1] }));
+    await open({ rank, select });
+    const result = await send(rankedQuestion);
+    expect(result.headers['x-ask-selector-calls']).toBe('1');
+    expect(result.headers['x-ask-ranker-calls']).toBe('1');
   });
 
   it('keeps the count on a failed model request', async () => {

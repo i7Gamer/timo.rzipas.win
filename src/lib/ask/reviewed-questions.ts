@@ -20,6 +20,7 @@ import { unrecordedDetail } from './recorded-details.ts';
 import { establishesRelation } from './requested-attribute.ts';
 import { canonicalSubjects, withCanonicalNames } from './subjects.ts';
 import { isSingleTypo } from './spelling.ts';
+import { shownFactIds } from './turn-subject.ts';
 import {
   answerTopic,
   continuationOf,
@@ -533,19 +534,8 @@ export function profileHighlightIds(
 ) {
   if (terms !== profileHighlightsQuestion && !interestingHighlight.test(terms))
     return;
-  const seen = history.map(({ answer }) => normalize(answer));
-  return highlightIds.filter((id) => {
-    const fact = facts.find((entry) => entry.id === id);
-    return (
-      fact &&
-      !Object.values(fact.answer).some((text) =>
-        text.split(/(?<=[.!?])\s+/).some((sentence) => {
-          const excerpt = normalize(sentence);
-          return excerpt && seen.some((previous) => previous.includes(excerpt));
-        }),
-      )
-    );
-  });
+  const seen = shownFactIds(history);
+  return highlightIds.filter((id) => !seen.has(id));
 }
 
 /**
@@ -560,22 +550,14 @@ export function topicMoreIds(terms: string, history: readonly ChatTurn[]) {
     return !moreQuestion.test(prior) && !acknowledgement.test(prior);
   });
   if (!anchor) return;
-  const topic = answerTopic(anchor.answer);
+  const topic = answerTopic(anchor.claimIds ?? []);
   const fromAnswer = topic && continuationOf(topic);
   const pools =
     topicContinuations(normalize(removeChatPrefix(anchor.question))) ??
     (fromAnswer ? [fromAnswer] : undefined);
   if (!pools) return;
-  const shown = history.map(({ answer }) => normalize(answer));
-  const unseen = (id: string) => {
-    const fact = facts.find((entry) => entry.id === id);
-    return Boolean(
-      fact &&
-      !Object.values(fact.answer).some((text) =>
-        shown.some((previous) => previous.includes(normalize(text))),
-      ),
-    );
-  };
+  const shown = shownFactIds(history);
+  const unseen = (id: string) => !shown.has(id);
   return interleaveFacts(pools.map((pool) => pool.filter(unseen))).ids;
 }
 

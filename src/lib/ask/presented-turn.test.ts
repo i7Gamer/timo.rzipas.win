@@ -2,7 +2,6 @@ import { Window } from 'happy-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '../../i18n';
 import { CV_DOWNLOADS } from '../../data/cv';
-import { cvLanguageSwitch } from './cv-download';
 import { setupAskWork } from './browser';
 import { MAX_QUESTION } from './catalog';
 
@@ -79,36 +78,6 @@ function chat(
   return { window, panel, input, submit, ask, files, chips, gateway };
 }
 
-describe('cvLanguageSwitch', () => {
-  it.each([
-    ['And in English?', ['de'], ['en']],
-    ['und auf Deutsch?', ['en'], ['de']],
-    ['And in German?', ['en'], ['de']],
-    ['Und auf Englisch?', ['de'], ['en']],
-    ['the other one', ['de'], ['en']],
-    ['die andere', ['en'], ['de']],
-    ['both', ['en'], ['en', 'de']],
-    ['beide', ['de'], ['en', 'de']],
-    ['And in English?', ['en', 'de'], ['en']],
-  ])('%j after %j gives %j', (question, previous, expected) => {
-    expect(cvLanguageSwitch(question, previous as Locale[])).toEqual(expected);
-  });
-
-  it.each([
-    'And in English?',
-    'What does the CV say?',
-    'And what about Spotify?',
-    'Does Timo speak English?',
-  ])('does not switch %j without a previous document or intent', (question) => {
-    expect(
-      cvLanguageSwitch(
-        question,
-        question === 'And in English?' ? undefined : ['de'],
-      ),
-    ).toBeNull();
-  });
-});
-
 describe('presented turns', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -122,7 +91,7 @@ describe('presented turns', () => {
     [
       'de',
       'Lade beide Lebensläufe herunter',
-      ['PDF herunterladen (Englisch)', 'PDF herunterladen (Deutsch)'],
+      ['PDF herunterladen (Deutsch)', 'PDF herunterladen (Englisch)'],
       'Was war deine letzte Antwort?',
     ],
   ])(
@@ -131,50 +100,13 @@ describe('presented turns', () => {
       const { window, ask, files, gateway } = chat(lang);
       try {
         const first = await ask(request);
-        const expected = [
-          [CV_DOWNLOADS.en, labels[0]],
-          [CV_DOWNLOADS.de, labels[1]],
-        ];
+        const order: Locale[] = lang === 'en' ? ['en', 'de'] : ['de', 'en'];
+        const expected = order.map((file, index) => [
+          CV_DOWNLOADS[file],
+          labels[index],
+        ]);
         expect(files(first)).toEqual(expected);
         expect(files(await ask(recall))).toEqual(expected);
-        expect(gateway).toEqual([]);
-      } finally {
-        await window.happyDOM.close();
-      }
-    },
-  );
-
-  it.each<[Locale, string, string, string, string[]]>([
-    [
-      'en',
-      'Download the German CV',
-      'And in English?',
-      CV_DOWNLOADS.en,
-      ['Download PDF (English)'],
-    ],
-    [
-      'de',
-      'Lade den englischen Lebenslauf herunter',
-      'Und auf Deutsch?',
-      CV_DOWNLOADS.de,
-      ['PDF herunterladen (Deutsch)'],
-    ],
-  ])(
-    'Spotify → CV → language switch gives the other file (%s)',
-    async (lang, request, switchTo, href, labels) => {
-      const { window, panel, ask, files, chips, gateway } = chat(lang);
-      try {
-        await ask(SPOTIFY_PROMPT);
-        expect(chips().length).toBeGreaterThan(0);
-        await ask(request);
-        expect(chips()).not.toContain('SpotifyTracker');
-        expect(
-          panel.querySelector('[data-ask-actions]')?.textContent,
-        ).not.toMatch(/Spotify|listening|Hörverlauf/i);
-        const switched = await ask(switchTo);
-        expect(files(switched)).toEqual([[href, labels[0]]]);
-        expect(switched.querySelector('details')).toBeNull();
-        expect(panel.querySelector('details')).toBeNull();
         expect(gateway).toEqual([]);
       } finally {
         await window.happyDOM.close();
@@ -189,30 +121,6 @@ describe('presented turns', () => {
       expect(panel.querySelector('[data-ask-topic]')).toBeDefined();
       await ask('Download the English CV');
       expect(chips().join(' ')).not.toMatch(/Spotify|listening|Python/i);
-    } finally {
-      await window.happyDOM.close();
-    }
-  });
-
-  it('an acknowledgement keeps the CV record for a later switch', async () => {
-    const { window, ask, files } = chat('en');
-    try {
-      await ask('Download the German CV');
-      await ask('Thanks');
-      expect(files(await ask('And in English?'))).toEqual([
-        [CV_DOWNLOADS.en, 'Download PDF (English)'],
-      ]);
-    } finally {
-      await window.happyDOM.close();
-    }
-  });
-
-  it('a later fact turn ends the CV switch', async () => {
-    const { window, ask, files } = chat('en');
-    try {
-      await ask('Download the German CV');
-      await ask(SPOTIFY_PROMPT);
-      expect(files(await ask('And in English?'))).toEqual([]);
     } finally {
       await window.happyDOM.close();
     }

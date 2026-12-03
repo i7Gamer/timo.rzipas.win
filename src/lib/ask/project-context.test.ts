@@ -7,6 +7,7 @@ describe('project follow-up anchors', () => {
       {
         question: 'Tell me about your projects',
         answer: 'SpotifyTracker began as a project.',
+        claimIds: ['spotify-rewrite'],
       },
       { question: 'Thanks', answer: 'You’re welcome.' },
       {
@@ -28,6 +29,7 @@ describe('project follow-up anchors', () => {
       {
         question: 'Tell me about your projects',
         answer: 'SpotifyTracker began as a project.',
+        claimIds: ['spotify-rewrite'],
       },
       {
         question: 'Tell me more',

@@ -1,6 +1,7 @@
 /**
- * Runs `load` the first time the disclosure is open, and never again. A load
- * that fails leaves the page as it was: the static examples stay usable.
+ * Runs `load` the first time the disclosure is open, and never again once it
+ * succeeded. A load that fails leaves the page as it was (the static examples
+ * stay usable) and is tried again the next time the disclosure opens.
  */
 export function loadOnFirstOpen(
   details: HTMLDetailsElement,
@@ -11,7 +12,10 @@ export function loadOnFirstOpen(
     if (started || !details.open) return;
     started = true;
     details.removeEventListener('toggle', start);
-    load().catch(() => {});
+    load().catch(() => {
+      started = false;
+      details.addEventListener('toggle', start);
+    });
   };
   details.addEventListener('toggle', start);
   start();

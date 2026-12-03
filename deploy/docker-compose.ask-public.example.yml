@@ -6,7 +6,7 @@
 # docker-compose.ask.yml stays the loopback smoke profile; this file never
 # replaces it. Every name below is a placeholder (RFC 5737 / RFC 2606).
 #
-# The release receipt reads org.opencontainers.image.revision from the built
+# The revision label is org.opencontainers.image.revision from the built
 # image (docker image inspect by image ID), never from a container label. Both
 # Dockerfiles write the build arg below to that label. Set GIT_REVISION to the
 # full commit SHA you built from, in the same shell as `up --build`; a missing
@@ -26,6 +26,9 @@ services:
       args:
         GIT_REVISION: ${GIT_REVISION:?set GIT_REVISION}
     environment:
+      # Only behind a proxy that OVERWRITES X-Forwarded-For with the client
+      # address (proxy_set_header X-Forwarded-For $remote_addr;), never appends.
+      ASK_TRUST_PROXY: 'on'
       # The public site origin the gateway accepts requests from.
       ASK_ORIGIN: https://ask.example.org
       ASK_MODEL_RUNTIME: llama-server

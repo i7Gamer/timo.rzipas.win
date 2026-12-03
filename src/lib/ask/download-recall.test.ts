@@ -71,38 +71,29 @@ function chat(lang: Locale, mode: 'index' | 'local' = 'index') {
 }
 
 // Every approved-download turn records the files it showed, so a recall keeps
-// them and a language switch resolves against them, whichever renderer drew
-// the links.
-const sequences: readonly [Locale, string, string, string][] = [
-  [
-    EN,
-    'Can I download your CV?',
-    'What was your last answer?',
-    'And in German?',
-  ],
+// them, whichever renderer drew the links.
+const sequences: readonly [Locale, string, string][] = [
+  [EN, 'Can I download your CV?', 'What was your last answer?'],
   [
     DE,
     'Kann ich deinen Lebenslauf herunterladen?',
     'Was war deine letzte Antwort?',
-    'Und auf Englisch?',
   ],
 ];
 
-describe('an indexed download answer is recalled and switched like any other', () => {
+describe('an indexed download answer is recalled like any other', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const cases = (['index', 'local'] as const).flatMap((mode) =>
     sequences.map(([lang, ...rest]) => [mode, lang, ...rest] as const),
   );
-  it.each(cases)('%s %s: %s', async (mode, lang, first, recall, switchTo) => {
+  it.each(cases)('%s %s: %s', async (mode, lang, first, recall) => {
     const { window, ask, hrefs, gateway } = chat(lang, mode);
     try {
       const offered = hrefs(await ask(first));
       expect(offered.length).toBeGreaterThan(0);
       const afterFirst = gateway.length;
       expect(hrefs(await ask(recall))).toEqual(offered);
-      const target = lang === 'en' ? 'de' : 'en';
-      expect(hrefs(await ask(switchTo))).toEqual([CV_DOWNLOADS[target]]);
       expect(gateway).toHaveLength(afterFirst);
     } finally {
       await window.happyDOM.close();
@@ -167,7 +158,9 @@ describe('recall paraphrases', () => {
       const { window, ask, hrefs, gateway } = chat(lang);
       try {
         const files = hrefs(await ask(first));
-        expect(files).toEqual([CV_DOWNLOADS.en, CV_DOWNLOADS.de]);
+        expect(files).toEqual(
+          (lang === EN ? [EN, DE] : [DE, EN]).map((code) => CV_DOWNLOADS[code]),
+        );
         expect(hrefs(await ask(recall))).toEqual(files);
         expect(gateway).toEqual([]);
       } finally {

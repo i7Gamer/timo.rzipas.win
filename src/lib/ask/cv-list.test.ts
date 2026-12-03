@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { prepareQuestion } from '../../../services/ask/selection.ts';
 import { facts, normalize } from './catalog';
-import { resolveListOrdinal } from './list-ordinal';
+import { listedProjects, resolveListOrdinal } from './list-ordinal';
 import { approvedAnswer } from './reviewed-questions';
 
 const LIST = facts.find(({ id }) => id === 'cv-projects')!;
@@ -39,7 +39,7 @@ describe('questions about the projects the CV lists route to the inventory', () 
 });
 
 describe('an ordinal after the CV list names the project in display order', () => {
-  const history = (answer: string) => [{ question: 'x', answer }];
+  const LISTED = listedProjects(['cv-projects']);
   it.each([
     ['Tell me about the first one', 'en', 0],
     ['And the second one?', 'en', 1],
@@ -49,26 +49,42 @@ describe('an ordinal after the CV list names the project in display order', () =
     ['Und das zweite?', 'de', 1],
     ['Was ist mit dem dritten?', 'de', 2],
     ['Erzähl mir vom letzten', 'de', 3],
+    ['How about the last one?', 'en', 3],
+    ['Show me the first project', 'en', 0],
+    ['the second one?', 'en', 1],
+    ['Und das letzte?', 'de', 3],
+    ['Was ist mit dem vierten Projekt?', 'de', 3],
+    ['Zeig mir das erste', 'de', 0],
   ] as const)('%s', (question, locale, index) => {
-    const resolved = resolveListOrdinal(question, history(LIST.answer[locale]));
+    const resolved = resolveListOrdinal(question, LISTED);
     expect(resolved).toContain(ORDER[index]);
+  });
+
+  it.each([
+    'Which project did he build first?',
+    'Did he finish MySpeed first?',
+    'Which of them did he work on last?',
+    'What did Timo do first at Abacus?',
+    'Welches Projekt hat er zuerst gebaut?',
+    'Woran hat er zuletzt gearbeitet, dem ersten Projekt oder dem zweiten?',
+    'Hat er MySpeed als erstes fertiggestellt?',
+    'Which of them did he work on second to last?',
+  ])('%s is no whole-question pick', (question) => {
+    expect(resolveListOrdinal(question, LISTED)).toBeNull();
   });
 
   it('is null without a list before it, or for a question that is no ordinal', () => {
     expect(resolveListOrdinal('Tell me about the first one', [])).toBeNull();
     expect(
-      resolveListOrdinal('Tell me about the first one', history('Hello')),
+      resolveListOrdinal('Tell me about the first one', ['Tutto']),
     ).toBeNull();
-    expect(
-      resolveListOrdinal('What is Tutto?', history(LIST.answer.en)),
-    ).toBeNull();
+    expect(resolveListOrdinal('What is Tutto?', LISTED)).toBeNull();
   });
 
-  it('keeps the order the answer displayed, whatever it is', () => {
-    const reversed = 'Tutto, MySpeed, SpotifyTracker and Hearthcoil';
-    expect(resolveListOrdinal('the first one', history(reversed))).toContain(
-      'Tutto',
-    );
+  it('names no list from anything but the inventory fact', () => {
+    expect(listedProjects([])).toEqual([]);
+    expect(listedProjects(['tutto-modes'])).toEqual([]);
+    expect(listedProjects(['tutto-modes', 'cv-projects'])).toEqual(ORDER);
   });
 
   it.each([
@@ -83,6 +99,7 @@ describe('an ordinal after the CV list names the project in display order', () =
         {
           question: 'Which projects does the CV list?',
           answer: LIST.answer[locale],
+          claimIds: ['cv-projects'],
         },
       ]);
       const ids = [

@@ -20,6 +20,7 @@ import {
 } from '../../../tests/ask/approved-expectations';
 import { questionLocale, socialReply, unknownReply } from './conversation';
 import { corpusVersion } from './version';
+import { focusFactIds } from './turn-subject';
 import {
   findSiteContent,
   namesSiteSubject,
@@ -362,7 +363,7 @@ describe('Ask public page content', () => {
       setupAskWork(panel as unknown as HTMLElement);
       for (const [question, expected] of [
         ['projects?', 'Self-hosted Spotify'],
-        ['anything more?', 'or other projects?'],
+        ['anything more?', 'SpotifyTracker began as a fork'],
         ['Other projects', 'Hearthcoil'],
       ]) {
         panel.querySelector('textarea')!.value = question;
@@ -505,17 +506,21 @@ describe('Ask public page content', () => {
         vi.stubGlobal('document', window.document);
         window.document.documentElement.lang = 'en';
         const content = index();
-        content.pages.push(
-          extractPage(
-            '<main><h1>Projects</h1><p data-ask-overview>Self-hosted Spotify history for multiple users.</p></main>',
-            '/projects/',
-          ),
-        );
         const requests: string[] = [];
         const lookup = vi.fn<typeof fetch>(async (path, options) => {
           if (path === '/ask-content-en.json') return Response.json(content);
           const { question } = JSON.parse(String(options?.body));
           requests.push(question);
+          if (question === 'projects?')
+            return Response.json(
+              documentAnswer(
+                facts.filter(({ id }) => id === 'spotify-rewrite'),
+                'answer',
+                'local',
+                'en',
+                'fixture',
+              ),
+            );
           if (question === 'anything more?') {
             if (status !== 200) return new Response(null, { status });
             return Response.json({
@@ -535,7 +540,7 @@ describe('Ask public page content', () => {
         panel.dataset.messages = JSON.stringify({ wait: 'Looking...' });
         setupAskWork(panel as unknown as HTMLElement);
         for (const [prompt, answer] of [
-          ['projects?', 'Self-hosted Spotify'],
+          ['projects?', 'SpotifyTracker began as a fork'],
           [
             'anything more?',
             'Do you mean more about SpotifyTracker, or other projects?',
@@ -554,8 +559,8 @@ describe('Ask public page content', () => {
         }
         expect(requests).toEqual(
           choice === 'Other projects'
-            ? ['anything more?', choice]
-            : ['anything more?'],
+            ? ['projects?', 'anything more?', choice]
+            : ['projects?', 'anything more?'],
         );
       } finally {
         vi.unstubAllGlobals();
@@ -819,7 +824,11 @@ describe('Ask public page content', () => {
               question,
               locale,
               history: [
-                { question: initialQuestion, answer: abacus.answer.en },
+                {
+                  question: initialQuestion,
+                  answer: abacus.answer.en,
+                  claimIds: [abacus.id],
+                },
               ],
             }),
           }),
@@ -1000,6 +1009,56 @@ describe('Ask public page content', () => {
       }
     },
   );
+
+  it('sends the claim IDs of a reviewed answer with the follow-up', async () => {
+    const window = new Window();
+    try {
+      vi.stubGlobal('document', window.document);
+      window.document.documentElement.lang = 'en';
+      const lookup = vi.fn<typeof fetch>(async (path) =>
+        path === '/ask-content-en.json'
+          ? Response.json(index())
+          : Response.json(
+              documentAnswer(
+                [facts.find(({ id }) => id === 'about.cats')!],
+                'answer',
+                'index',
+                'en',
+                'fixture',
+              ),
+            ),
+      );
+      vi.stubGlobal('fetch', lookup);
+      window.document.body.innerHTML =
+        '<section data-mode="local" data-version="fixture"><div data-ask-result></div><form><textarea></textarea><button type="submit">Ask</button></form></section>';
+      const panel = window.document.querySelector('section')!;
+      panel.dataset.messages = JSON.stringify({ wait: 'Looking...' });
+      setupAskWork(panel as unknown as HTMLElement);
+      for (const [turn, prompt] of [
+        'Does Timo have pets?',
+        'Why does he like them so much?',
+      ].entries()) {
+        panel.querySelector('textarea')!.value = prompt;
+        panel.querySelector('form')!.dispatchEvent(new window.Event('submit'));
+        await vi.waitFor(() => {
+          expect(panel.querySelectorAll('[data-ask-reply]')).toHaveLength(
+            turn + 1,
+          );
+          expect(panel.querySelector('button')!.disabled).toBe(false);
+        });
+      }
+      const asked = lookup.mock.calls
+        .filter(([path]) => path === '/api/ask')
+        .map(([, init]) => JSON.parse(String(init?.body)));
+      expect(asked.at(-1)).toMatchObject({
+        question: 'Why does he like them so much?',
+        history: [{ claimIds: ['about.cats'] }],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      window.close();
+    }
+  });
 
   it.each([
     ['en', 'de', 'Woran arbeitet Timo gerade?', 'Stand 24. November 2026'],
@@ -2464,7 +2523,8 @@ describe('Ask public page content', () => {
       );
       const lookup = fakeFetch.mock.calls.find(([path]) => path === '/api/ask');
       expect(JSON.parse(String(lookup?.[1]?.body))).toMatchObject({
-        question: 'who funded it? (SpotifyTracker)',
+        question: 'who funded it?',
+        focusIds: focusFactIds('/projects/spotify-stats-tracker/'),
         history: expect.arrayContaining([
           { question: 'yo what up?', answer: expect.stringContaining('Timo') },
           {

@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { isChatHistory } from './history';
 import {
   historyTurns,
   parseQuestionSet,
@@ -124,6 +126,8 @@ describe('history turns', () => {
       {
         question: 'Was ist SpotifyTracker?',
         answer: rewrite.answer.de + ' ' + python.answer.de,
+        // The browser sends the presented claims with every turn.
+        claimIds: ['spotify-rewrite', 'spotify-python'],
       },
     ]);
   });
@@ -131,4 +135,28 @@ describe('history turns', () => {
   it('returns no turns without history', () => {
     expect(historyTurns(undefined, 'en')).toEqual([]);
   });
+
+  it.each(['dev-questions', 'final-questions'])(
+    'sends every %s history as a valid chat history, with claim IDs',
+    (file) => {
+      const fixtures = parseQuestionSet(
+        JSON.parse(
+          readFileSync(
+            new URL(`../../../tests/ask/${file}.json`, import.meta.url),
+            'utf8',
+          ),
+        ),
+        file,
+      ).filter(({ history }) => history?.length);
+      expect(fixtures.length).toBeGreaterThan(0);
+      for (const { id, history, locale } of fixtures) {
+        const turns = historyTurns(history, locale);
+        expect(isChatHistory(turns), id).toBe(true);
+        expect(
+          turns.every(({ claimIds }) => claimIds?.length),
+          id,
+        ).toBe(true);
+      }
+    },
+  );
 });

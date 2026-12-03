@@ -83,7 +83,11 @@ describe('a language switch in the chat', () => {
         };
         const first = await ask(question);
         const [next] = topicMoreIds('more', [
-          { question: 'why hire timo', answer: first.textContent! },
+          {
+            question: 'why hire timo',
+            answer: first.textContent!,
+            claimIds: ['abacus-workflow', 'stadler-vpn', 'spotify-python'],
+          },
         ])!;
         const reply = await ask(more);
         const expectedText = facts.find(({ id }) => id === next)!.answer[

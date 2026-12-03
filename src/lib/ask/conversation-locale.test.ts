@@ -34,6 +34,26 @@ describe('questionLocale', () => {
     ).toEqual([]);
   });
   it.each([
+    ['Was Timo employed at Stadler?', 'de', 'en'],
+    ['Was Timo working at Abacus in 2020?', 'de', 'en'],
+    ['Explain the homelab', 'de', 'en'],
+    ['Describe how MySpeed works', 'de', 'en'],
+    ['List his projects', 'de', 'en'],
+    ['Give an overview of Tutto', 'de', 'en'],
+    ['Summarize the Stadler job', 'de', 'en'],
+    ['Erkläre das Homelab', 'en', 'de'],
+    ['Beschreibe, wie MySpeed funktioniert', 'en', 'de'],
+    ['Liste seine Projekte auf', 'en', 'de'],
+    ['Nenne die Projekte aus dem Lebenslauf', 'en', 'de'],
+    ['Gib mir einen Überblick über Tutto', 'en', 'de'],
+    ['Fasse die Stelle bei Stadler zusammen', 'en', 'de'],
+  ] as const)(
+    'a plain %s question is answered in its own language, not the page language',
+    (question, page, expected) => {
+      expect(questionLocale(question, page)).toBe(expected);
+    },
+  );
+  it.each([
     ['Pitch about Timo', 'de', 'en'],
     ['Write me an introduction about Timo', 'de', 'en'],
     ['Stell Timo kurz vor', 'en', 'de'],

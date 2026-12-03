@@ -186,7 +186,11 @@ describe('choices in the chat', () => {
       const panel = chatPanel(window) as unknown as HTMLElement;
       const reply = await submit(window, panel, 'Is he left-handed?');
       expect(reply.textContent).toBe('Offline.');
-      expect(actionLabels(panel)).toEqual([...TOPIC_PROMPTS.en]);
+      // Retry comes first, the topics follow it.
+      expect(
+        panel.querySelector('[data-ask-actions] [data-ask-retry]'),
+      ).not.toBeNull();
+      expect(actionLabels(panel).slice(1)).toEqual([...TOPIC_PROMPTS.en]);
     } finally {
       await window.happyDOM.close();
     }

@@ -38,15 +38,17 @@ const FIELD_ERROR: Record<Locale, RegExp> = {
   en: /^Enter a question of 1–500 characters\.$/,
   de: /^Gib eine Frage mit 1–500 Zeichen ein\.$/,
 };
-const FILE_REQUEST: Record<Locale, { question: string; file: Locale }> = {
-  en: { question: 'Download the English CV', file: 'en' },
-  de: { question: 'Lade den deutschen Lebenslauf herunter', file: 'de' },
+const FILE_REQUEST: Record<Locale, { question: string; files: Locale[] }> = {
+  en: { question: 'Download the English CV', files: ['en', 'de'] },
+  de: {
+    question: 'Lade den deutschen Lebenslauf herunter',
+    files: ['de', 'en'],
+  },
 };
 /**
- * One unfamiliar paraphrase per document intent, asked in the real browser:
- * a plain acquisition, an exclusion, and a question about the CV's contents.
- * Files are local actions (no gateway request); the content question gets the
- * reviewed fact and no download.
+ * Any turn that mentions the CV offers BOTH files, the named edition (else the
+ * page's) first, as links only. A content question is still answered by the
+ * reviewed fact; file-only turns make no gateway request.
  */
 const INTENT_PHRASES: Record<
   Locale,
@@ -54,20 +56,15 @@ const INTENT_PHRASES: Record<
 > = {
   en: [
     { question: 'Can I have your CV as a PDF?', files: ['en', 'de'] },
-    { question: 'Send me the CV, but not the German one', files: ['en'] },
+    { question: 'Send me the CV in German', files: ['de', 'en'] },
     {
       question: 'Which languages are listed on Timo’s CV?',
-      files: [],
+      files: ['en', 'de'],
       answer: 'C1 (Cambridge CAE)',
     },
     {
       question: 'Give me the German CV and tell me which languages are in it',
-      files: ['de'],
-      answer: 'C1 (Cambridge CAE)',
-    },
-    {
-      question: "Don't send me your CV. Which languages do you speak?",
-      files: [],
+      files: ['de', 'en'],
       answer: 'C1 (Cambridge CAE)',
     },
   ],
@@ -76,30 +73,21 @@ const INTENT_PHRASES: Record<
       question: 'Kann ich deinen Lebenslauf als PDF haben?',
       files: ['de', 'en'],
     },
-    {
-      question: 'Schick mir deinen Lebenslauf, aber nicht den deutschen',
-      files: ['en'],
-    },
+    { question: 'Schick mir den Lebenslauf auf Englisch', files: ['en', 'de'] },
     {
       question: 'Welche Sprachen stehen im Lebenslauf?',
-      files: [],
+      files: ['de', 'en'],
       answer: 'Niveau C1 (Cambridge CAE)',
     },
     {
       question:
         'Gib mir den deutschen Lebenslauf und sag mir, welche Sprachen darin stehen',
-      files: ['de'],
-      answer: 'Niveau C1 (Cambridge CAE)',
-    },
-    {
-      question:
-        'Schick mir deinen Lebenslauf nicht. Welche Sprachen sprichst du?',
-      files: [],
+      files: ['de', 'en'],
       answer: 'Niveau C1 (Cambridge CAE)',
     },
   ],
 };
-/** A2 and A3: the CV inventory and an unavailable edition, both file-only. */
+/** The CV inventory and an unavailable edition: both files, no gateway. */
 const CV_ANSWERS: Record<
   Locale,
   { question: string; contains: RegExp; files: Locale[] }[]
@@ -108,24 +96,24 @@ const CV_ANSWERS: Record<
     {
       question: 'Which projects are listed on your CV?',
       contains: /SpotifyTracker/,
-      files: [],
+      files: ['en', 'de'],
     },
     {
       question: 'Send me the CV in Swedish',
       contains: /English and German only/,
-      files: [],
+      files: ['en', 'de'],
     },
   ],
   de: [
     {
       question: 'Welche Projekte stehen in deinem Lebenslauf?',
       contains: /SpotifyTracker/,
-      files: [],
+      files: ['de', 'en'],
     },
     {
       question: 'Schick mir den Lebenslauf auf Schwedisch',
       contains: /nur auf Englisch und Deutsch/,
-      files: [],
+      files: ['de', 'en'],
     },
   ],
 };
@@ -148,28 +136,39 @@ const FIRST_OF_LIST: Record<Locale, string> = {
   en: 'Tell me about the first one',
   de: 'Erzähl mir vom ersten',
 };
-/** V3: editions after one that does not exist, and a rejected edition. */
+/** V3: no wording excludes a file and an unknown edition still gets both. */
 const EDITION_TURNS: Record<Locale, { turns: string[]; files: Locale[] }[]> = {
   en: [
-    { turns: ['Send me the Basque CV', 'German?'], files: ['de'] },
+    { turns: ['Send me the Basque CV'], files: ['en', 'de'] },
     {
       turns: ["I don't want the German CV, but please send me the English CV"],
-      files: ['en'],
+      files: ['de', 'en'],
     },
   ],
   de: [
-    {
-      turns: ['Schick mir den baskischen Lebenslauf', 'Deutsch?'],
-      files: ['de'],
-    },
+    { turns: ['Schick mir den baskischen Lebenslauf'], files: ['de', 'en'] },
     {
       turns: [
         'Ich möchte nicht den deutschen Lebenslauf, aber schick mir bitte den englischen',
       ],
-      files: ['en'],
+      files: ['de', 'en'],
     },
   ],
 };
+/** G1: an ordinal inside a longer question never picks a list entry. */
+const ORDINAL_INSIDE: Record<Locale, string> = {
+  en: 'Which project did he build first?',
+  de: 'Welches Projekt hat er zuerst gebaut?',
+};
+/** G1: a plain question in the other language than the page is answered in its own. */
+const OTHER_LANGUAGE_QUESTION: Record<
+  Locale,
+  { question: string; reply: RegExp }
+> = {
+  en: { question: 'Erkläre das Homelab', reply: /Homelab|Server|Proxmox/i },
+  de: { question: 'Explain the homelab', reply: /homelab|server|proxmox/i },
+};
+const TYPED_QUESTION = HOSTING_QUESTION;
 const WAITING = /(?:…|\.\.\.)$/;
 const SERVICE_UNAVAILABLE = 503;
 const INDEX_FILE = /\/ask-content-[a-z]+\.json/;
@@ -295,7 +294,7 @@ describe.skipIf(!enabled).each(MOTIONS)(
             expect(CHUNK.test((await chunk).url())).toBe(true);
             const input = panel.locator('textarea');
             await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
-            const { question, file } = FILE_REQUEST[locale];
+            const { question, files } = FILE_REQUEST[locale];
             await input.fill(question);
             await input.press('Enter');
             const downloads = panel.locator('[data-ask-result] a[download]');
@@ -304,7 +303,7 @@ describe.skipIf(!enabled).each(MOTIONS)(
               await downloads.evaluateAll((links) =>
                 links.map((link) => link.getAttribute('href')),
               ),
-            ).toEqual([CV_DOWNLOADS[file]]);
+            ).toEqual(files.map((file) => CV_DOWNLOADS[file]));
             expect(
               requests.filter((url) => new URL(url).pathname === GATEWAY),
             ).toEqual([]);
@@ -444,6 +443,7 @@ describe.skipIf(!enabled).each(MOTIONS)(
         return {
           context,
           requests,
+          lang: await reply.getAttribute('lang'),
           text: await reply.innerText(),
           hrefs: await reply
             .locator('a[href]')
@@ -468,6 +468,76 @@ describe.skipIf(!enabled).each(MOTIONS)(
       );
 
       it(
+        'G1 an ordinal inside a longer question does not pick a project',
+        async () => {
+          const result = await converse([
+            CV_ANSWERS[locale][0].question,
+            ORDINAL_INSIDE[locale],
+          ]);
+          try {
+            expect(result.text).not.toMatch(
+              /Tell me about Hearthcoil|Erzähl mir von Hearthcoil/,
+            );
+          } finally {
+            await result.context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'G1 a plain question in the other language is answered in that language',
+        async () => {
+          const { question, reply } = OTHER_LANGUAGE_QUESTION[locale];
+          const result = await converse([question]);
+          try {
+            expect(result.text).toMatch(reply);
+            expect(result.lang).toBe(locale === 'en' ? 'de' : 'en');
+          } finally {
+            await result.context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'G1 a failed content index keeps the typed question and Retry re-asks it',
+        async () => {
+          const { context, page } = await open(locale, motion);
+          try {
+            let status = SERVICE_UNAVAILABLE;
+            await page.route(INDEX_FILE, (route) =>
+              status === OK
+                ? route.continue()
+                : route.fulfill({ status, body: '' }),
+            );
+            const panel = page.locator(PANEL);
+            await panel.locator('summary.ask-summary').first().click();
+            const input = panel.locator('textarea');
+            await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
+            await input.fill(TYPED_QUESTION[locale]);
+            await input.press('Enter');
+            await panel.locator(RETRY).waitFor({ timeout: SETTLE_MS });
+            expect(await input.inputValue()).toBe(TYPED_QUESTION[locale]);
+            status = OK;
+            await panel.locator(RETRY).click();
+            await expect
+              .poll(
+                () => panel.locator('[data-ask-reply]').last().innerText(),
+                { timeout: SETTLE_MS },
+              )
+              .not.toMatch(/^$/);
+            await expect
+              .poll(() => panel.locator(RETRY).count(), { timeout: SETTLE_MS })
+              .toBe(0);
+          } finally {
+            await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
         'V2 "the first one" after the CV project list is Hearthcoil',
         async () => {
           const result = await converse([
@@ -486,7 +556,7 @@ describe.skipIf(!enabled).each(MOTIONS)(
       );
 
       it.each(EDITION_TURNS[locale])(
-        'V3 editions: $turns',
+        'V3 both files, no exclusion: $turns',
         async ({ turns, files }) => {
           const result = await converse(turns);
           try {

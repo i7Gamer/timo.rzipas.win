@@ -1,6 +1,9 @@
-import { normalize } from './catalog.ts';
+import { facts, normalize } from './catalog.ts';
 
 export const MAX_HISTORY_BYTES = 2_000;
+/** The most catalogue facts one presented turn may name. */
+export const MAX_TURN_CLAIMS = 12;
+const KNOWN_FACT_IDS: ReadonlySet<string> = new Set(facts.map(({ id }) => id));
 const RECENT_TURNS = 2;
 const EXCERPT_LENGTH = 240;
 const encoder = new TextEncoder();
@@ -13,6 +16,11 @@ const filler = new Set(
 export interface ChatTurn {
   question: string;
   answer: string;
+  /**
+   * The catalogue facts the turn presented, in display order. This is the
+   * subject a follow-up carries; the answer text is never searched for it.
+   */
+  claimIds?: string[];
 }
 
 export const greeting =
@@ -144,9 +152,10 @@ export function selectChatHistory(
   let size = bytes([]);
   for (const { turn, index } of priority) {
     const available = MAX_HISTORY_BYTES - size - Number(selected.size > 0);
-    const entry = {
+    const entry: ChatTurn = {
       question: excerpt(turn.question, query),
       answer: excerpt(turn.answer, query),
+      ...(turn.claimIds ? { claimIds: turn.claimIds } : {}),
     };
     const length = bytes(entry);
     if (length <= available) {
@@ -231,18 +240,35 @@ export function recallChat<T extends TaggedTurn>(question: string, turns: T[]) {
     : null;
 }
 
+/**
+ * The IDs of a reply's claims that a chat history may carry: catalogue facts
+ * only (a local pet answer has none), unique, at most MAX_TURN_CLAIMS.
+ */
+export function presentedClaimIds(claims: readonly { id: string }[]) {
+  return [...new Set(claims.map(({ id }) => id))]
+    .filter((id) => KNOWN_FACT_IDS.has(id))
+    .slice(0, MAX_TURN_CLAIMS);
+}
+
+/** Known catalogue fact IDs, unique, at most MAX_TURN_CLAIMS. */
+export function isClaimIds(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_TURN_CLAIMS &&
+    new Set(value).size === value.length &&
+    value.every((id) => typeof id === 'string' && KNOWN_FACT_IDS.has(id))
+  );
+}
+
 export function isChatHistory(value: unknown): value is ChatTurn[] {
   return (
     Array.isArray(value) &&
     bytes(value) <= MAX_HISTORY_BYTES &&
     value.every((entry: unknown) => {
-      if (
-        !entry ||
-        typeof entry !== 'object' ||
-        Object.keys(entry).length !== 2
-      )
-        return false;
-      const { question, answer } = entry as Partial<ChatTurn>;
+      if (!entry || typeof entry !== 'object') return false;
+      const { question, answer, claimIds, ...extra } = entry as ChatTurn;
+      if (Object.keys(extra).length) return false;
+      if ('claimIds' in entry && !isClaimIds(claimIds)) return false;
       return [question, answer].every(
         (text) =>
           typeof text === 'string' &&

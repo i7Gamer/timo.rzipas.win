@@ -38,13 +38,8 @@ import {
   type ReviewedCompoundClause,
   WORK_EXPERIENCE_IDS,
 } from '../../src/lib/ask/reviewed-questions.ts';
-import {
-  lastSubstantiveTurn,
-  refersBack,
-  subjectChange,
-  type ChatTurn,
-} from '../../src/lib/ask/history.ts';
-import { resolveListOrdinal } from '../../src/lib/ask/list-ordinal.ts';
+import type { ChatTurn } from '../../src/lib/ask/history.ts';
+import { resolveTurn } from '../../src/lib/ask/turn-subject.ts';
 import {
   asksDetail,
   statesAskedDetail,
@@ -443,12 +438,13 @@ const ADDED_CANDIDATES = 2;
 export function clauseShortlist(
   question: string,
   history: readonly ChatTurn[] = [],
+  focusIds: readonly string[] = [],
 ) {
   const whole = shortlist(question);
   if (!whole.length) return whole;
   const queries = retrievalQueries(
     questionClauses(question),
-    carriedSubject(normalize(question), history),
+    carriedSubject(question, history, focusIds),
   );
   const lists = queries.map(shortlist);
   const added = new Map<string, Fact>();
@@ -488,12 +484,23 @@ function prepareExactQuestion(
   locale: Locale,
   history: readonly ChatTurn[] = [],
   boundedOnly = false,
+  focusIds: readonly string[] = [],
 ): ReturnType<typeof prepareExactQuestionOf> {
-  // "Tell me about the first one" after a displayed list names that entry.
-  const last = lastSubstantiveTurn(history);
-  const picked = last && resolveListOrdinal(question, [last]);
-  if (picked) return prepareExactQuestion(picked, locale, [], boundedOnly);
-  return prepareExactQuestionOf(question, locale, history, boundedOnly);
+  // "Tell me about the first one" after a displayed list names that entry; a
+  // bare year ("und 2016?") asks the previous question for that year.
+  const resolved = resolveTurn(history, question, focusIds);
+  const restated =
+    resolved.kind === 'pick'
+      ? resolved.question
+      : resolved.kind === 'same' && resolved.restated;
+  if (restated) return prepareExactQuestion(restated, locale, [], boundedOnly);
+  return prepareExactQuestionOf(
+    question,
+    locale,
+    history,
+    boundedOnly,
+    focusIds,
+  );
 }
 
 function prepareExactQuestionOf(
@@ -501,6 +508,7 @@ function prepareExactQuestionOf(
   locale: Locale,
   history: readonly ChatTurn[] = [],
   boundedOnly = false,
+  focusIds: readonly string[] = [],
 ) {
   const terms = profileFollowUp(normalize(question), history);
   const unknown = documentAnswer([], 'unknown', 'index', locale, corpusVersion);
@@ -673,13 +681,32 @@ function prepareExactQuestionOf(
       semanticPool: [],
       retrievalRequired: true,
     };
-  const candidates = clauseShortlist(question, history);
+  const candidates = clauseShortlist(question, history, focusIds);
+  // A back-reference whose previous turn presented no fact has no resolved
+  // subject. Unless the question names a subject of its own (a specific
+  // fact matches), it may rank only within the topics of that turn's
+  // question and never searches the whole site: a global or broad-topic hit
+  // would answer another subject.
+  const turn = resolveTurn(history, question, focusIds);
+  if (
+    turn.kind === 'same' &&
+    !turn.claimIds.length &&
+    candidates.every(isTopicCandidate)
+  ) {
+    const pool = followUpPool(question, history, focusIds);
+    return {
+      fallback: unknown,
+      candidates: [],
+      semanticPool: pool,
+      allowBroadSearch: false,
+    };
+  }
   const semanticPool = candidates.length ? [] : topicPool(terms);
   return {
     fallback: unknown,
     candidates,
     semanticPool,
-    rescuePool: rescuePool(question, terms, candidates, history),
+    rescuePool: rescuePool(question, terms, candidates, history, focusIds),
     allowBroadSearch: !candidates.length && !semanticPool.length,
   };
 }
@@ -736,10 +763,14 @@ function rescuePool(
   terms: string,
   candidates: readonly Fact[],
   history: readonly ChatTurn[] = [],
+  focusIds: readonly string[] = [],
 ): RescueClause[] {
   if (!candidates.length) return [];
   const clauses = questionClauses(question);
-  const subjects = retrievalQueries(clauses, carriedSubject(terms, history));
+  const subjects = retrievalQueries(
+    clauses,
+    carriedSubject(question, history, focusIds),
+  );
   const queries = subjects.length
     ? subjects
     : clauses.length > 1
@@ -775,8 +806,15 @@ export function prepareBoundedQuestion(
   question: string,
   locale: Locale,
   history: readonly ChatTurn[] = [],
+  focusIds: readonly string[] = [],
 ) {
-  const prepared = prepareExactQuestion(question, locale, history, true);
+  const prepared = prepareExactQuestion(
+    question,
+    locale,
+    history,
+    true,
+    focusIds,
+  );
   const compound = prepareMixedCompound(question, prepared.fallback);
   return {
     ...prepared,
@@ -813,45 +851,51 @@ function topicPool(terms: string) {
  * is ranked within the topics of the last substantive turn. Independent
  * questions and explicit subject changes keep the broad search.
  */
-function followUpPool(terms: string, history: readonly ChatTurn[]) {
-  const subject = referencedSubject(terms, history);
+function followUpPool(
+  question: string,
+  history: readonly ChatTurn[],
+  focusIds: readonly string[] = [],
+) {
+  const subject = referencedSubject(question, history, focusIds);
   return subject ? topicPool(subject) : [];
 }
 
 /**
- * The normalized last substantive turn a follow-up refers back to, or
- * undefined for independent questions and explicit subject changes.
+ * The topics the last substantive turn presented (the sources of its claimed
+ * facts), else its question; empty for independent questions.
  */
-/**
- * The topics the last substantive turn's answer was about (the sources of
- * the facts it states), else its question; empty for independent questions.
- */
-function carriedSubject(terms: string, history: readonly ChatTurn[]) {
-  if (!refersBack(terms) || subjectChange.test(terms)) return '';
-  const last = lastSubstantiveTurn(history);
-  if (!last) return '';
-  const answer = normalize(last.answer);
-  const topics = facts
-    .filter(({ answer: text }) =>
-      Object.values(text).some((fact) => answer.includes(normalize(fact))),
-    )
-    .flatMap(({ sourceId }) => sources[sourceId].topics)
-    .join(' ');
-  return normalize(topics) || normalize(last.question);
+function carriedSubject(
+  question: string,
+  history: readonly ChatTurn[],
+  focusIds: readonly string[] = [],
+) {
+  const resolved = resolveTurn(history, question, focusIds);
+  return resolved.kind === 'same' ? resolved.subject : '';
 }
 
-function referencedSubject(terms: string, history: readonly ChatTurn[]) {
-  if (!refersBack(terms) || subjectChange.test(terms)) return;
-  const last = lastSubstantiveTurn(history);
-  return last && normalize(last.question + ' ' + last.answer);
+/** The last substantive turn's question and topics, for a question that leans on it. */
+function referencedSubject(
+  question: string,
+  history: readonly ChatTurn[],
+  focusIds: readonly string[] = [],
+) {
+  const resolved = resolveTurn(history, question, focusIds);
+  return resolved.kind === 'same' ? resolved.scope : undefined;
 }
 
 export function prepareQuestion(
   question: string,
   locale: Locale,
   history: readonly ChatTurn[] = [],
+  focusIds: readonly string[] = [],
 ) {
-  const exact = prepareExactQuestion(question, locale, history);
+  const exact = prepareExactQuestion(
+    question,
+    locale,
+    history,
+    false,
+    focusIds,
+  );
   const compound = prepareMixedCompound(question, exact.fallback);
   if (compound) {
     const ids = new Set(
@@ -873,7 +917,7 @@ export function prepareQuestion(
   const recovered =
     corrected === terms
       ? undefined
-      : prepareExactQuestion(corrected, locale, history);
+      : prepareExactQuestion(corrected, locale, history, false, focusIds);
   const ids = recovered?.fallback.claims.map(({ id }) => id) ?? [];
   const candidates = recovered?.candidates.length
     ? recovered.candidates
@@ -882,7 +926,7 @@ export function prepareQuestion(
     ? recovered.semanticPool
     : candidates.length
       ? []
-      : followUpPool(terms, history);
+      : followUpPool(question, history, focusIds);
   return {
     ...exact,
     compound,
@@ -1037,6 +1081,7 @@ export async function askModel(
   signal: AbortSignal,
   history?: readonly ChatTurn[],
   compound?: readonly ReviewedCompoundClause[],
+  focusIds: readonly string[] = [],
 ) {
   if (compound) {
     const pending = compound.filter(needsCompoundSelection);
@@ -1125,7 +1170,7 @@ export async function askModel(
   let additionalUnanswered = false;
   if (matches.length && clauses.length > 1) {
     const terms = normalize(question);
-    const subject = referencedSubject(terms, history ?? []);
+    const subject = referencedSubject(question, history ?? [], focusIds);
     const scope = subject ? terms + ' ' + subject : terms;
     const parts = reviewedCompoundClauses(clauses, scope);
     const scopes = clauseScopes(
@@ -1140,6 +1185,7 @@ export async function askModel(
             locale,
             history,
             true,
+            focusIds,
           ).fallback.claims.map(({ id }) => id),
           ...modelIds,
           ...matches

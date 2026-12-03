@@ -1,5 +1,5 @@
 # Provenance only: bakes the candidate's commit into both images' revision
-# label, which the release receipt reads by image ID. It adds nothing else; the
+# label, which the release checklist compares with /api/ask/health. It adds nothing else; the
 # ordinary deployment stays Ask-off. Layer it on the local smoke stack and set
 # GIT_REVISION to the full commit SHA in the same shell as `up --build`:
 #

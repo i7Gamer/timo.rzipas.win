@@ -8,7 +8,6 @@ import type { SelectFacts } from '../../../services/ask/selection.ts';
 import type { Locale } from '../../i18n';
 import { facts, normalize } from './catalog';
 import { planQuestion } from './clause-plan';
-import { cvUnavailableSwitch } from './cv-download';
 import { asksDetail } from './recorded-details';
 import { namesNoEvent } from './requested-attribute';
 import { approvedAnswer } from './reviewed-questions';
@@ -90,22 +89,17 @@ describe('A2/A3 plans make no model call', () => {
   it.each([
     ['Which projects are listed on your CV?', 'en'],
     ['Welche Projekte stehen in deinem Lebenslauf?', 'de'],
-  ] as const)('%s: the reviewed CV inventory, no file', (question, locale) => {
-    expect(approvedAnswer(normalize(question), question)?.ids).toEqual([
-      'cv-projects',
-    ]);
-    expect(planQuestion(question, locale).documents ?? []).toEqual([]);
-  });
-
-  it.each([
-    ['And in Swedish?', 'Send me the CV'],
-    ['Und auf Schwedisch?', 'Schick mir den Lebenslauf'],
-  ])('%s after a CV request: unavailable edition, no file', (follow, first) => {
-    const offered = planQuestion(first, 'en').documents ?? [];
-    expect(offered.length).toBeGreaterThan(0);
-    expect(cvUnavailableSwitch(follow, offered)).toBe(true);
-    expect(planQuestion(follow, 'en', offered).documents ?? []).toEqual([]);
-  });
+  ] as const)(
+    '%s: the reviewed CV inventory, both files offered',
+    (question, locale) => {
+      expect(approvedAnswer(normalize(question), question)?.ids).toEqual([
+        'cv-projects',
+      ]);
+      expect(planQuestion(question, locale).documents).toEqual(
+        locale === 'en' ? ['en', 'de'] : ['de', 'en'],
+      );
+    },
+  );
 });
 
 describe.skipIf(!built).each(LOCALES)('A4 against the %s tree', (tree) => {

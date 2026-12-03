@@ -46,6 +46,37 @@ describe('chat history', () => {
     expect(isChatHistory([old])).toBe(false);
   });
 
+  describe('claim IDs of a presented turn', () => {
+    const KNOWN = ['carini-dates', 'hearthcoil-game'];
+    const turn = { ...firstTurn, claimIds: KNOWN };
+    it('accepts known, unique catalogue fact IDs and keeps them when trimming', () => {
+      expect(isChatHistory([turn])).toBe(true);
+      expect(isChatHistory([{ ...firstTurn, claimIds: [] }])).toBe(true);
+      const filler = Array.from({ length: 10 }, (_, index) => ({
+        question: `Question ${index + 1}?`,
+        answer: 'Unrelated details. '.repeat(80),
+      }));
+      const kept = selectChatHistory([...filler, turn], 'And then?');
+      expect(kept.at(-1)?.claimIds).toEqual(KNOWN);
+      expect(isChatHistory(kept)).toBe(true);
+    });
+
+    it.each([
+      ['an unknown ID', ['no-such-fact']],
+      ['a repeated ID', ['carini-dates', 'carini-dates']],
+      ['a non-array', 'carini-dates'],
+      ['a non-string ID', [7]],
+      ['too many IDs', Array.from({ length: 13 }, () => 'carini-dates')],
+    ])('rejects %s', (_name, claimIds) => {
+      expect(isChatHistory([{ ...firstTurn, claimIds }])).toBe(false);
+    });
+
+    it('rejects any other extra key', () => {
+      expect(isChatHistory([{ ...turn, subject: 'Tutto' }])).toBe(false);
+      expect(isChatHistory([{ ...firstTurn, extra: 1 }])).toBe(false);
+    });
+  });
+
   it('recalls earlier questions and replies across both languages', () => {
     expect(recallChat('What did I ask first?', shortTurns)).toMatchObject({
       field: 'question',

@@ -67,14 +67,16 @@ export function questionLocale(question: string, fallback: Locale): Locale {
   // Let conversation state decide unless the word itself is a clear sentence cue.
   if (ambiguousShortFragment.test(text) && text !== 'work') return fallback;
   const leadingGerman =
-    /^(?:wann|wo|woher|wieso|weshalb|wozu|warum|woran|womit|wofuer|wie|wer|welche[nr]?|und|bietet|bieten|unterstuetzt|unterstuetzen|enthaelt|beinhaltet|betreibt|betreibst|nutzen|nutzte|verwendete|entwickelt|baute|nutzt|verwendet|verhindert|gib|gibt|gab|fanden|kostet|hat|hatte|hatten|haben|macht|ist|sind|war|wird|wurde|wurden|kann|kannst|spricht|sprichst|lebt|arbeitet|arbeitete|besitzt|studierte|studiert|laeuft|funktioniert|musste|muss)\b/u;
+    /^(?:wann|wo|woher|wieso|weshalb|wozu|warum|woran|womit|wofuer|wie|wer|welche[nr]?|und|bietet|bieten|unterstuetzt|unterstuetzen|enthaelt|beinhaltet|betreibt|betreibst|nutzen|nutzte|verwendete|entwickelt|baute|nutzt|verwendet|verhindert|gib|gibt|gab|fanden|kostet|hat|hatte|hatten|haben|macht|ist|sind|war|wird|wurde|wurden|kann|kannst|spricht|sprichst|lebt|arbeitet|arbeitete|besitzt|studierte|studiert|laeuft|funktioniert|musste|muss|erklaere|erklaer|beschreibe|beschreib|liste|nenne|nenn|vergleiche|fasse|zeig|erzaehle|erzaehl)\b/u;
   const leadingEnglish =
-    /^(?:what|which|where|when|who|why|how|can|could|did|do|does|is|are|were|would|will|has|have|tell|show|please|ignore|open)\b/u;
+    /^(?:what|which|where|when|who|why|how|can|could|did|do|does|is|are|were|would|will|has|have|tell|show|please|ignore|open|explain|describe|list|give|summari[sz]e|name|compare|outline|define)\b/u;
   const startsGerman = leadingGerman.test(text);
   const startsEnglish =
     leadingEnglish.test(text) && !/^open source\b/.test(text);
   if (startsGerman !== startsEnglish) return startsGerman ? 'de' : 'en';
   if (/^was (?:the|this|that|it|he|she|there)\b/.test(text)) return 'en';
+  // "Was Timo employed at Stadler?": a participle after the subject is English.
+  if (/^was [\p{L}\p{N}_-]+ \p{L}+(?:ed|ing)\b/u.test(text)) return 'en';
   // English past-tense questions invert the auxiliary and subject; a following
   // English article is a strong signal that "Was" is not German "what".
   if (/^was [\p{L}\p{N}_-]+ (?:a|an|the)\b/u.test(text)) return 'en';

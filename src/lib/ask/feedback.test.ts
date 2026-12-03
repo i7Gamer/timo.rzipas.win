@@ -6,11 +6,21 @@ import {
   prepareQuestion,
   type SelectFacts,
 } from '../../../services/ask/selection';
-import { selectChatHistory, type ChatTurn } from './history';
+import { presentedClaimIds, selectChatHistory, type ChatTurn } from './history';
 import { EXTENDED_PITCH_IDS, validateResult } from './catalog';
 import { careerAnchorIndex } from './career';
 import { corpusVersion } from './version';
 import { questionClauses } from './reviewed-questions';
+
+/** A presented turn: the answer text and the catalogue facts it showed. */
+const shown = (
+  question: string,
+  claims: readonly { id: string; text: string }[],
+): ChatTurn => ({
+  question,
+  answer: claims.map(({ text }) => text).join(' '),
+  claimIds: presentedClaimIds(claims),
+});
 
 let gateway: Server | undefined;
 let port = 0;
@@ -277,9 +287,7 @@ describe('portfolio Ask feedback regressions', () => {
       await open();
       const question = 'What do you work on at Abacus?';
       const initial = (await ask(question)).body;
-      const history = [
-        { question, answer: initial.claims!.map(({ text }) => text).join(' ') },
-      ];
+      const history = [shown(question, initial.claims!)];
       expect((await ask(followUp, 'en', history)).body).toMatchObject({
         status: 'answer',
         claims: [{ id: 'abacus-tests' }],
@@ -292,7 +300,7 @@ describe('portfolio Ask feedback regressions', () => {
     const question = 'summary of his CV';
     const initial = (await ask(question)).body;
     const expanded = await ask('longer sumamry please', 'en', [
-      { question, answer: initial.claims!.map(({ text }) => text).join(' ') },
+      shown(question, initial.claims!),
       { question: 'thanks', answer: 'You’re welcome!' },
     ]);
     expect(expanded.body).toMatchObject({ status: 'answer', mode: 'index' });
@@ -325,7 +333,7 @@ describe('portfolio Ask feedback regressions', () => {
     const question = 'sumamrize all projects';
     const initial = (await ask(question)).body;
     const followUp = await ask('longer summary please', 'en', [
-      { question, answer: initial.claims!.map(({ text }) => text).join(' ') },
+      shown(question, initial.claims!),
     ]);
     expect(followUp.body).toMatchObject({ status: 'answer', mode: 'index' });
     expect(followUp.body.claims).toEqual(
@@ -367,9 +375,7 @@ describe('portfolio Ask feedback regressions', () => {
       }));
       await open({ local: true, summarize });
       const initial = (await ask(question, locale)).body.claims!;
-      const history = [
-        { question, answer: initial.map(({ text }) => text).join(' ') },
-      ];
+      const history = [shown(question, initial)];
       const expanded = (await ask(followUp, locale, history)).body;
       expect(expanded).toMatchObject({ status: 'answer', mode: 'local' });
       expect(validateResult(expanded, locale, corpusVersion)).toEqual(expanded);
@@ -491,14 +497,7 @@ describe('portfolio Ask feedback regressions', () => {
         ],
       });
       expect(
-        (
-          await ask(followUp, locale, [
-            {
-              question,
-              answer: first.claims!.map(({ text }) => text).join(' '),
-            },
-          ])
-        ).body,
+        (await ask(followUp, locale, [shown(question, first.claims!)])).body,
       ).toMatchObject({
         status: 'answer',
         claims: [
@@ -773,7 +772,7 @@ describe('portfolio Ask feedback regressions', () => {
     await open();
     const question = 'What do you work on at Abacus?';
     const initial = await ask(question);
-    const anchor = { question, answer: initial.body.claims![0].text };
+    const anchor = shown(question, [initial.body.claims![0]]);
     const followUp = 'Tell me more';
     const turns = [
       anchor,
@@ -857,16 +856,11 @@ describe('portfolio Ask feedback regressions', () => {
       await open();
       const initial = await ask(question);
       expect(initial.body.claims?.map(({ id }) => id)).toEqual([first]);
-      const history: ChatTurn[] = [
-        { question, answer: initial.body.claims![0].text },
-      ];
+      const history: ChatTurn[] = [shown(question, [initial.body.claims![0]])];
       for (const id of [next, later]) {
         const response = await ask('Tell me more', 'en', history);
         expect(response.body.claims?.map((claim) => claim.id)).toEqual([id]);
-        history.push({
-          question: 'Tell me more',
-          answer: response.body.claims![0].text,
-        });
+        history.push(shown('Tell me more', [response.body.claims![0]]));
       }
       const switched = await ask('Other roles', 'en', history);
       expect(switched.body.claims?.map(({ id }) => id)).toContain('tutoring');
@@ -926,10 +920,7 @@ describe('portfolio Ask feedback regressions', () => {
           expect(seen.has(id), `${question}: ${id}`).toBe(false);
           seen.add(id);
         }
-        history.push({
-          question,
-          answer: claims.map(({ text }) => text).join(' '),
-        });
+        history.push(shown(question, claims));
       }
       expect(seen).toContain('abacus-workflow');
       expect(seen).toContain('stadler-vpn');
@@ -965,10 +956,7 @@ describe('portfolio Ask feedback regressions', () => {
       const response = await ask(question, 'en', history);
       expect(response.body.status).toBe('answer');
       expect(response.body.claims?.map(({ id }) => id)).toEqual(expectedIds);
-      history.push({
-        question,
-        answer: response.body.claims!.map(({ text }) => text).join(' '),
-      });
+      history.push(shown(question, response.body.claims!));
     }
   });
 
@@ -1078,27 +1066,31 @@ describe('portfolio Ask feedback regressions', () => {
   });
 
   it('gives summaries more time without slowing direct questions or extending selection', async () => {
-    const deadline = vi.spyOn(AbortSignal, 'timeout');
+    const deadlines: number[] = [];
+    const clock = {
+      now: () => performance.now(),
+      after: (ms: number, fn: () => void) => {
+        deadlines.push(ms);
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+    };
     const summarize = vi.fn(async () => ({
       ids: ['portfolio-pitch', 'portfolio-project-inventory'],
     }));
     const select = vi.fn(async () => ({ status: 'answer', slots: [1] }));
-    try {
-      await open({ local: true, summarize, select });
-      expect((await ask('What languages does Timo speak?')).body).toMatchObject(
-        { mode: 'index' },
-      );
-      expect(deadline).not.toHaveBeenCalled();
-      expect((await ask('Which project used Flask?')).body).toMatchObject({
-        mode: 'local',
-      });
-      expect(
-        (await ask('nice summary of work and projects')).body,
-      ).toMatchObject({ mode: 'local' });
-      expect(deadline.mock.calls).toEqual([[6_000], [8_000]]);
-    } finally {
-      deadline.mockRestore();
-    }
+    await open({ local: true, summarize, select, clock });
+    expect((await ask('What languages does Timo speak?')).body).toMatchObject({
+      mode: 'index',
+    });
+    expect(deadlines).toEqual([]);
+    expect((await ask('Which project used Flask?')).body).toMatchObject({
+      mode: 'local',
+    });
+    expect((await ask('nice summary of work and projects')).body).toMatchObject(
+      { mode: 'local' },
+    );
+    expect(deadlines).toEqual([6_000, 8_000]);
   });
 
   it.each(['offline', 'invalid', 'late', 'index-only'] as const)(
@@ -1227,7 +1219,7 @@ describe('portfolio Ask feedback regressions', () => {
     expect(first.body.claims?.[0]?.id).toBe('hearthcoil-launcher-playtest');
     const next = await ask('Any more details?', 'en', [
       {
-        question,
+        ...shown(question, [first.body.claims![0]]),
         answer: first.body.claims![0].text.split(/(?<=[.!?])\s+/)[0],
       },
     ]);

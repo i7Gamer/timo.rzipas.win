@@ -6,7 +6,9 @@ import {
   sourceLink,
 } from './catalog.ts';
 import { acknowledgement, type ChatTurn } from './history.ts';
+import { listedProjects } from './list-ordinal.ts';
 import { moreQuestion, summaryOverviewIds } from './reviewed-questions.ts';
+import { shownFactIds } from './turn-subject.ts';
 
 export const PROJECTS_PATH = '/projects/';
 export const PROJECT_OVERVIEW_PATTERNS = [
@@ -48,12 +50,34 @@ export function projectChoice(id: string) {
     };
 }
 
-function mentionedProjects(answer: string) {
-  const text = ' ' + normalize(answer) + ' ';
+/** The showcase projects a question names. */
+function namedProjects(question: string) {
+  const text = ' ' + normalize(question) + ' ';
   return showcase.filter((project) =>
     [project.label, ...('aliases' in project ? project.aliases : [])].some(
       (name) => text.includes(' ' + normalize(name) + ' '),
     ),
+  );
+}
+
+const pageOf = (sourceId: Parameters<typeof sourceLink>[0]) =>
+  sourceLink(sourceId, 'en').href.split('#')[0];
+
+/**
+ * The showcase projects a turn presented: those whose page a presented fact
+ * comes from, and the projects of a displayed list.
+ */
+function presentedProjects(claimIds: readonly string[]) {
+  const pages = new Set(
+    facts
+      .filter(({ id }) => claimIds.includes(id))
+      .map(({ sourceId }) => pageOf(sourceId)),
+  );
+  const listed = listedProjects(claimIds);
+  return showcase.filter(
+    ({ id, label }) =>
+      listed.includes(label) ||
+      pages.has(pageOf(facts.find((fact) => fact.id === id)!.sourceId)),
   );
 }
 
@@ -71,9 +95,9 @@ export function projectFollowUp(terms: string, history: readonly ChatTurn[]) {
   if (otherProjects.test(anchor)) return { preserveSubjects: true as const };
   if (summaryOverviewIds(anchor) === PROJECT_OVERVIEW_IDS)
     return { listRequested: true as const };
-  const mentioned = mentionedProjects(root.answer);
+  const mentioned = presentedProjects(root.claimIds ?? []);
   if (!projectOverview.test(anchor)) {
-    const named = mentionedProjects(anchor);
+    const named = namedProjects(anchor);
     if (named.length === 1 && mentioned.some(({ id }) => id === named[0].id))
       return { overview: root, projectId: named[0].id };
     return;
@@ -88,21 +112,19 @@ export function projectCandidates(
 ) {
   const project = projectId && projectChoice(projectId);
   if (project) {
-    const covered = history.map(({ answer }) => normalize(answer));
+    const covered = shownFactIds(history);
     return facts
       .filter(
         (fact) =>
           fact.id !== project.id &&
-          sourceLink(fact.sourceId, 'en').href.split('#')[0] === project.href &&
-          !Object.values(fact.answer).some((answer) =>
-            covered.some((previous) => previous.includes(normalize(answer))),
-          ),
+          pageOf(fact.sourceId) === project.href.split('#')[0] &&
+          !covered.has(fact.id),
       )
       .slice(0, MAX_CLAIMS);
   }
   const covered = new Set(
-    history.flatMap(({ answer }) =>
-      mentionedProjects(answer).map(({ id }) => id),
+    history.flatMap(({ claimIds }) =>
+      presentedProjects(claimIds ?? []).map(({ id }) => id),
     ),
   );
   return showcase

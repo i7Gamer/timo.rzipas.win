@@ -11,6 +11,11 @@ const HIRE_IDS = ['abacus-workflow', 'stadler-vpn', 'spotify-python'];
 const text = (id: string, locale: 'en' | 'de' = 'en') =>
   facts.find((fact) => fact.id === id)!.answer[locale];
 const hireAnswer = HIRE_IDS.map((id) => text(id)).join(' ');
+const hireTurn = (question: string) => ({
+  question,
+  answer: hireAnswer,
+  claimIds: HIRE_IDS,
+});
 const nextHire = topicContinuation('why hire timo')!
   .filter((id) => !HIRE_IDS.includes(id))
   .slice(0, HIRE_IDS.length);
@@ -46,49 +51,43 @@ describe('social turns', () => {
 
 describe('the topic of an earlier answer', () => {
   it('is read from the reviewed facts it showed', () => {
-    expect(answerTopic(hireAnswer)).toBe('hire');
+    expect(answerTopic(HIRE_IDS)).toBe('hire');
   });
 
   it.each([
-    ['an unrelated answer', text('hearthcoil-game')],
-    ['a partial topic answer', text('abacus-workflow')],
-    ['', ''],
-  ])('is undefined for %s', (_label, answer) => {
-    expect(answerTopic(answer)).toBeUndefined();
+    ['an unrelated answer', ['hearthcoil-game']],
+    ['a partial topic answer', ['abacus-workflow']],
+    ['no facts', []],
+  ])('is undefined for %s', (_label, claimIds) => {
+    expect(answerTopic(claimIds)).toBeUndefined();
   });
 });
 
 describe('more after a topic answer, whatever came between', () => {
   it.each([
-    [
-      'a greeting before the question',
-      [{ question: 'Hi, why hire Timo?', answer: hireAnswer }],
-    ],
+    ['a greeting before the question', [hireTurn('Hi, why hire Timo?')]],
     [
       'thanks a lot',
       [
-        { question: 'why hire timo?', answer: hireAnswer },
+        hireTurn('why hire timo?'),
         { question: 'Thanks a lot', answer: 'You’re welcome!' },
       ],
     ],
     [
       'danke schön',
       [
-        { question: 'why hire timo?', answer: hireAnswer },
+        hireTurn('why hire timo?'),
         { question: 'Danke schön', answer: 'Gern!' },
       ],
     ],
-    [
-      'a topic the selector inferred',
-      [{ question: 'what makes him stand out?', answer: hireAnswer }],
-    ],
+    ['a topic the selector inferred', [hireTurn('what makes him stand out?')]],
   ])('continues the topic after %s', (_label, history) => {
     expect(topicMoreIds('any more reasons', history)).toEqual(nextHire);
   });
 });
 
 describe('the gateway without the site index', () => {
-  const history = [{ question: 'Why hire Timo?', answer: hireAnswer }];
+  const history = [hireTurn('Why hire Timo?')];
 
   it.each([
     ['Any more reasons?', 'en'],
@@ -103,11 +102,13 @@ describe('the gateway without the site index', () => {
   );
 
   it('abstains once the topic is exhausted', () => {
-    const shown = topicContinuation('why hire timo')!
-      .map((id) => text(id))
-      .join(' ');
+    const ids = topicContinuation('why hire timo')!;
     const prepared = prepareQuestion('more', 'en', [
-      { question: 'Why hire Timo?', answer: shown },
+      {
+        question: 'Why hire Timo?',
+        answer: ids.map((id) => text(id)).join(' '),
+        claimIds: ids.slice(0, 12),
+      },
     ]);
     expect(prepared.fallback.status).toBe('unknown');
     expect(prepared.candidates).toEqual([]);

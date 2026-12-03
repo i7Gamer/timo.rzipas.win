@@ -160,7 +160,9 @@ describe('more after several topics', () => {
     ['Lebenslauf und Freizeit', 'weitere details'],
   ])('continues the remaining topic after %j', (question, more) => {
     const first = topicFactIds(normalize(question))!;
-    const next = topicMoreIds(more, [{ question, answer: answerOf(first) }])!;
+    const next = topicMoreIds(more, [
+      { question, answer: answerOf(first), claimIds: [...first] },
+    ])!;
     expect(next.length).toBeGreaterThan(0);
     for (const id of first) expect(next).not.toContain(id);
     expect(
@@ -175,9 +177,15 @@ describe('more after several topics', () => {
 
   it('is exhausted only when every topic is', () => {
     const pools = ['cv', 'hobbies'].map((t) => topicContinuation(t)!);
-    const shown = answerOf([...new Set(pools.flat())]);
+    const ids = [...new Set(pools.flat())];
     expect(
-      topicMoreIds('more', [{ question: 'CV and hobbies', answer: shown }]),
+      topicMoreIds('more', [
+        {
+          question: 'CV and hobbies',
+          answer: answerOf(ids),
+          claimIds: ids.slice(0, 12),
+        },
+      ]),
     ).toEqual([]);
   });
 });

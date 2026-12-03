@@ -105,7 +105,10 @@ export function parseQuestionSet(
   });
 }
 
-/** Earlier turns as the browser sends them: each answer is its fact text. */
+/**
+ * Earlier turns as the browser sends them: each answer is its fact text and
+ * the turn names the facts it presented, in order, as `claimIds`.
+ */
 export function historyTurns(
   history: readonly HistoryEntry[] | undefined,
   locale: Locale,
@@ -115,5 +118,6 @@ export function historyTurns(
     answer: answerIds
       .map((id) => facts.find((fact) => fact.id === id)!.answer[locale])
       .join(' '),
+    claimIds: [...answerIds],
   }));
 }

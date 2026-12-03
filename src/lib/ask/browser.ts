@@ -2,11 +2,9 @@ import type { Locale } from '../../i18n';
 import {
   CLIENT_TIMEOUT,
   MAX_CLAIMS,
-  MAX_QUESTION,
   PET_SOURCE_PATH,
   exceedsQuestionLimit,
   documentAnswer,
-  exampleMatch,
   facts,
   extendedPitchLead,
   hasExtendedPitchClaims,
@@ -25,7 +23,6 @@ import {
   moreQuestion,
   pickSubject,
   removeChatPrefix,
-  resolveChoice,
   socialReply,
   subjectCorrection,
   unknownReply,
@@ -41,9 +38,7 @@ import {
 } from './site-content';
 import {
   acknowledgement,
-  findEarlierTurn,
-  lastSubstantiveTurn,
-  recallChat,
+  presentedClaimIds,
   selectChatHistory,
   subjectChange,
   type ChatTurn,
@@ -56,12 +51,11 @@ import {
   topicMoreIds,
   type AnswerChoice,
 } from './reviewed-questions';
-import { asksDateCheck, asksDetail } from './recorded-details';
-import { namesNoEvent } from './requested-attribute';
 import { TOPIC_PROMPTS } from './topics';
 import { CV_DOWNLOADS } from '../../data/cv';
 import { planQuestion } from './clause-plan';
-import { resolveListOrdinal } from './list-ordinal';
+import { focusFactIds } from './turn-subject';
+import { planTurn } from './turn-plan';
 import {
   careerAnchorIndex,
   careerFollowUpScope,
@@ -75,8 +69,6 @@ import {
 
 const SITE_CONTENT_TIMEOUT = 1_500;
 const SCROLL_TOLERANCE = 40;
-const earlierTopic =
-  /^(?:(?:go |going )?back to|zur(?:ue|ü)ck (?:zu|zum|zur))\s+([^,:;]+)(?:\s*[,;:]\s*(.+))?$/i;
 const spotifyPrompts = {
   en: ['What languages does it use?', 'How does it avoid duplicate plays?'],
   de: ['Welche Sprachen nutzt es?', 'Wie vermeidet es doppelte Wiedergaben?'],
@@ -111,15 +103,10 @@ const cvLead: Record<Locale, string> = {
   de: 'Hier ist der Lebenslauf:',
 };
 
-const cvNone: Record<Locale, string> = {
-  en: 'No matching file: your request rules out every available CV.',
-  de: 'Keine passende Datei: Die Anfrage schließt alle verfügbaren Lebensläufe aus.',
-};
-
-/** The CV exists in English and German only; another language gets no file. */
+/** The CV exists in English and German only; both files are still offered. */
 const cvUnavailable: Record<Locale, string> = {
-  en: 'No matching file: the CV exists in English and German only.',
-  de: 'Keine passende Datei: Den Lebenslauf gibt es nur auf Englisch und Deutsch.',
+  en: 'The CV exists in English and German only.',
+  de: 'Den Lebenslauf gibt es nur auf Englisch und Deutsch.',
 };
 
 function citation(href: string, label: string) {
@@ -210,15 +197,14 @@ export function setupAskWork(panel: HTMLElement) {
     localOnly: boolean;
     /** CV files the turn offered, by the file's language; never sent to a model. */
     documents: Locale[];
-    /** The turn was about the CV even if it offered no file (a missing edition). */
-    cvTurn?: boolean;
     /** Languages the question and answer were written in. */
     questionLang: string;
     answerLang: string;
   })[] = [];
   const replySubjects = new WeakMap<HTMLElement, SiteSubject[]>();
   const replyDocuments = new WeakMap<HTMLElement, Locale[]>();
-  const cvReplies = new WeakSet<HTMLElement>();
+  /** The catalogue facts a reply presented; the subject a follow-up carries. */
+  const replyClaims = new WeakMap<HTMLElement, string[]>();
   const mixedDocuments = new WeakMap<
     HTMLElement,
     { files: Locale[]; labelLocale: Locale; unavailable?: true }
@@ -316,6 +302,15 @@ export function setupAskWork(panel: HTMLElement) {
   };
   /** The question to offer again after the content index was unavailable. */
   let retryLine: string | undefined;
+  /**
+   * A temporary failure (limit, timeout, network) with nothing to show: keep
+   * the typed question in the input and offer Retry to ask it again.
+   */
+  const offerRetry = (reply: HTMLElement, text: string, line: string) => {
+    reply.textContent = text;
+    retryLine = line;
+    if (!input.value) input.value = line;
+  };
   // A missing index is an outage, not an absent fact: it never says "not found".
   const sayMissing = (
     reply: HTMLElement,
@@ -323,8 +318,7 @@ export function setupAskWork(panel: HTMLElement) {
     line: string,
   ) => {
     if (indexAvailable) return sayUnknown(reply);
-    reply.textContent = messages.offline;
-    retryLine = line;
+    offerRetry(reply, messages.offline, line);
   };
   const indexOnly = panel.dataset.mode === 'index';
   const canShowSiteImmediately = (answer: SiteAnswer) =>
@@ -389,6 +383,7 @@ export function setupAskWork(panel: HTMLElement) {
         : [];
     const topics =
       !suggestions.length && suggestTopics ? TOPIC_PROMPTS[locale] : [];
+    const retryButtons: HTMLButtonElement[] = [];
     if (retryLine) {
       const again = retryLine;
       const retry = document.createElement('button');
@@ -398,10 +393,10 @@ export function setupAskWork(panel: HTMLElement) {
       retry.setAttribute('data-ask-retry', '');
       retry.textContent = messages.retry;
       retry.addEventListener('click', () => submitPrompt(again));
-      actions.replaceChildren(retry);
-      return;
+      retryButtons.push(retry);
     }
     actions.replaceChildren(
+      ...retryButtons,
       ...(choices ?? (suggestions.length ? suggestions : topics)).map(
         (label) => {
           const action = document.createElement('button');
@@ -423,13 +418,9 @@ export function setupAskWork(panel: HTMLElement) {
     const mixed = mixedDocuments.get(reply);
     if (mixed) {
       mixedDocuments.delete(reply);
-      if (mixed.files.length)
-        showDocuments(reply, mixed.files, mixed.labelLocale);
-      else
-        addParagraph(
-          reply,
-          (mixed.unavailable ? cvUnavailable : cvNone)[mixed.labelLocale],
-        );
+      showDocuments(reply, mixed.files, mixed.labelLocale);
+      if (mixed.unavailable)
+        addParagraph(reply, cvUnavailable[mixed.labelLocale]);
     }
     const answer = answerText(reply)
       .replace(/[\s\p{Cc}]+/gu, ' ')
@@ -439,6 +430,9 @@ export function setupAskWork(panel: HTMLElement) {
       transcript.push({
         question: question.replace(/[\p{Cc}]/gu, ' ').toWellFormed(),
         answer,
+        ...(replyClaims.get(reply)?.length
+          ? { claimIds: replyClaims.get(reply) }
+          : {}),
         subjects: replySubjects.get(reply) ?? [],
         evidence: Array.from(
           reply.querySelectorAll('[data-ask-evidence] p'),
@@ -447,7 +441,6 @@ export function setupAskWork(panel: HTMLElement) {
         citations: citationsOf(reply),
         localOnly: reply.hasAttribute('data-ask-local-only'),
         documents: replyDocuments.get(reply) ?? [],
-        cvTurn: cvReplies.has(reply),
         questionLang: locale,
         answerLang: reply.lang || locale,
       });
@@ -466,6 +459,7 @@ export function setupAskWork(panel: HTMLElement) {
       sayUnknown(reply);
       return;
     }
+    replyClaims.set(reply, presentedClaimIds(result.claims));
     reply.textContent =
       result.status === 'partial' && !result.missing ? messages.partial : '';
     if (hasExtendedPitchClaims(result.claims))
@@ -544,6 +538,10 @@ export function setupAskWork(panel: HTMLElement) {
     const { status, sources, missing, lead, note } = answer;
     if (answer.localOnly) reply.setAttribute('data-ask-local-only', '');
     if (answer.choices) pendingChoices = answer.choices;
+    replyClaims.set(
+      reply,
+      presentedClaimIds((answer.claimIds ?? []).map((id) => ({ id }))),
+    );
     reply.replaceChildren();
     if (lead) addParagraph(reply, lead);
     const statusLine =
@@ -639,7 +637,6 @@ export function setupAskWork(panel: HTMLElement) {
       reply.append(link);
     }
     replyDocuments.set(reply, [...documents]);
-    cvReplies.add(reply);
   };
 
   const describedBy = input.getAttribute('aria-describedby') ?? '';
@@ -719,12 +716,7 @@ export function setupAskWork(panel: HTMLElement) {
     followLatest = true;
     const offeredChoices = pendingChoices;
     suggestTopics = false;
-    const plan = planQuestion(
-      line,
-      locale,
-      lastSubstantiveTurn(transcript)?.documents,
-      lastSubstantiveTurn(transcript)?.cvTurn,
-    );
+    const plan = planQuestion(line, locale);
     locale = plan.replyLocale;
     messages = locale === siteLocale ? siteMessages : otherMessages;
     clearInvalid();
@@ -779,34 +771,27 @@ export function setupAskWork(panel: HTMLElement) {
       });
     if (cvLocales && !plan.factQuestion) {
       pending = undefined;
-      addParagraph(
-        reply,
-        cvLocales.length
-          ? cvLead[locale]
-          : (plan.unavailable ? cvUnavailable : cvNone)[locale],
-      );
+      addParagraph(reply, cvLead[locale]);
       setSubjects([]);
       showDocuments(reply, cvLocales, locale);
+      if (plan.unavailable) addParagraph(reply, cvUnavailable[locale]);
       rememberReply(line, reply);
       return;
     }
 
     const spokenQuestion = removeChatPrefix(plan.factQuestion ?? line);
-    // "Tell me about the first one" after a displayed list names that entry.
-    const previousTurn = lastSubstantiveTurn(transcript);
-    const rawQuestion =
-      (previousTurn && resolveListOrdinal(spokenQuestion, [previousTurn])) ||
-      spokenQuestion;
-    const clicked = offeredChoices?.find(
-      ({ id, label }) => id === clickedChoice?.id && label === line,
-    );
+    const planned = planTurn({
+      transcript,
+      line,
+      spokenQuestion,
+      offeredChoices,
+      clickedChoice,
+      pending,
+    });
     clickedChoice = undefined;
-    const pickedIds =
-      clicked?.ids ??
-      (offeredChoices && resolveChoice(rawQuestion, offeredChoices));
-    if (pickedIds) {
-      pending = undefined;
-      const picked = pickedIds.flatMap((id) =>
+    pending = undefined;
+    if (planned.kind === 'choices') {
+      const picked = planned.ids.flatMap((id) =>
         facts.filter((fact) => fact.id === id),
       );
       showFacts(
@@ -816,8 +801,8 @@ export function setupAskWork(panel: HTMLElement) {
       rememberReply(line, reply);
       return;
     }
-    const recalled = recallChat(rawQuestion, transcript);
-    if (recalled) {
+    if (planned.kind === 'recall') {
+      const { recalled } = planned;
       reply.textContent =
         recalled.turn?.[recalled.field] ??
         (locale === 'de'
@@ -838,58 +823,39 @@ export function setupAskWork(panel: HTMLElement) {
         );
         if (recalled.turn.documents.length) setSubjects([]);
       }
+      // A recalled answer presents the same facts again.
+      if (recalled.turn?.claimIds && recalled.field === 'answer')
+        replyClaims.set(reply, recalled.turn.claimIds);
       if (recalled.turn?.subjects.length)
         rememberSubjects(reply, recalled.turn.subjects);
       if (recalled.turn?.localOnly)
         reply.setAttribute('data-ask-local-only', '');
-      pending = undefined;
       rememberReply(line, reply);
       return;
     }
-    const pivot = earlierTopic.exec(rawQuestion);
-    const earlier =
-      pivot &&
-      findEarlierTurn(
-        transcript.filter(({ subjects }) => subjects.length),
-        pivot[1],
-      );
-    if (earlier && !pivot?.[2]) {
+    if (planned.kind === 'earlier') {
+      const earlier = planned.turn;
       reply.textContent = earlier.answer;
       showCitations(reply, earlier.citations);
       reply.lang = earlier.answerLang;
       rememberSubjects(reply, earlier.subjects);
+      if (earlier.claimIds) replyClaims.set(reply, earlier.claimIds);
       if (earlier.localOnly) reply.setAttribute('data-ask-local-only', '');
-      pending = undefined;
       rememberReply(line, reply);
       return;
     }
-    let chosen = pending && pickSubject(rawQuestion, pending.subjects);
-    const projectListChosen = chosen?.href === PROJECTS_PATH;
-    const unresolved =
-      chosen && !projectListChosen ? pending?.question : undefined;
-    const choseSpelling = chosen && pending?.spelling;
-    pending = undefined;
-    // A detail question that names no event ("Wann war das?") asks about
-    // something already said; no page stands in for that answer.
-    const vagueDetail =
-      (asksDetail(normalize(line)) || asksDateCheck(normalize(line))) &&
-      namesNoEvent(normalize(line));
-    let question =
-      unresolved ??
-      (pivot?.[2]
-        ? earlier
-          ? pivot[2]
-          : pivot[2] + ' (' + pivot[1] + ')'
-        : (pivot?.[1] ?? rawQuestion));
-    const example = exampleMatch(question);
-    if (example) {
+    if (planned.kind === 'example') {
       showFacts(
         reply,
-        documentAnswer([example], 'answer', 'index', locale, version),
+        documentAnswer([planned.example], 'answer', 'index', locale, version),
       );
       rememberReply(line, reply);
       return;
     }
+    const { rawQuestion, choseSpelling, vagueDetail, pivot, earlier } = planned;
+    const projectListChosen = planned.projectListChosen;
+    let chosen = planned.chosen;
+    let question = planned.question;
 
     const controller = new AbortController();
     active = controller;
@@ -899,6 +865,7 @@ export function setupAskWork(panel: HTMLElement) {
     let pageAnswer: SiteAnswer | null = null;
     let focus: SiteSubject | undefined;
     let projectForClarification: ReturnType<typeof projectChoice>;
+    let focusIds: string[] = [];
     try {
       // Fetch the content for this build and language. Conversation state stays in this tab.
       const contentPath = '/ask-content-' + locale + '.json';
@@ -1109,11 +1076,9 @@ export function setupAskWork(panel: HTMLElement) {
           else sayMissing(reply, Boolean(index), line);
           return;
         }
-        const context = ' (' + focus.label + ')';
-        question =
-          [...(next ?? question)]
-            .slice(0, MAX_QUESTION - [...context].length)
-            .join('') + context;
+        // The chosen subject travels as its facts, not as text in the question.
+        focusIds = focusFactIds(focus.href);
+        question = next ?? question;
       } else {
         setSubjects([]);
 
@@ -1152,7 +1117,11 @@ export function setupAskWork(panel: HTMLElement) {
         return;
       }
       const history = selectChatHistory(
-        publicHistory.map(({ question, answer }) => ({ question, answer })),
+        publicHistory.map(({ question, answer, claimIds }) => ({
+          question,
+          answer,
+          ...(claimIds ? { claimIds } : {}),
+        })),
         question,
         isEmployerScope(careerFollowUp)
           ? careerAnchorIndex(publicHistory)
@@ -1167,6 +1136,7 @@ export function setupAskWork(panel: HTMLElement) {
           question,
           locale,
           ...(history.length ? { history } : {}),
+          ...(focusIds.length ? { focusIds } : {}),
         }),
         signal: AbortSignal.any([
           controller.signal,
@@ -1181,7 +1151,7 @@ export function setupAskWork(panel: HTMLElement) {
           showSite(reply, pageAnswer, focus, true);
           addParagraph(reply, messages.limited, 'text-muted');
         } else {
-          reply.textContent = messages.limited;
+          offerRetry(reply, messages.limited, line);
         }
         return;
       }
@@ -1204,7 +1174,7 @@ export function setupAskWork(panel: HTMLElement) {
         askProjectScope(reply, projectForClarification, question);
       else if (pageAnswer) showSite(reply, pageAnswer, focus, true);
       else {
-        reply.textContent = messages.offline;
+        offerRetry(reply, messages.offline, line);
         suggestTopics = true;
       }
     } finally {

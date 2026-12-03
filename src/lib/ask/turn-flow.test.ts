@@ -11,7 +11,6 @@ import {
   facts,
 } from './catalog';
 import { setupAskWork } from './browser';
-import { cvDownloadRequest } from './cv-download';
 import { questionLocale, socialReply } from './conversation';
 import { loadOnFirstOpen } from './lazy-load';
 import { TOPIC_PROMPTS } from './topics';
@@ -195,62 +194,12 @@ describe('a German verb-first question gets the German locale (AC-4)', () => {
   );
 });
 
-describe('an explicit CV request is a direct action (UX-1)', () => {
-  it.each([
-    ['Download the German CV', ['de']],
-    ['Gib mir den englischen Lebenslauf als PDF', ['en']],
-    ['Send me the English resume PDF', ['en']],
-    ['Lebenslauf auf Deutsch herunterladen', ['de']],
-    ['Download the CV in English and German', ['en', 'de']],
-    ['Beide Lebensläufe als PDF', ['en', 'de']],
-    ['Download both CVs', ['en', 'de']],
-  ] as const)('%s', (question, locales) => {
-    expect(cvDownloadRequest(question)).toEqual(locales);
-  });
-
-  it.each([
-    'Summarise the CV',
-    'What does the German CV say about Abacus?',
-    'Tell me about his education',
-    'CV download',
-    'cv',
-    'Does he speak German?',
-  ])('leaves %j to the ordinary route', (question) => {
-    expect(cvDownloadRequest(question)).toBeNull();
-  });
-
+describe('the CV files are reviewed catalogue files (UX-1)', () => {
   it('only offers reviewed catalogue files', () => {
     for (const file of Object.values(CV_DOWNLOADS))
       expect(catalogDownload(file)).toBe(file);
   });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it.each([
-    ['en', 'Download the German CV', ['de'], ['Download', 'German']],
-    ['de', 'Gib mir den englischen Lebenslauf als PDF', ['en'], ['Englisch']],
-    ['en', 'Download both CVs', ['en', 'de'], ['English', 'German']],
-  ] as const)(
-    'a %s page answers %j with the exact file and no request',
-    async (lang, question, locales, labels) => {
-      const window = new Window({ url: 'http://127.0.0.1:4511/' });
-      try {
-        const fetchMock = stubFetch(gatewayDown);
-        const panel = chatPanel(window, { lang });
-        const reply = await submit(window, panel, question);
-        const links = Array.from(reply.querySelectorAll('a[download]'));
-        expect(links.map((link) => link.getAttribute('href'))).toEqual(
-          locales.map((locale) => CV_DOWNLOADS[locale]),
-        );
-        for (const label of labels) expect(reply.textContent).toContain(label);
-        expect(fetchMock).not.toHaveBeenCalled();
-      } finally {
-        await window.happyDOM.close();
-      }
-    },
-  );
 });
-
 describe('each turn names its speaker (UX-2)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -368,7 +317,8 @@ describe('controls speak the language of the turn (UX-4)', () => {
       stubFetch((path) => emptyIndex(path) ?? gatewayDown());
       const panel = chatPanel(window);
       await submit(window, panel, 'Ist er Linkshänder?');
-      expect(actionLabels(panel)).toEqual([...TOPIC_PROMPTS.de]);
+      // Retry comes first, the topics follow it.
+      expect(actionLabels(panel).slice(1)).toEqual([...TOPIC_PROMPTS.de]);
       for (const action of panel.querySelectorAll('[data-ask-actions] button'))
         expect(action.getAttribute('lang')).toBe('de');
     } finally {
@@ -555,7 +505,7 @@ describe('the engine loads on the first open (UX-7)', () => {
     window.close();
   });
 
-  it('survives a chunk that fails to load', async () => {
+  it('survives a chunk that fails to load and tries again on the next open', async () => {
     const { window, details } = disclosure();
     const load = vi.fn(async () => {
       throw new Error('chunk');
@@ -563,8 +513,9 @@ describe('the engine loads on the first open (UX-7)', () => {
     loadOnFirstOpen(details, load);
     expect(() => open(details, window)).not.toThrow();
     await Promise.resolve();
+    await Promise.resolve();
     open(details, window);
-    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(2);
     window.close();
   });
 });

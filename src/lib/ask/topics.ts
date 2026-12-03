@@ -431,20 +431,10 @@ function summaryIds(longer: string | undefined): readonly string[] {
  * selector inferred it from a question without topic words. The largest
  * matching topic wins (a CV answer also contains the education facts).
  */
-export function answerTopic(answer: string): TopicId | undefined {
-  const shown = normalize(answer);
-  if (!shown) return;
-  const contains = (id: string) => {
-    const fact = facts.find((entry) => entry.id === id);
-    return Boolean(
-      fact &&
-      Object.values(fact.answer).some((text) =>
-        shown.includes(normalize(text)),
-      ),
-    );
-  };
+export function answerTopic(claimIds: readonly string[]): TopicId | undefined {
+  if (!claimIds.length) return;
   const matched = topics
-    .filter(({ ids }) => ids.every(contains))
+    .filter(({ ids }) => ids.every((id) => claimIds.includes(id)))
     .sort((a, b) => b.ids.length - a.ids.length);
   if (!matched.length) return;
   if (matched[1] && matched[1].ids.length === matched[0].ids.length) return;

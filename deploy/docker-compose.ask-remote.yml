@@ -17,6 +17,9 @@ services:
     depends_on: !reset {}
     network_mode: !reset null
     environment:
+      # nginx is the only ingress and overwrites X-Forwarded-For (see
+      # deploy/ask-proxy.conf), so the gateway may key quotas on its last hop.
+      ASK_TRUST_PROXY: 'on'
       # The reviewed production runtime; set ASK_MODEL_RUNTIME=ollama for Ollama.
       ASK_MODEL_RUNTIME: ${ASK_MODEL_RUNTIME:-llama-server}
       ASK_OLLAMA_URL: ${ASK_OLLAMA_URL:-}

@@ -8,7 +8,6 @@ import type { Locale } from '../../i18n';
 import { facts, normalize } from './catalog';
 import { planQuestion, canonicalSubjects } from './clause-plan';
 import { questionLocale } from './conversation';
-import { cvDownloadRequest } from './cv-download';
 import { namesUnsupportedMeasure } from './requested-attribute';
 import { questionClauses, reviewedCompoundClauses } from './reviewed-questions';
 
@@ -288,20 +287,11 @@ describe('aliases collapse to one subject ID', () => {
 
 describe('a document request is its own action', () => {
   it.each([
-    ['Where can I download your German CV?', ['de']],
-    ['How do I download the English CV?', ['en']],
-    ['Where can I get both CVs as PDF?', ['en', 'de']],
-    ['Where can I find the English CV as a PDF?', ['en']],
-    ['How can I download the CV in German?', ['de']],
-    ['Wo kann ich deinen englischen Lebenslauf herunterladen?', ['en']],
-    ['Wie lade ich den deutschen Lebenslauf herunter?', ['de']],
-    ['Wo lade ich beide Lebensläufe herunter?', ['en', 'de']],
-    ['Wie kann ich den Lebenslauf auf Deutsch runterladen?', ['de']],
-    ['Wo finde ich den Lebenslauf als PDF auf Englisch?', ['en']],
-    ['Download the German CV', ['de']],
-    ['Gib mir den englischen Lebenslauf als PDF', ['en']],
+    ['Where can I download your German CV?', ['de', 'en']],
+    ['Wo kann ich deinen englischen Lebenslauf herunterladen?', ['en', 'de']],
+    ['Download both CVs', ['en', 'de']],
+    ['Gib mir den englischen Lebenslauf als PDF', ['en', 'de']],
   ] as const)('%s', (question, files) => {
-    expect(cvDownloadRequest(question)).toEqual(files);
     const plan = planQuestion(question, 'en');
     expect(plan.action).toBe('document');
     expect(plan.documents).toEqual(files);
@@ -313,27 +303,33 @@ describe('a document request is its own action', () => {
       'en',
     );
     expect(plan.replyLocale).toBe('de');
-    expect(plan.documents).toEqual(['en']);
+    expect(plan.documents?.[0]).toBe('en');
   });
 
   it.each([
     'Does Timo speak German?',
     'Spricht Timo Deutsch?',
-    'Which languages are listed on the CV?',
-    'What does the German CV say about education?',
-    'Where did Timo study according to his CV?',
-    'Wo hat Timo laut Lebenslauf studiert?',
-    'Tell me about Timo’s CV',
-    'Was steht im englischen Lebenslauf?',
-    'Wie gut ist Timos Deutsch?',
     'Where did Timo study?',
     'Wo hat Timo studiert?',
-  ])('answers from content, not a file: %s', (question) => {
-    expect(cvDownloadRequest(question)).toBeNull();
-    expect(planQuestion(question, 'en').action).toBe('fact');
+  ])('no CV mention, no file: %s', (question) => {
+    const plan = planQuestion(question, 'en');
+    expect(plan.documents).toBeUndefined();
+    expect(plan.action).toBe('fact');
   });
-});
 
+  it.each([
+    'Which languages are listed on the CV?',
+    'What does the German CV say about education?',
+    'Wo hat Timo laut Lebenslauf studiert?',
+  ])(
+    'a content question is a fact and still offers the files: %s',
+    (question) => {
+      const plan = planQuestion(question, 'en');
+      expect(plan.action).toBe('fact');
+      expect(plan.documents).toHaveLength(2);
+    },
+  );
+});
 describe('language proficiency is answered from the reviewed facts', () => {
   it.each([
     ['Does Timo speak German?', 'en'],
