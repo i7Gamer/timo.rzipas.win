@@ -35,9 +35,15 @@ const unavailableLanguage = new RegExp(
   String.raw`\b(?:${UNAVAILABLE_LANGUAGES})\b`,
 );
 const unavailableEverywhere = new RegExp(unavailableLanguage.source, 'g');
-/** What is left of an edition fragment ("in German", "but not the English one") once its filler words go. */
-const FRAGMENT_FILLER =
-  /\b(?:in|auf|the|die|den|das|der|and|und|one|version|please|bitte|but|not|nor|only|aber|nicht|weder|noch|nur|pdf|english|englisch\w*|german|deutsch\w*)\b/g;
+/** A word an edition fragment ("in German", "but not the English one") may consist of. */
+const FRAGMENT_FILLER_WORD =
+  /^(?:in|auf|the|die|den|das|der|and|und|one|version|please|bitte|but|not|nor|only|aber|nicht|weder|noch|nur|pdf|english|englisch\w*|german|deutsch\w*)$/;
+/** True when every word of the text is edition-fragment filler. */
+const onlyFragmentFiller = (text: string) =>
+  text
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => FRAGMENT_FILLER_WORD.test(word));
 /** Sentences are separate requests: "Send me the CV. What does Timo do?" */
 const sentenceBreak = /(?<=[.!?])\s+(?=\p{L})/u;
 /** A second request after "and" that the shared clause split does not know. */
@@ -120,7 +126,7 @@ export function cvRequest(
       : !(
           previousWasFile &&
           (english.test(text) || german.test(text)) &&
-          !text.replace(FRAGMENT_FILLER, '').trim()
+          onlyFragmentFiller(text)
         );
     if (mentionsCv || !isFact) offerText.push(text);
     if (isFact && clause.trim()) {

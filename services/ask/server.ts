@@ -132,16 +132,22 @@ function reviewedSummary(
   return { ...fallback, mode: 'local', claims, sources };
 }
 
+/**
+ * Takes one slot of a sliding-window quota kept in `entries`. Returns 0 when
+ * a slot was free, else the seconds until the oldest entry expires.
+ */
+function takeSlot(entries: number[], limit: number, window: number) {
+  const now = Date.now();
+  while (entries.length && entries[0] + window <= now) entries.shift();
+  if (entries.length >= limit)
+    return Math.ceil((entries[0] + window - now) / 1000);
+  entries.push(now);
+  return 0;
+}
+
 function quota(limit: number, window: number) {
   const entries: number[] = [];
-  return () => {
-    const now = Date.now();
-    while (entries.length && entries[0] + window <= now) entries.shift();
-    if (entries.length >= limit)
-      return Math.ceil((entries[0] + window - now) / 1000);
-    entries.push(now);
-    return 0;
-  };
+  return () => takeSlot(entries, limit, window);
 }
 
 /**
@@ -183,16 +189,17 @@ export function createCallCounter(
 
 /** One quota per client, with a bounded table of client identifiers. */
 function clientQuota(limit: number, window: number) {
-  const clients = new Map<string, ReturnType<typeof quota>>();
+  // Data, not functions, per client: a client-supplied key only selects a list.
+  const clients = new Map<string, number[]>();
   return (client: string) => {
-    let check = clients.get(client);
-    if (!check) {
+    let entries = clients.get(client);
+    if (!entries) {
       if (clients.size >= MAX_TRACKED_CLIENTS)
         clients.delete(clients.keys().next().value!);
-      check = quota(limit, window);
-      clients.set(client, check);
+      entries = [];
+      clients.set(client, entries);
     }
-    return check();
+    return takeSlot(entries, limit, window);
   };
 }
 

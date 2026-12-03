@@ -30,6 +30,9 @@ const FILE_ONLY: readonly (readonly [string, Locale, Locale[]])[] = [
   ['Download both CVs', DE, [DE, EN]],
   ['Send me the CV in English and German', DE, [EN, DE]],
   ['Send me the CV, in German', EN, [DE, EN]],
+  // A fragment made only of edition filler words is part of the file request.
+  ['Send me the CV. The German one, please.', EN, [DE, EN]],
+  ['Schick mir den Lebenslauf. Die deutsche Version bitte.', EN, [DE, EN]],
   // Old exclusion wording is no longer special: both files are still offered.
   ['Send me the CV, but not the German one', EN, [DE, EN]],
   ['Do you have an English CV?', DE, [EN, DE]],
