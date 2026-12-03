@@ -35,7 +35,9 @@ const presentLabel = t(locale, 'about.present');
 
     <div class="space-y-16">
       <div>
-        <SectionHeading>{t(locale, 'about.experience.title')}</SectionHeading>
+        <SectionHeading id="experience">
+          {t(locale, 'about.experience.title')}
+        </SectionHeading>
         <ol class="mt-7">
           {JOBS.map((job) => (
             <TimelineItem

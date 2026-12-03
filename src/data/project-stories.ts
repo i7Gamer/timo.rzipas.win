@@ -55,6 +55,22 @@ export const SPOTIFY_STORY: ProjectStoryContent = {
 };
 
 export const MYSPEED_STORY: ProjectStoryContent = {
+  evidence: [
+    {
+      href: 'https://github.com/i7Gamer/MySpeed/blob/bb838572d478e119b20e73d5e17b15330a6899bf/tests/server/iperf3.test.js#L362-L370',
+      label: {
+        en: 'Test: choosing an iperf3 host and port',
+        de: 'Test: Host und Port für iperf3 auswählen',
+      },
+    },
+    {
+      href: 'https://github.com/i7Gamer/MySpeed/blob/bb838572d478e119b20e73d5e17b15330a6899bf/client/src/pages/Statistics/charts/TargetCompareChart/TargetCompareTable.jsx#L41-L93',
+      label: {
+        en: 'Source: comparing test targets',
+        de: 'Quellcode: Testziele vergleichen',
+      },
+    },
+  ],
   problem: {
     en: 'I wanted to compare internet connections and local-network paths in the same application, and see how each target changes over time.',
     de: 'Ich wollte Internetverbindungen und Verbindungen im lokalen Netzwerk in derselben Anwendung vergleichen und ihre Entwicklung über längere Zeit verfolgen.',
@@ -68,8 +84,8 @@ export const MYSPEED_STORY: ProjectStoryContent = {
     de: 'Pro Durchlauf werden die Ziele nacheinander gemessen, damit sich die Tests nicht gegenseitig Bandbreite wegnehmen. Heller und dunkler Modus sowie die automatische Anpassung an das System lassen sich mit den Farbschemata Slate, Nord, Carbon und Ember kombinieren. Die React-Oberfläche nutzt Chart.js und ein Express-Backend auf Bun oder Node.js. Standardmäßig speichert SQLite die Daten; MySQL wird ebenfalls unterstützt.',
   },
   outcome: {
-    en: 'I resolved nearly all issues reported upstream and implemented nearly all requested features, alongside extensive translation fixes. The application now compares latency and throughput across targets and periods. The additions also cover daily operation: alerts for deviations from usual measurements, traceroute diagnostics, connection-change history and scoped API tokens.',
-    de: 'Ich habe nahezu alle im ursprünglichen Projekt gemeldeten Probleme behoben und fast alle dort gewünschten Funktionen umgesetzt. Dazu kommen umfangreiche Korrekturen an den Übersetzungen. Die Anwendung vergleicht Latenz und Datenrate über mehrere Ziele und Zeiträume hinweg. Für den laufenden Betrieb gibt es weitere Funktionen: Warnungen bei Abweichungen von üblichen Messwerten, Traceroute-Diagnose, einen Verlauf von Verbindungsänderungen und API-Tokens mit gezielten Berechtigungen.',
+    en: 'In my fork, I can test a specific iperf3 host and port and compare download speed, upload speed and latency across targets in one table.',
+    de: 'In meinem Fork kann ich für iperf3 Host und Port festlegen und Downloadrate, Uploadrate und Latenz mehrerer Testziele in einer Tabelle vergleichen.',
   },
   provenance: {
     en: 'This remains a fork of gnmyt/MySpeed. The provider, target, design and operational additions described here are my extensions to that project.',
@@ -103,6 +119,15 @@ export const MYSPEED_STORY: ProjectStoryContent = {
 };
 
 export const TUTTO_STORY: ProjectStoryContent = {
+  evidence: [
+    {
+      href: 'https://github.com/i7Gamer/Tutto/blob/92687d645bf4e42d9ba624db54f4186508622485/server/socketGameStateHandlers.ts#L83-L117',
+      label: {
+        en: 'Source: how the server checks a move',
+        de: 'Quellcode: So prüft der Server einen Zug',
+      },
+    },
+  ],
   problem: {
     en: 'I wanted to bring the dice-and-card game Tutto to the browser, for game nights on one device and online games with friends.',
     de: 'Ich wollte das Würfel- und Kartenspiel Tutto in den Browser bringen – für Spieleabende an einem Gerät und Online-Partien mit Freunden.',
@@ -112,8 +137,8 @@ export const TUTTO_STORY: ProjectStoryContent = {
     de: 'Ich habe eine Anwendung mit TypeScript und React entwickelt, mit lokalem Spiel, synchronisierten Online-Spielräumen, echten oder digitalen Würfeln und klassischen oder angepassten Regeln. Spieler können Freunde per Link oder QR-Code einladen, gegen Computergegner spielen und die optionale Spielhilfe „Ask Otto“ um Rat fragen.',
   },
   decisions: {
-    en: 'Scoring, the Carl, Rita and Otto bots, and the coach share game rules and turn-value calculations. The coach evaluates dice choices and explains a suggested move without playing it for you. Socket.IO synchronizes rooms, while SQLite stores statistics. Online play is designed for trusted friends, with game state largely maintained on player devices.',
-    de: 'Punkteberechnung, die Computergegner Carl, Rita und Otto sowie die Spielhilfe greifen auf dieselben Regeln und Zugbewertungen zurück. Die Spielhilfe bewertet mögliche Würfelauswahlen und erklärt einen Vorschlag, ohne den Zug auszuführen. Socket.IO hält die Spielräume synchron, SQLite speichert Statistiken. Das Online-Spiel ist für Partien unter Freunden ausgelegt; der Spielzustand wird überwiegend auf den Geräten der Spieler verwaltet.',
+    en: 'Scoring, the Carl, Rita and Otto bots, and the coach share game rules and turn-value calculations. The coach evaluates dice choices and explains a suggested move without playing it for you. Socket.IO synchronizes rooms, while SQLite stores statistics. For online games with friends, the server checks each move against the current room state and sends the accepted result to everyone in the room. A local game stays on the device.',
+    de: 'Punkteberechnung, die Computergegner Carl, Rita und Otto sowie die Spielhilfe greifen auf dieselben Regeln und Zugbewertungen zurück. Die Spielhilfe bewertet mögliche Würfelauswahlen und erklärt einen Vorschlag, ohne den Zug auszuführen. Socket.IO hält die Spielräume synchron, SQLite speichert Statistiken. Bei Online-Partien unter Freunden prüft der Server jeden Zug anhand des aktuellen Spielstands und sendet das Ergebnis an alle im Raum. Eine lokale Partie bleibt auf dem Gerät.',
   },
   outcome: {
     en: 'Friends can play together locally or online, resume after a connection interruption, and choose how much guidance they want. The strategy suggestions come from calculations of possible dice outcomes, without an LLM service.',

@@ -1,4 +1,5 @@
 ---
+import CaseEnding from '../../components/CaseEnding.astro';
 import ProjectStory from '../../components/ProjectStory.astro';
 import { PROJECTS } from '../../data/projects';
 import { getLocale, pick } from '../../i18n';
@@ -20,4 +21,5 @@ const locale = getLocale();
   description={pick(locale, project.description)}
 >
   <ProjectStory project={project} locale={locale} />
+  <CaseEnding locale={locale} evidence={project.story.evidence} />
 </BaseLayout>
