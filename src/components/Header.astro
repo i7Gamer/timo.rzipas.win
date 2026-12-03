@@ -13,10 +13,16 @@ const navItems = NAV.map(({ href, labelKey }) => ({
   active: isActivePath(currentPath, href),
   inSection: isSectionPath(currentPath, href),
 }));
+
+// The menu panel centres under its button. Below xs (a narrow phone at a
+// large text size) that could push it off-screen, so it centres in the
+// header row instead and never grows past the page gutters.
+const MENU_PANEL_CLASS =
+  'panel absolute top-full left-1/2 z-10 mt-2 min-w-[min(--spacing(36),100%_-_--spacing(8))] -translate-x-1/2 p-1 xs:min-w-36';
 ---
 
 <header class="border-line bg-surface/90 sticky top-0 z-10 border-b backdrop-blur">
-  <div class="max-w-page mx-auto flex w-full items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+  <div class="max-w-page max-xs:flex-wrap relative mx-auto flex w-full items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6">
     <a
       href={HOME_HREF}
       class="text-ink hover:text-accent shrink-0 font-mono text-sm font-semibold transition-colors"
@@ -26,7 +32,7 @@ const navItems = NAV.map(({ href, labelKey }) => ({
 
     <nav
       aria-label={t(locale, 'a11y.mainNav')}
-      class="-my-1.5 hidden items-center gap-0.5 py-1.5 min-[400px]:flex sm:gap-1"
+      class="max-xs:flex-wrap -my-1.5 hidden items-center gap-0.5 py-1.5 min-[400px]:flex sm:gap-1"
     >
       {navItems.map(({ href, label, active, inSection }) => (
         <a
@@ -43,14 +49,11 @@ const navItems = NAV.map(({ href, labelKey }) => ({
       ))}
     </nav>
 
-    <details class="relative min-[400px]:hidden">
+    <details class="xs:relative min-[400px]:hidden">
       <summary class="btn-muted flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
         {t(locale, 'nav.menu')} <span aria-hidden="true">▾</span>
       </summary>
-      <nav
-        aria-label={t(locale, 'a11y.mainNav')}
-        class="panel absolute top-full left-1/2 z-10 mt-2 min-w-36 -translate-x-1/2 p-1"
-      >
+      <nav aria-label={t(locale, 'a11y.mainNav')} class={MENU_PANEL_CLASS}>
         {navItems
           .filter(({ href }) => href !== HOME_HREF)
           .map(({ href, label, active, inSection }) => (
