@@ -20,6 +20,7 @@ export interface ProjectStoryContent {
     caption: Record<Locale, string>;
   }>;
   diagram?: { title: Record<Locale, string>; steps: Record<Locale, string>[] };
+  evidence?: Array<{ href: string; label: Record<Locale, string> }>;
 }
 
 export type ProjectStatus = 'active' | 'archived';

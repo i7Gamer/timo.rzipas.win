@@ -24,8 +24,11 @@ HEALTHZ_EN='ok — served from the living room'
 HEALTHZ_DE='ok — ausgeliefert aus dem Wohnzimmer'
 IMMUTABLE='public, max-age=31536000, immutable'
 
+CONNECT_TIMEOUT_SECONDS=2
+REQUEST_TIMEOUT_SECONDS=5
 READY_ATTEMPTS=20
 READY_PAUSE_SECONDS=0.5
+READY_REQUEST_TIMEOUT_SECONDS=1
 HEALTHY_ATTEMPTS=30
 HEALTHY_PAUSE_SECONDS=1
 
@@ -35,9 +38,18 @@ trap 'rm -rf "$tmp"' EXIT
 status=''
 # request <path> [curl options...]: sets $status; headers and body land in $tmp.
 request() {
-  local path="$1"
+  local path="$1" code
   shift
-  status="$(curl -sS -o "$tmp/body" -D "$tmp/headers" -w '%{http_code}' "$@" "$base$path")"
+  # run() evaluates checks inside an if, where set -e is inactive. Stop
+  # explicitly before a partial status, header or body can pass a check.
+  # Do not use --fail: a completely received 404 is expected on some routes.
+  status="$(curl --disable -sS \
+    --connect-timeout "$CONNECT_TIMEOUT_SECONDS" --max-time "$REQUEST_TIMEOUT_SECONDS" \
+    -o "$tmp/body" -D "$tmp/headers" -w '%{http_code}' "$@" "$base$path")" || {
+    code=$?
+    printf 'FAIL  request %s: curl exited %s\n' "$path" "$code" >&2
+    exit "$code"
+  }
 }
 
 # header <name>: the first value of that response header, CR stripped.
@@ -279,11 +291,26 @@ run() {
   fi
 }
 
+wait_for_ready() {
+  local i ready_status
+  # Cap each attempt and pause only between attempts: at most 29.5 s of
+  # configured request and sleep time. A partial transfer isn't readiness.
+  for ((i = 1; i <= READY_ATTEMPTS; i++)); do
+    if ready_status="$(curl --disable -s \
+      --connect-timeout "$READY_REQUEST_TIMEOUT_SECONDS" --max-time "$READY_REQUEST_TIMEOUT_SECONDS" \
+      -o /dev/null -w '%{http_code}' "$base/healthz")" && [[ "$ready_status" == 200 ]]; then
+      return 0
+    fi
+    if ((i < READY_ATTEMPTS)); then
+      sleep "$READY_PAUSE_SECONDS"
+    fi
+  done
+  printf 'FAIL  /healthz did not return a complete HTTP 200 after %d attempts\n' "$READY_ATTEMPTS" >&2
+  return 1
+}
+
 echo "smoke-testing $base"
-for ((i = 0; i < READY_ATTEMPTS; i++)); do
-  curl -sf -o /dev/null "$base/healthz" && break
-  sleep "$READY_PAUSE_SECONDS"
-done
+wait_for_ready || exit 1
 
 run 'home page is English by default and carries every header' check_home_is_english_by_default
 run 'Accept-Language picks German' check_accept_language_picks_german
