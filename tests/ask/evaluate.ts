@@ -6,6 +6,11 @@
 //   node tests/ask/evaluate.ts                      native gateway + Granite (ASK_GRANITE=local)
 //   node tests/ask/evaluate.ts --index              retrieval only, no model
 //   node tests/ask/evaluate.ts --lexical            retrieval + selector, no ranker
+//   ASK_RANKER_URL=http://ask-ranker:4515 node tests/ask/evaluate.ts
+//                                                   score through a ranker service
+//                                                   (inside its compose network);
+//                                                   not with --rank-port or
+//                                                   ASK_GRANITE=local
 //
 // Suites: --original --paraphrases --routing --misses --answers (default: all
 // built-in suites). --questions <file> appends a reviewed question set,
@@ -27,7 +32,7 @@ import {
 } from '../../src/lib/ask/catalog.ts';
 import { assertRoutingExpectations } from '../../src/lib/ask/routing-gate.ts';
 import { corpusVersion } from '../../src/lib/ask/version.ts';
-import { graniteRanker } from '../../services/ask/granite.ts';
+import { parseRankerUrl } from '../../services/ask/ranker-url.ts';
 import {
   graniteLocal,
   localPorts,
@@ -58,6 +63,7 @@ import {
   type HistoryEntry,
 } from './question-set.ts';
 import { assertRankerCorpus } from './ranker-check.ts';
+import { chooseEvaluatorRanker } from './ranker-source.ts';
 import { scoreReport, scoreTable } from './score.ts';
 import heldOut from './held-out.json' with { type: 'json' };
 import paraphrases from './paraphrases.json' with { type: 'json' };
@@ -83,7 +89,8 @@ const mode = has('--index')
   : has('--lexical')
     ? 'lexical'
     : 'gateway';
-if (mode === 'gateway' && !graniteLocal)
+const rankerUrl = parseRankerUrl(process.env.ASK_RANKER_URL);
+if (mode === 'gateway' && !graniteLocal && !rankerUrl)
   throw new Error(
     'Set ASK_GRANITE=local to exercise the native gateway and Granite fallback',
   );
@@ -98,7 +105,11 @@ if (
   (!Number.isInteger(rankPort) || rankPort < 1 || rankPort > MAX_PORT)
 )
   throw new Error('--rank-port requires a valid TCP port');
-const rankWithGranite = graniteRanker(rankPort);
+const rankWithGranite = chooseEvaluatorRanker({
+  url: process.env.ASK_RANKER_URL,
+  graniteLocal,
+  rankPort,
+});
 if (mode === 'gateway')
   await assertRankerCorpus(
     rankWithGranite,

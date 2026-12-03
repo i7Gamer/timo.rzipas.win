@@ -84,6 +84,28 @@ class RequestTests(unittest.TestCase):
             thread.join(timeout=3)
 
 
+class HealthTests(unittest.TestCase):
+    def serve(self):
+        worker.Handler.ranker = FakeRanker({})
+        server = HTTPServer((worker.HOST, 0), worker.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://{worker.HOST}:{server.server_port}"
+
+    def test_health_reports_the_corpus_version_once_the_model_is_loaded(self):
+        with urllib.request.urlopen(self.serve() + "/health", timeout=3) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(json.loads(response.read()), {"corpusVersion": worker.CORPUS_VERSION})
+
+    def test_other_get_paths_stay_rejected(self):
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(self.serve() + "/rank", timeout=3)
+        self.assertEqual(error.exception.code, 405)
+
+
 class CommandLineTests(unittest.TestCase):
     def test_binds_to_loopback_unless_a_host_is_given(self):
         self.assertEqual(worker.parse_args(["models"]).host, "127.0.0.1")

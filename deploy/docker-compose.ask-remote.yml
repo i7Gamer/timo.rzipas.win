@@ -14,7 +14,12 @@
 # services/ask/README.md for the DOCKER-USER rule.
 services:
   ask:
-    depends_on: !reset {}
+    # The packaged Ollama is not started here; only the optional ranker gates
+    # the gateway, and only when something starts it (profile `ranker`).
+    depends_on: !override
+      ask-ranker:
+        condition: service_healthy
+        required: false
     network_mode: !reset null
     environment:
       # nginx is the only ingress and overwrites X-Forwarded-For (see

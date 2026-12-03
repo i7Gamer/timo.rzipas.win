@@ -185,7 +185,12 @@ internal `inference` network only and publishes no port.
   `Ask ranker refused: ... Running without the ranker.` and the gateway runs
   lexical-only. An unreachable service logs `Ask ranker not reachable yet` and
   stays wired, since every request already falls back when it fails and any
-  reply with another corpus version is rejected per request.
+  reply with another corpus version is rejected per request, so it fails closed
+  without a restart. Compose avoids that case at start: `ask-ranker` has a
+  healthcheck on its `GET /health` (answers only once the model is loaded) and
+  `ask` waits for it (`depends_on ... service_healthy`, `required: false`, so
+  the plain stack without the ranker is unchanged). No manual restart of the
+  gateway is needed after a cold start.
 - **Start**: `ASK_RANKER_URL=http://ask-ranker:4515 ASK_GRANITE_DIR=<dir> docker compose -f deploy/docker-compose.ask.yml --profile ranker up --build -d`.
   `docker-compose.ask-public.example.yml` starts it without the profile.
 - **Verify**: the gateway log shows `Ask ranker service serves the current
@@ -218,6 +223,14 @@ Flags: `--index` (retrieval only), `--lexical` (no ranker), `--original`,
 `--paraphrases`, `--routing`, `--answers`, `--misses`, `--questions <file>`,
 `--baseline`, `--rank-port <port>`, `--report <file>`. Run the dev and old sets
 by switching the model env (`ASK_MODEL_RUNTIME`, `ASK_LLAMA_*`) between runs.
+
+To score through the containerised ranker (it publishes no port), run the
+evaluator inside the stack's network with `ASK_RANKER_URL=http://ask-ranker:4515`
+instead of `ASK_GRANITE=local`, for example as a one-off
+`docker compose ... run --rm --no-deps --entrypoint node ask tests/ask/evaluate.ts`
+with the repository mounted read-only. The option cannot be combined with
+`--rank-port` or `ASK_GRANITE=local` (both fail with a message); `--index` and
+`--lexical` do not use a ranker. It checks the service's corpus version first.
 
 `GET /api/ask/health` on the gateway port (not routed by nginx) returns
 `gitSha`, `corpusVersion`, `modelRuntime` and `modelAlias`. The SHA comes from

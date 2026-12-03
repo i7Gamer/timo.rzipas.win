@@ -10,6 +10,9 @@ const ROOT = join(import.meta.dirname, '..', '..', '..');
 const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
 
 const BASE = read('deploy/docker-compose.ask.yml');
+const REMOTE = read('deploy/docker-compose.ask-remote.yml');
+/** Upper bound of the model's measured cold start on the CPU host (about 40 s). */
+const MEASURED_LOAD_SECONDS = 40;
 const PUBLIC = read('deploy/docker-compose.ask-public.example.yml');
 const RANKER_DOCKERFILE = read('services/ask/Dockerfile.ranker');
 const GATEWAY_DOCKERFILE = read('services/ask/Dockerfile');
@@ -52,6 +55,31 @@ describe('ask-ranker compose service', () => {
     );
   });
 
+  it('is healthy only once it serves /health, after the model has loaded', () => {
+    expect(ranker).toMatch(
+      /healthcheck:\s+test:\s+\[\s*CMD,\s*python,\s*-c,[^\]]*127\.0\.0\.1:4515\/health[^\]]*\]/,
+    );
+    for (const key of ['interval', 'timeout', 'start_period'])
+      expect(ranker).toMatch(new RegExp(`^\\s+${key}: \\d+s$`, 'm'));
+    expect(ranker).toMatch(/^\s+retries: \d+$/m);
+  });
+
+  it('gives the model time to load before failures count', () => {
+    const seconds = (key: string) =>
+      Number(ranker.match(new RegExp(`${key}: (\\d+)s`))?.[1]);
+    const window =
+      seconds('start_period') +
+      seconds('interval') * Number(ranker.match(/retries: (\d+)/)?.[1]);
+    expect(window).toBeGreaterThanOrEqual(MEASURED_LOAD_SECONDS);
+  });
+
+  it('starts the gateway only after a ranker that is part of the stack is healthy', () => {
+    for (const compose of [BASE, REMOTE])
+      expect(service(compose, 'ask')).toMatch(
+        /depends_on:[\s\S]*ask-ranker:\n\s+condition: service_healthy\n\s+required: false/,
+      );
+  });
+
   it('is started by the public example, which points the gateway at it', () => {
     expect(PUBLIC).toMatch(/ASK_RANKER_URL: http:\/\/ask-ranker:4515/);
     expect(service(PUBLIC, 'ask-ranker')).toMatch(/profiles: !override \[\]/);
@@ -63,6 +91,10 @@ describe('ranker image', () => {
     expect(RANKER_DOCKERFILE).not.toMatch(/\.onnx|tokenizer\.json/);
     expect(RANKER_DOCKERFILE).not.toMatch(/\b(curl|wget|huggingface)\b/i);
     expect(RANKER_DOCKERFILE).toMatch(/\/models\/granite/);
+  });
+
+  it('pins the base image by digest', () => {
+    expect(RANKER_DOCKERFILE).toMatch(/^FROM python:\S+@sha256:[0-9a-f]{64}$/m);
   });
 
   it('pins the Python packages and runs unprivileged', () => {

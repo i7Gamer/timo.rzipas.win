@@ -21,6 +21,11 @@ services:
       ollama:
         condition: service_healthy
         restart: true
+      # Only when the `ranker` profile (or the public example) starts it: the
+      # gateway's startup corpus probe then finds the model loaded.
+      ask-ranker:
+        condition: service_healthy
+        required: false
     network_mode: service:ollama
     environment:
       ASK_ORIGIN: http://127.0.0.1:18093
@@ -58,6 +63,21 @@ services:
       - ALL
     tmpfs:
       - /tmp
+    # The worker listens only after the model is loaded, so /health answering
+    # means ready. start_period covers the cold load; failures within it do not
+    # count.
+    healthcheck:
+      test:
+        [
+          CMD,
+          python,
+          -c,
+          "import urllib.request as u; u.urlopen('http://127.0.0.1:4515/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
     networks:
       - inference
 

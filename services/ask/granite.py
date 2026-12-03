@@ -11,6 +11,7 @@ from pathlib import Path
 
 HOST = "127.0.0.1"
 PORT = 4515
+HEALTH_PATH = "/health"
 MAX_BODY_BYTES = 8 * 1024
 MAX_QUESTION = 500
 MAX_RESULTS = 4
@@ -172,6 +173,11 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def do_GET(self):
+        # The server only starts listening after the model is loaded, so an
+        # answer here is the compose healthcheck's proof that it is ready.
+        if self.path == HEALTH_PATH:
+            self._reply(200, {"corpusVersion": CORPUS_VERSION})
+            return
         self._reply(405, {"error": 405})
 
 
