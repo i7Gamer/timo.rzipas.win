@@ -246,3 +246,86 @@ describe.skipIf(!enabled).each(PROFILES)(
     });
   },
 );
+
+/** A sticky header may cover a control even when all ancestor sizes are correct. */
+const SHORT_HEIGHT = 480;
+describe.skipIf(!enabled).each(LOCALES as Locale[])(
+  'keyboard focus on a short %s page',
+  (locale) => {
+    it.each([HOME_HREF, pageHref('projects')])(
+      'does not cover focused links on %s',
+      async (path) => {
+        const context = await browser.newContext({
+          baseURL: origin,
+          viewport: { width: NARROWEST_VIEWPORT_PX, height: SHORT_HEIGHT },
+          reducedMotion: 'reduce',
+        });
+        try {
+          await context.addCookies([
+            { name: 'lang', value: locale, url: origin },
+          ]);
+          const page = await context.newPage();
+          const cdp = await context.newCDPSession(page);
+          await cdp.send('Page.setFontSizes', {
+            fontSizes: {
+              standard: DEFAULT_FONT_PX * DOUBLED_TEXT,
+              fixed: DEFAULT_FIXED_FONT_PX * DOUBLED_TEXT,
+            },
+          });
+          expect((await page.goto(path))?.ok()).toBe(true);
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          expect(
+            await page
+              .locator('html')
+              .evaluate((el) => getComputedStyle(el).fontSize),
+          ).toBe('32px');
+          const controls = await page
+            .locator('a[href],button,summary,input,textarea,select,[tabindex]')
+            .count();
+          for (const key of ['Tab', 'Shift+Tab']) {
+            let checked = 0;
+            for (let index = 0; index < controls; index++) {
+              await page.keyboard.press(key);
+              const hit = await page.evaluate(() => {
+                const el = document.activeElement;
+                const header = document.querySelector('header');
+                if (
+                  !header ||
+                  !el ||
+                  el === document.body ||
+                  header.contains(el)
+                )
+                  return;
+                const r = el.getBoundingClientRect();
+                const left = Math.max(0, r.left),
+                  right = Math.min(innerWidth, r.right);
+                const top = Math.max(0, r.top),
+                  bottom = Math.min(innerHeight, r.bottom);
+                if (right <= left || bottom <= top) return;
+                const ratios = [0.15, 0.5, 0.85];
+                const covered = ratios.every((x) =>
+                  ratios.every((y) =>
+                    header.contains(
+                      document.elementFromPoint(
+                        left + (right - left) * x,
+                        top + (bottom - top) * y,
+                      ),
+                    ),
+                  ),
+                );
+                return { label: el.textContent?.trim(), covered };
+              });
+              if (!hit) continue;
+              checked++;
+              expect(hit.covered, key + ': ' + hit.label).toBe(false);
+            }
+            expect(checked).toBeGreaterThan(0);
+          }
+        } finally {
+          await context.close();
+        }
+      },
+      TEST_TIMEOUT_MS,
+    );
+  },
+);
