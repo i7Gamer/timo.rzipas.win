@@ -47,5 +47,9 @@ services:
   ollama:
     profiles: [local-model]
 
+  # The optional Granite ranker (profile `ranker`, see docker-compose.ask.yml)
+  # stays on the internal `inference` network, which `ask` joins above, so
+  # ASK_RANKER_URL=http://ask-ranker:4515 reaches it without a route out.
+
 networks:
   remote-model: {}

@@ -21,9 +21,10 @@ export type RankFacts = (
   signal: AbortSignal,
 ) => Promise<unknown>;
 
-export function graniteRanker(port = GRANITE_PORT): RankFacts {
+/** A ranker service at `origin` (http://host:port, no path). */
+export function httpRanker(origin: string): RankFacts {
   return async (question, locale, ids, signal) => {
-    const response = await fetch(`http://${LOOPBACK}:${port}/rank`, {
+    const response = await fetch(`${origin}/rank`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question, locale, ids }),
@@ -32,6 +33,10 @@ export function graniteRanker(port = GRANITE_PORT): RankFacts {
     });
     return response.ok ? response.json() : null;
   };
+}
+
+export function graniteRanker(port = GRANITE_PORT): RankFacts {
+  return httpRanker(`http://${LOOPBACK}:${port}`);
 }
 
 export const rankWithGranite = graniteRanker();

@@ -8,6 +8,9 @@ import {
   relationVerbs,
   sameWord,
   statesReason,
+  invariantVocabulary,
+  namesLookalikeOnly,
+  namesUnrecordedScope,
   supportedVocabulary,
   supportsRequest,
   unestablishedWords,
@@ -227,8 +230,25 @@ export function coversRequest(
       asksContainment.test(terms) &&
       !establishesRelation(terms, ids)) ||
     (!reason && namesUnrecordedConcept(terms, ids)) ||
+    namesOnlyLookalike(question, ids) ||
+    namesUnrecordedScope(terms, [
+      ...supportedVocabulary(idsOfSameSources(ids)),
+    ]) ||
     datesOnlyThePage(terms, ids) ||
     (flagged && (unrecordedDetail(terms, ids) || !supportsRequest(terms, ids)))
+  );
+}
+
+/**
+ * Whether the question's only support is a lookalike: a word the facts contain
+ * only inside a longer word ("Cloud" in "Cloudflare"). Nothing is recorded
+ * about it, so there is no supported part to keep and the answer is unknown.
+ */
+export function namesOnlyLookalike(question: string, ids: readonly string[]) {
+  return namesLookalikeOnly(
+    normalize(question),
+    [...supportedVocabulary(ids)],
+    [...invariantVocabulary(ids)],
   );
 }
 

@@ -9,8 +9,10 @@ const german = /\b(?:german|deutsch\w*)\b/;
 const editionOfAll =
   /\b(?:in|auf)\s+(?:both|all|beiden?|allen?)\s+(?:languages|sprachen)\b/;
 /**
- * Languages the CV does not exist in, named in a CV turn: both files are still
- * offered and one line says only English and German exist. Dialects that
+ * Languages the CV does not exist in (any language or nationality word that is
+ * not English or German), named in a request for the file: both files are still
+ * offered and one line says only English and German exist. A question about
+ * the CV's content (\"does it say he speaks French\") is not such a request. Dialects that
  * contain "german"/"deutsch" come first so they never name an edition.
  */
 const UNAVAILABLE_LANGUAGES = [
@@ -30,6 +32,36 @@ const UNAVAILABLE_LANGUAGES = [
   'korean|koreanisch\\w*',
   'romansh|raetoromanisch\\w*|romanisch\\w*',
   'basque|baskisch\\w*',
+  'danish|daenisch\\w*',
+  'norwegian|norwegisch\\w*',
+  'finnish|finnisch\\w*',
+  'icelandic|islaendisch\\w*',
+  'czech|tschechisch\\w*',
+  'slovak|slowakisch\\w*',
+  'slovenian|slovene|slowenisch\\w*',
+  'hungarian|ungarisch\\w*',
+  'romanian|rumaenisch\\w*',
+  'bulgarian|bulgarisch\\w*',
+  'croatian|kroatisch\\w*',
+  'serbian|serbisch\\w*',
+  'bosnian|bosnisch\\w*',
+  'albanian|albanisch\\w*',
+  'macedonian|mazedonisch\\w*',
+  'greek|griechisch\\w*',
+  'ukrainian|ukrainisch\\w*',
+  'estonian|estnisch\\w*',
+  'latvian|lettisch\\w*',
+  'lithuanian|litauisch\\w*',
+  'catalan|katalanisch\\w*',
+  'irish|irisch\\w*',
+  'welsh|walisisch\\w*',
+  'hebrew|hebraeisch\\w*',
+  'persian|farsi|persisch\\w*',
+  'hindi|urdu|bengali|bengalisch\\w*|tamil|swahili',
+  'thai|thailaendisch\\w*',
+  'vietnamese|vietnamesisch\\w*',
+  'indonesian|indonesisch\\w*',
+  'latin|lateinisch\\w*',
 ].join('|');
 const unavailableLanguage = new RegExp(
   String.raw`\b(?:${UNAVAILABLE_LANGUAGES})\b`,
@@ -116,6 +148,7 @@ export function cvRequest(
   );
   const asked: string[] = [];
   const offerText: string[] = [];
+  const requestText: string[] = [];
   const factTexts: string[] = [];
   let previousWasFile: boolean = false;
   for (const clause of parts) {
@@ -129,6 +162,7 @@ export function cvRequest(
           onlyFragmentFiller(text)
         );
     if (mentionsCv || !isFact) offerText.push(text);
+    if (!isFact) requestText.push(text);
     if (isFact && clause.trim()) {
       const said = clause.trim().replace(questionLeadIn, '');
       factTexts.push(
@@ -153,7 +187,7 @@ export function cvRequest(
     .join(' ');
   return {
     documents,
-    ...(unavailableLanguage.test(mentioned)
+    ...(unavailableLanguage.test(requestText.join(' '))
       ? { unavailable: true as const }
       : {}),
     ...(fact ? { fact } : {}),

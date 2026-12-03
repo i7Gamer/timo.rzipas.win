@@ -84,5 +84,17 @@ class RequestTests(unittest.TestCase):
             thread.join(timeout=3)
 
 
+class CommandLineTests(unittest.TestCase):
+    def test_binds_to_loopback_unless_a_host_is_given(self):
+        self.assertEqual(worker.parse_args(["models"]).host, "127.0.0.1")
+        self.assertEqual(worker.parse_args(["models", "--host", "0.0.0.0"]).host, "0.0.0.0")
+
+    def test_port_defaults_and_is_range_checked(self):
+        self.assertEqual(worker.parse_args(["models"]).port, 4515)
+        for port in ("0", "65536"):
+            with self.subTest(port=port), self.assertRaises(SystemExit):
+                worker.parse_args(["models", "--port", port])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,17 @@
+# The optional Granite ranker service (CPU only). The model weights are NOT in
+# this image and are never downloaded: mount the pinned directory read-only at
+# /models/granite (see "Granite ranker service" in services/ask/README.md). The
+# worker verifies the pinned hashes of the three weight files on startup and
+# exits when they differ.
+FROM python:3.13-slim
+ARG GIT_REVISION=""
+LABEL org.opencontainers.image.revision=$GIT_REVISION
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+RUN pip install --no-cache-dir onnxruntime==1.32.0 tokenizers==0.23.3 numpy==2.5.5
+COPY services/ask/granite.py ./services/ask/
+COPY src/data/ask/facts.json ./src/data/ask/
+USER nobody
+# 0.0.0.0 is safe only because compose attaches this service to an internal
+# network and publishes no port.
+ENTRYPOINT ["python", "services/ask/granite.py", "/models/granite", "--host", "0.0.0.0"]

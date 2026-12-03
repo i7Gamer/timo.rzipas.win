@@ -121,6 +121,13 @@ const ENDINGS = ['ing', 'ed', 'es', 'en', 'et', 's', 'e', 'n'];
 const MIN_STEM = 3;
 /** A shorter stem matches a longer word by prefix from this length on. */
 const MIN_PREFIX = 5;
+/**
+ * A recorded word that merely begins the question's word counts as that word
+ * ("Klassenwebsite" names the recorded "Klasse"), but a recorded word that
+ * extends the question's word by more than this many letters is another word:
+ * "cloud" is not "Cloudflare".
+ */
+const MAX_PREFIX_TAIL = 3;
 /** German participles ("gehostet", "gebaut") drop their "ge" prefix. */
 const participle = /^ge\w{4,}(?:t|en)$/;
 
@@ -135,13 +142,17 @@ function stem(word: string) {
 /**
  * Whether two words are forms of one word: the same stem ("hosted",
  * "hostet"), or a long stem that begins the other ("sortieren",
- * "Sortierung").
+ * "Sortierung"). The question may extend a recorded word ("Klassenwebsite"
+ * for "Klasse"), a recorded word only barely extends the question's.
  */
-export function sameWord(a: string, b: string) {
-  const [short, long] = [stem(a), stem(b)].sort((x, y) => x.length - y.length);
+export function sameWord(asked: string, recorded: string) {
+  const [question, known] = [stem(asked), stem(recorded)];
+  if (question === known) return true;
+  if (question.startsWith(known)) return known.length >= MIN_PREFIX;
   return (
-    long.startsWith(short) &&
-    (short.length === long.length || short.length >= MIN_PREFIX)
+    known.startsWith(question) &&
+    question.length >= MIN_PREFIX &&
+    known.length - question.length <= MAX_PREFIX_TAIL
   );
 }
 
@@ -158,6 +169,23 @@ export function supportedVocabulary(ids: readonly string[]) {
         ...sources[sourceId].topics,
       ])
       .flatMap((text) => normalize(text).split(' ')),
+  );
+}
+
+/**
+ * Words both language versions of a fact spell identically ("Cloudflare",
+ * "iperf3"): names, which another language never translates. A German compound
+ * that extends a word ("Sommerpraktika") differs between the versions.
+ */
+export function invariantVocabulary(ids: readonly string[]) {
+  const words = (text: string) => new Set(normalize(text).split(' '));
+  return new Set(
+    facts
+      .filter(({ id }) => ids.includes(id))
+      .flatMap(({ answer }) => {
+        const german = words(answer.de);
+        return [...words(answer.en)].filter((word) => german.has(word));
+      }),
   );
 }
 
@@ -187,6 +215,72 @@ export function namesUnsupportedQualifier(
         words.slice(index + 1, index + 1 + QUALIFIER_WORDS).join(' '),
         eventFunctionWords,
       ).some((next) => !vocabulary.some((known) => sameWord(next, known))),
+  );
+}
+
+/**
+ * Whether a question word appears in the facts only as the start of a longer
+ * word ("cloud" in "Cloudflare"). That is another word, not evidence for the
+ * one asked about. Only a name can be that other word (`names`): a longer
+ * German compound of the word is the same word again.
+ */
+export function namesLookalikeOnly(
+  terms: string,
+  vocabulary: readonly string[],
+  names: readonly string[] = vocabulary,
+) {
+  return contentWords(terms, eventFunctionWords).some((word) => {
+    const base = stem(word);
+    return (
+      base.length >= MIN_PREFIX &&
+      !vocabulary.some((known) => sameWord(word, known)) &&
+      names.some((known) => stem(known).startsWith(base))
+    );
+  });
+}
+
+/** Participles after which the scope follows: "built with Rust", "written in Rust". */
+const scopeParticiple =
+  'built|written|developed|coded|programmed|implemented|based';
+/** German participles that follow their scope: "mit Rust gebaut", "in Rust geschriebene". */
+const trailingParticiple = String.raw`gebaut\w*|geschrieben\w*|entwickelt\w*|programmiert\w*|umgesetzt\w*|basier\w*`;
+const scopeAfterParticiple = new RegExp(
+  String.raw`\b(?:${scopeParticiple}) (?:(?:with|in|on|using|around) )?(\w+)`,
+  'g',
+);
+const scopeBeforeParticiple = new RegExp(
+  String.raw`\b(?:mit|in|auf) (\w+) (?:${trailingParticiple})\b`,
+  'g',
+);
+/** "for schools", "für Schulen": a scope that only an existence or capability question names. */
+const scopeAfterFor =
+  /\b(?:for|fuer) (?:(?:the|a|an|die|den|der|das|eine?|einen?|alle) )?(\w+)/g;
+const asksExistence =
+  /\b(?:is|are|was|were|do|does|did|can|could|have|has|there|support\w*|offer\w*|provide\w*|ist|sind|gibt|hat|haben|kann|koennen|bietet|unterstuetz\w*|existier\w*)\b/;
+/** Words after a scope marker that open an example, not a scope. */
+const exampleWords = new Set('example instance beispiel'.split(' '));
+
+/**
+ * Whether the question scopes its request ("built with Rust", "mit Rust
+ * gebaut", "multiplayer modes for schools") to a word the facts never use.
+ * The scope is part of the request: facts about the subject alone leave it
+ * unanswered, so the answer may state only what is documented.
+ */
+export function namesUnrecordedScope(
+  terms: string,
+  vocabulary: readonly string[],
+) {
+  const scopes = [
+    ...terms.matchAll(scopeAfterParticiple),
+    ...terms.matchAll(scopeBeforeParticiple),
+    ...(asksExistence.test(terms) ? terms.matchAll(scopeAfterFor) : []),
+  ].map(([, scope]) => scope);
+  return scopes.some(
+    (scope) =>
+      !eventFunctionWords.has(scope) &&
+      !exampleWords.has(scope) &&
+      !statesNumber.test(scope) &&
+      !vocabulary.some((known) => sameWord(scope, known)),
   );
 }
 

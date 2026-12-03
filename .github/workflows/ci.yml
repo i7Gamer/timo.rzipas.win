@@ -114,7 +114,7 @@ jobs:
         env:
           ASK_WORK: index
       - run: pnpm exec playwright-core install --with-deps chromium
-      - run: pnpm vitest run src/lib/ask/chunk-race-chromium.test.ts
+      - run: pnpm vitest run src/lib/ask/chunk-race-chromium.test.ts src/lib/ask/reflow-chromium.test.ts
         env:
           ASK_RACE_DIST: dist/ask-index
 

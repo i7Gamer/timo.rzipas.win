@@ -73,6 +73,28 @@ const stadler = /\bstadler\b/;
 const hearthcoil = /\bhearthcoil\b/;
 const myspeed = /\bmyspeed\b/;
 const carini = /\bcarini\b/;
+
+// The reviewed implementation-stack fact of each project that has one. A
+// project without an entry has no recorded language and never routes.
+const STACK_FACTS: readonly { name: RegExp; id: string }[] = [
+  { name: spotifyTracker, id: 'spotify-python' },
+  { name: myspeed, id: 'myspeed-stack' },
+  { name: tutto, id: 'tutto-stack' },
+];
+const PROJECT = '(?:the )?(?<project>[a-z0-9]+(?: [a-z0-9]+){0,2}?)(?: fork)?';
+const LANGUAGE = '(?:(?:backend|programming|implementation) )?';
+const GERMAN_LANGUAGE = '(?:backend )?(?:programmier)?sprache';
+// Whole-question forms only: any extra scope word ("on windows", "for the app")
+// fails the match, so an undocumented qualifier never reaches the stack fact.
+const languageQuestions = [
+  `(?:what|which) ${LANGUAGE}language does ${PROJECT} use`,
+  `(?:what|which) ${LANGUAGE}language is ${PROJECT} (?:written in|built (?:with|in))`,
+  `in (?:what|which) ${LANGUAGE}language is ${PROJECT} (?:written|built)`,
+  `what is the ${LANGUAGE}language of ${PROJECT}`,
+  `welche ${GERMAN_LANGUAGE} (?:verwendet|nutzt|benutzt) ${PROJECT}`,
+  `in welcher ${GERMAN_LANGUAGE} ist ${PROJECT} (?:geschrieben|gebaut|entwickelt)`,
+  `mit welcher ${GERMAN_LANGUAGE} wurde ${PROJECT} (?:gebaut|geschrieben|entwickelt)`,
+].map((form) => new RegExp(`^${form}$`));
 const monthlyBilling = /\b(?:monthly (?:billing|invoicing)|monatsabrechnung)\b/;
 const forecast = /\b(?:predict\w*|forecast\w*|vorhersag\w*|prognostiz\w*)\b/;
 const genreCount =
@@ -1209,6 +1231,18 @@ function reviewedSpotifyRewriteAndStack(
     return { ids: ['spotify-python'] };
 }
 
+/** The reviewed stack fact for "which language does <project> use?", if recorded. */
+function languageFact(terms: string): ReviewedAnswer | undefined {
+  const project = languageQuestions
+    .map((form) => form.exec(terms)?.groups?.project)
+    .find(Boolean);
+  if (!project) return undefined;
+  const known = STACK_FACTS.find(({ name }) =>
+    new RegExp(`^(?:${name.source})$`).test(project),
+  );
+  return known && { ids: [known.id] };
+}
+
 function approvedClause(terms: string): ReviewedAnswer | undefined {
   const summary = summaryOverviewIds(terms);
   if (summary) return { ids: summary };
@@ -1264,6 +1298,9 @@ function approvedClause(terms: string): ReviewedAnswer | undefined {
     return { ids: ['portfolio-spoken-languages'] };
 
   if (asksCvProjects(terms)) return { ids: ['cv-projects'] };
+
+  const language = languageFact(terms);
+  if (language) return language;
 
   if (
     spotifyTracker.test(terms) &&

@@ -175,17 +175,26 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(405, {"error": 405})
 
 
-def main(argv=None):
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model_dir", help="directory containing pinned ONNX and tokenizer files")
-    parser.add_argument("--port", type=int, default=PORT, help="loopback port (default: 4515)")
+    parser.add_argument("--port", type=int, default=PORT, help="port (default: 4515)")
+    parser.add_argument(
+        "--host", default=HOST,
+        help="bind address (default: 127.0.0.1); a container sets 0.0.0.0 on an internal network only",
+    )
     args = parser.parse_args(argv)
     if not 1 <= args.port <= 65535:
         parser.error("port must be between 1 and 65535")
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
     Handler.ranker = GraniteRanker(args.model_dir)
-    server = HTTPServer((HOST, args.port), Handler)
+    server = HTTPServer((args.host, args.port), Handler)
     try:
-        print(f"Granite ranker listening on http://{HOST}:{args.port}", flush=True)
+        print(f"Granite ranker listening on http://{args.host}:{args.port}", flush=True)
         server.serve_forever()
     except KeyboardInterrupt:
         pass

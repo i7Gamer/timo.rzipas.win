@@ -51,6 +51,7 @@ import {
 } from '../../src/lib/ask/requested-attribute.ts';
 import {
   coversRequest,
+  namesOnlyLookalike,
   retainEvidence,
 } from '../../src/lib/ask/evidence-rule.ts';
 import {
@@ -961,6 +962,21 @@ export function rankedWithTopics(
   return [...ranked.slice(0, RANKED_BESIDE_TOPICS), ...candidates];
 }
 
+/**
+ * Candidates for the selector. Broad topic candidates only reach it beside
+ * ranked facts: with no ranker, a failed or timed-out ranker, or an empty
+ * ranking, a topic would expand into an overview that answers a question it
+ * never matched. Candidates with a specific fact are unchanged.
+ */
+export function selectorCandidates(
+  ranked: readonly Fact[] | undefined,
+  candidates: readonly Fact[],
+): Fact[] {
+  if (!candidates.length) return [...(ranked ?? [])];
+  if (!candidates.every(isTopicCandidate)) return [...candidates];
+  return ranked?.length ? rankedWithTopics(ranked, candidates) : [];
+}
+
 /** Selector candidates for a pool of fact ids, used without a ranker. */
 export function poolCandidates(ids: readonly string[]) {
   return generalFacts
@@ -1212,6 +1228,15 @@ export async function askModel(
   }
   if (clauses.length <= 1)
     matches = retainEvidence(question, matches, topicIds);
+  if (
+    clauses.length <= 1 &&
+    matches.length > 0 &&
+    namesOnlyLookalike(
+      question,
+      matches.map(({ id }) => id),
+    )
+  )
+    return documentAnswer([], 'unknown', 'local', locale, corpusVersion);
   return documentAnswer(
     matches,
     additionalUnanswered ||

@@ -42,6 +42,24 @@ const UNAVAILABLE: readonly (readonly [string, Locale, Locale[]])[] = [
   ['Send me the CV in French', EN, [EN, DE]],
   ['Schick mir den schwedischen Lebenslauf', DE, [DE, EN]],
   ['Send me the Swiss German CV', EN, [EN, DE]],
+  // Any language or nationality adjective that is not English or German.
+  ['Send me the CV in Danish', EN, [EN, DE]],
+  ['Do you have a Danish CV?', DE, [DE, EN]],
+  ['Schick mir den Lebenslauf auf Dänisch', DE, [DE, EN]],
+  ['Gibt es den Lebenslauf auf Norwegisch?', EN, [EN, DE]],
+  ['Download the Finnish resume', DE, [DE, EN]],
+  ['Send me the Czech version of your CV', EN, [EN, DE]],
+  ['Ich brauche den ungarischen Lebenslauf', DE, [DE, EN]],
+  ['Send me the Greek CV, please', DE, [DE, EN]],
+  ['Is there a Ukrainian CV?', EN, [EN, DE]],
+];
+
+// The CV is only the place the content is: no file-edition caveat.
+const CONTENT_ABOUT_LANGUAGE: readonly (readonly [string, Locale, RegExp])[] = [
+  ['Does the CV say he speaks French?', EN, /french/i],
+  ['Steht im Lebenslauf, dass er Französisch spricht?', DE, /franz/i],
+  ['Does the CV mention Danish?', EN, /danish/i],
+  ['Steht im Lebenslauf etwas zu Dänisch?', DE, /d.nisch/i],
 ];
 
 // [question, page locale, offered files, fact text pattern]
@@ -84,6 +102,16 @@ describe('cvRequest offers both files for every CV mention', () => {
       expect(request?.documents).toEqual(documents);
       expect(request?.unavailable).toBe(true);
       expect(request?.fact).toBeUndefined();
+    },
+  );
+
+  it.each(CONTENT_ABOUT_LANGUAGE)(
+    'a content question about a language: %s (%s)',
+    (question, page, pattern) => {
+      const request = cvRequest(question, page);
+      expect(request?.unavailable).toBeUndefined();
+      expect(request?.fact).toMatch(pattern);
+      expect(request?.documents).toHaveLength(2);
     },
   );
 

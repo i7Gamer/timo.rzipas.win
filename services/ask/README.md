@@ -164,6 +164,48 @@ To test the website's exact answers and citations from Open WebUI, a
 [Pipe](https://docs.openwebui.com/features/extensibility/plugin/functions/pipe/)
 can use the Ask gateway as the answer source.
 
+## Granite ranker service (containers)
+
+Without a ranker the container gateway takes the lexical path only, which
+scores far lower on the dev set. The ranker runs as the compose service
+`ask-ranker` (`services/ask/Dockerfile.ranker`, CPU only), behind the
+`ranker` profile so CI and the plain smoke stack need no weights. It sits on the
+internal `inference` network only and publishes no port.
+
+- **Weights** stay on the host and are mounted read-only at `/models/granite`;
+  they are neither baked into the image nor downloaded. Put the three files of
+  the pinned release (see "Try the optional Granite ranker locally") in one
+  directory and set `ASK_GRANITE_DIR` to it (default `/srv/ask/granite`). The
+  worker verifies their hashes at startup and exits on a mismatch.
+- **Gateway**: set `ASK_RANKER_URL=http://ask-ranker:4515` (origin only, plain
+  http, internal network). `ASK_GRANITE=local` stays native-only and is refused
+  in a container and together with `ASK_RANKER_URL`.
+- **Startup corpus check**: the gateway probes the service and compares its
+  `corpusVersion` with its own `facts.json`. A mismatch logs
+  `Ask ranker refused: ... Running without the ranker.` and the gateway runs
+  lexical-only. An unreachable service logs `Ask ranker not reachable yet` and
+  stays wired, since every request already falls back when it fails and any
+  reply with another corpus version is rejected per request.
+- **Start**: `ASK_RANKER_URL=http://ask-ranker:4515 ASK_GRANITE_DIR=<dir> docker compose -f deploy/docker-compose.ask.yml --profile ranker up --build -d`.
+  `docker-compose.ask-public.example.yml` starts it without the profile.
+- **Verify**: the gateway log shows `Ask ranker service serves the current
+facts (<version>)`, and that version equals `corpusVersion` from
+  `/api/ask/health`. Rebuild and restart `ask-ranker` after any change to
+  `src/data/ask/facts.json`.
+
+### Visitor identity behind your own TLS proxy
+
+nginx overwrites `X-Forwarded-For` with `$remote_addr` for the gateway. Behind
+an outer proxy that is the proxy's address, so all visitors would share one
+quota. Copy `deploy/ask-real-ip.example.conf` to `deploy/ask-real-ip.conf`,
+replace the placeholder (`set_real_ip_from 192.0.2.10;`) with your proxy's
+address, and mount it (the public example does). nginx then derives
+`$remote_addr` from `X-Forwarded-For` only for requests coming from that
+proxy (`real_ip_recursive on` takes the right-most untrusted address), so a
+client-supplied header from anyone else cannot choose a quota bucket.
+`src/lib/ask/visitor-identity.test.ts` checks the snippet and the gateway
+buckets; confirm it with two real visitors on the running stack.
+
 ## Evaluate and release
 
 `node tests/ask/evaluate.ts` runs the question sets through the production
@@ -185,6 +227,7 @@ Manual release checklist (Ask stays off until every step passes):
 
 1. Build the images with `--build-arg GIT_REVISION=$(git rev-parse HEAD)` and tag them with that SHA.
 2. Start the stack; `/api/ask/health` shows the expected SHA, corpus version and model alias.
+   With the ranker service, the log reads `Ask ranker service serves the current facts`; anything else means lexical-only.
 3. Run the evaluator on the dev and old sets; both exit 0.
 4. Warm p95 is under 2 s and no model call takes over 6 s (the evaluator prints both).
 5. Open the EN and DE pages in local mode; ask one question each.

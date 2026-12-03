@@ -17,6 +17,7 @@ import {
   type LocalPets,
 } from '../../src/lib/ask/local-pets.ts';
 import {
+  httpRanker,
   rankedCandidates,
   rankWithGranite,
   withRescue,
@@ -30,6 +31,7 @@ import {
 } from './health.ts';
 import { modelRuntime } from './llama.ts';
 import { graniteLocal, localPorts, LOOPBACK } from './local-profile.ts';
+import { connectRanker, parseRankerUrl, rankerMode } from './ranker-url.ts';
 import {
   MODEL,
   selectWithOllama,
@@ -44,7 +46,7 @@ import {
   poolCandidates,
   prepareBoundedQuestion,
   prepareQuestion,
-  rankedWithTopics,
+  selectorCandidates,
   type SelectFacts,
 } from './selection.ts';
 import { isTopicCandidate } from '../../src/lib/ask/topics.ts';
@@ -563,13 +565,13 @@ export function createGateway({
         ) {
           // rankedCandidates swallows ranker errors, so charge before it.
           countModelCall('ranker');
-          selected = rankedWithTopics(
+          selected = selectorCandidates(
             await rankedCandidates(rank, question, locale, pool, signal),
             candidates,
           );
         } else {
           selected = candidates.length
-            ? candidates
+            ? selectorCandidates(undefined, candidates)
             : poolCandidates(semanticPool);
           // Weak strict hits get a bounded ranked rescue from their topics.
           const rescue = 'rescuePool' in prepared ? prepared.rescuePool : [];
@@ -670,6 +672,9 @@ export function parseSelectorTimeout(value: string | undefined) {
   return Number(value);
 }
 
+/** Time the startup probe of the ranker service may take. */
+const RANKER_STARTUP_TIMEOUT_MS = 2_000;
+
 if (import.meta.main) {
   const { ASK_ORIGIN } = process.env;
   // The container has a private interface to nginx and shares Ollama's
@@ -677,8 +682,18 @@ if (import.meta.main) {
   const container = process.argv.includes('--container');
   if (container && !ASK_ORIGIN)
     throw new Error('Set ASK_ORIGIN to the site origin in container mode');
-  if (container && graniteLocal)
-    throw new Error('The Granite profile requires a native loopback gateway');
+  const rankerUrl = parseRankerUrl(process.env.ASK_RANKER_URL);
+  const mode = rankerMode({ container, graniteLocal, url: rankerUrl });
+  const rank =
+    mode === 'service' && rankerUrl
+      ? await connectRanker(
+          httpRanker(rankerUrl),
+          console,
+          AbortSignal.timeout(RANKER_STARTUP_TIMEOUT_MS),
+        )
+      : mode === 'loopback'
+        ? rankWithGranite
+        : undefined;
   const configuredTimeout = parseSelectorTimeout(
     process.env.ASK_SELECTOR_TIMEOUT_MS,
   );
@@ -694,7 +709,7 @@ if (import.meta.main) {
       : null;
   createGateway({
     origins: ASK_ORIGIN ? [ASK_ORIGIN] : LOCAL_ORIGINS,
-    rank: graniteLocal ? rankWithGranite : undefined,
+    rank,
     privatePets: privatePets ?? undefined,
     selectorTimeout: configuredTimeout,
     warmup: process.env.ASK_WARMUP === 'on' ? warmSelector : undefined,

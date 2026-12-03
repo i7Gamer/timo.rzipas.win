@@ -38,7 +38,11 @@ import {
   setOllamaCallListener,
   type OllamaCall,
 } from '../../services/ask/ollama.ts';
-import { askModel, prepareQuestion } from '../../services/ask/selection.ts';
+import {
+  askModel,
+  prepareQuestion,
+  selectorCandidates,
+} from '../../services/ask/selection.ts';
 import {
   createGateway,
   MODEL_CALLS_HEADER,
@@ -297,14 +301,16 @@ for (const fixture of fixtures) {
         : null;
     if (httpStatus === 200) assert.ok(actual, 'invalid gateway body');
   } else {
-    if (mode === 'lexical' && candidates.length) {
-      selectorEvidenceIds = lexicalCandidates;
+    // The gateway's own rule: without a ranker, broad topics are not offered.
+    const offered = selectorCandidates(undefined, candidates);
+    if (mode === 'lexical' && offered.length) {
+      selectorEvidenceIds = offered.map(({ id }) => id);
       selectorCalls = 1;
       actual = await askModel(
         selectWithOllama,
         question,
         locale,
-        candidates,
+        offered,
         AbortSignal.timeout(LEXICAL_TIMEOUT_MS),
         history,
         compound,

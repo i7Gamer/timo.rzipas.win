@@ -103,10 +103,12 @@ const starters = [
     )}
   >
     <summary class="ask-summary text-muted flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 font-mono text-xs">
-      <span id="ask-work-title">{t(locale, 'ask.title')}</span>
+      <span id="ask-work-title" class="min-w-0 break-words">
+        {t(locale, 'ask.title')}
+      </span>
       <span
         aria-hidden="true"
-        class="ask-chevron size-2 border-r border-b"
+        class="ask-chevron size-2 shrink-0 border-r border-b"
       ></span>
     </summary>
     <div
@@ -130,14 +132,14 @@ const starters = [
         <p id="ask-work-hint" class="sr-only">
           {t(locale, 'ask.hint')}
         </p>
-        <div class="border-line bg-surface focus-within:border-accent grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2 rounded-xl border p-2">
+        <div class="border-line bg-surface focus-within:border-accent flex flex-wrap items-end gap-2 rounded-xl border p-2">
           <textarea
             id="ask-question"
             aria-describedby="ask-work-hint ask-work-privacy ask-work-limit"
             placeholder={t(locale, 'ask.placeholder')}
             rows="2"
             required
-            class="placeholder:text-muted text-ink min-w-0 resize-y bg-transparent px-2 py-1.5 leading-relaxed outline-none"
+            class="placeholder:text-muted text-ink min-w-0 flex-1 basis-48 resize-y bg-transparent px-2 py-1.5 leading-relaxed outline-none"
           ></textarea>
           <button type="submit" class="btn-primary shrink-0">
             {t(locale, 'ask.send')}
@@ -261,6 +263,18 @@ const starters = [
 
   [data-ask-result] {
     max-height: min(52svh, 32rem);
+  }
+
+  /* Reflow: at doubled text a single long word (a project name, a file name)
+     is wider than a phone. Everything the panel renders may shrink to the
+     panel and break inside a word instead of being clipped or scrolled. */
+  [data-ask-starters] > button,
+  [data-ask-actions] > :global(*),
+  [data-ask-result] :global(a),
+  [data-ask-result] :global(button) {
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    text-align: start;
   }
 
   @media (prefers-reduced-motion: reduce) {

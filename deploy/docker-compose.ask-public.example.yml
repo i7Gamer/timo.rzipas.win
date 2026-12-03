@@ -20,6 +20,11 @@ services:
     ports:
       !override # Terminate TLS in your own reverse proxy and forward to this port.
       - '127.0.0.1:8080:80'
+    volumes:
+      # Behind your own TLS proxy, copy deploy/ask-real-ip.example.conf to
+      # deploy/ask-real-ip.conf and replace the proxy address, so each visitor
+      # (not the proxy) gets a quota bucket.
+      - ./ask-real-ip.conf:/etc/nginx/snippets/ask-real-ip.conf:ro
 
   ask:
     build:
@@ -36,3 +41,13 @@ services:
       # in a public repository. Open only this port to the gateway.
       ASK_LLAMA_URL: http://192.0.2.50:8091
       ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:?set the reviewed alias}
+      # The Granite ranker service below (internal network, no published port).
+      # If it is down or serves another catalogue, the gateway runs without it.
+      ASK_RANKER_URL: http://ask-ranker:4515
+
+  # Always started here (the base file keeps it behind the `ranker` profile).
+  # Set ASK_GRANITE_DIR to the host directory holding the three pinned weight
+  # files; it is mounted read-only. See "Granite ranker service" in
+  # services/ask/README.md.
+  ask-ranker:
+    profiles: !override []
