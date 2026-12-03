@@ -2,6 +2,7 @@
 // the canonical answer returns. The way Ollama is cut (Compose pause or the
 // remote proxy) and the clock are injected so the sequence is unit-tested.
 import { isCanonical, recoveryOutcome, type RecoverySample } from './gate.ts';
+import { budgetSpent } from './budget.ts';
 import { withCleanupScope } from './scope.ts';
 
 export interface RecoveryControl {
@@ -67,10 +68,10 @@ export async function runRecovery({
     });
   for (;;) {
     const remaining = timeoutMs - (now() - resumed);
-    if (remaining <= 0) break;
+    if (budgetSpent(remaining)) break;
     await sleep(Math.min(pollMs, remaining));
     const left = timeoutMs - (now() - resumed);
-    if (left <= 0) break;
+    if (budgetSpent(left)) break;
     const sample = await ask(left);
     afterResume.push({ ...sample, at: Math.round(now() - resumed) });
     if (outcome().recovered) break;

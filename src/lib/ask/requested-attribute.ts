@@ -56,6 +56,7 @@ const functionWords = new Set([
     'von ueber nach vor waehrend beim vom zum zur aus um als dann wenn nachdem ' +
     'ihn ihm ihr ihre ihren man gab gibt get got gets make made bekommen gemacht ' +
     'bring brought bringen gebracht stay stays remain remains bleibt bleiben blieb ' +
+    'work works working worked funktioniert funktionieren ' +
     'tell apart published documented recorded described description descriptions ' +
     'veroeffentlicht veroeffentlichte dokumentiert beschrieben beschreibung beschreibungen'
   ).split(' '),
@@ -65,7 +66,7 @@ const functionWords = new Set([
  * about: question and detail words, and verbs that only say an event
  * happened ("take place", "stattfinden").
  */
-const eventFunctionWords = new Set([
+export const eventFunctionWords = new Set([
   ...functionWords,
   ...(
     'what which who when where why wann wo warum wer was welche welcher ' +
@@ -94,7 +95,7 @@ function phraseWords(rest: string) {
   return words;
 }
 
-const contentWords = (terms: string, skip: ReadonlySet<string>) =>
+export const contentWords = (terms: string, skip: ReadonlySet<string>) =>
   terms.split(' ').filter((word) => word && !skip.has(word));
 
 /**
@@ -136,7 +137,7 @@ function stem(word: string) {
  * "hostet"), or a long stem that begins the other ("sortieren",
  * "Sortierung").
  */
-function sameWord(a: string, b: string) {
+export function sameWord(a: string, b: string) {
   const [short, long] = [stem(a), stem(b)].sort((x, y) => x.length - y.length);
   return (
     long.startsWith(short) &&
@@ -145,7 +146,7 @@ function sameWord(a: string, b: string) {
 }
 
 /** Words the facts record, with their aliases, facets and source topics. */
-function supportedVocabulary(ids: readonly string[]) {
+export function supportedVocabulary(ids: readonly string[]) {
   const entries = facts.filter(({ id }) => ids.includes(id));
   return new Set(
     entries
@@ -343,7 +344,7 @@ function withoutPlaces(terms: string) {
 }
 
 /** Verbs that only link a subject to the object a yes/no question asks about. */
-const relationVerbs = new Set(
+export const relationVerbs = new Set(
   (
     'include includes included including contain contains have has offer offers support supports ' +
     'provide provides use uses used does enthaelt enthalten hat haben bietet ' +
@@ -363,6 +364,15 @@ export function namesUnestablishedRelation(
   ids: readonly string[],
   relations: readonly string[] = [],
 ) {
+  return unestablishedWords(terms, ids, relations).length > 0;
+}
+
+/** The words of a question's relation or predicate that neither the facts nor the route use. */
+export function unestablishedWords(
+  terms: string,
+  ids: readonly string[],
+  relations: readonly string[] = [],
+) {
   const vocabulary = [...supportedVocabulary(ids), ...relations];
   // The requested noun is judged by `supportsRequest`; the rest of the
   // question ("… that require a subscription") is its relation, judged here.
@@ -373,7 +383,7 @@ export function namesUnestablishedRelation(
         terms.slice(fronted.exec(terms)?.[0].length ?? 0).replace(opening, ''),
       )
     : terms;
-  return contentWords(words, eventFunctionWords).some(
+  return contentWords(words, eventFunctionWords).filter(
     (word) =>
       ![...relationVerbs].some((verb) => sameWord(word, verb)) &&
       !statesNumber.test(word) &&
@@ -420,8 +430,22 @@ export function namesEvent(terms: string, ids: readonly string[]) {
  * war das?"): only the page or fact already in scope could answer it.
  */
 export function namesNoEvent(terms: string) {
-  return !contentWords(terms, eventFunctionWords).length;
+  return !contentWords(terms, eventFunctionWords).filter(
+    (word) => !referringWords.has(word) && !/^(?:19|20)\d{2}$/.test(word),
+  ).length;
 }
+
+/**
+ * Words of a follow-up that only point back at the subject in scope or ask
+ * when it was done ("the project", "finished", "entstand", "fertig"): they
+ * name no event of their own.
+ */
+const referringWords = new Set(
+  (
+    'project projects projekt projekte finished finish completed done ' +
+    'entstand entstanden fertig fertiggestellt abgeschlossen'
+  ).split(' '),
+);
 
 /**
  * Whether a why question asks for a reason a fact states: the question names

@@ -4,6 +4,7 @@
 // candidate's own trusted configuration (ASK_ORIGIN), never from loosening the
 // gateway's origin check.
 import { request } from 'node:http';
+import { wholeBudgetMs } from './budget.ts';
 
 const ORIGIN_VARIABLE = 'ASK_ORIGIN';
 const ORIGIN_LINE = new RegExp(`^${ORIGIN_VARIABLE}=(.*)$`, 'm');
@@ -69,13 +70,16 @@ export function browserRequest({
   path?: string;
 }): Promise<BrowserResponse> {
   return new Promise((resolve, reject) => {
+    const timeout = wholeBudgetMs(timeoutMs);
+    if (timeout === null)
+      return reject(new Error(`the ${timeoutMs} ms budget is spent`));
     const req = request(
       {
         host: transport.hostname,
         port: transport.port,
         path,
         method,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(timeout),
         headers: {
           Host: identity.host,
           Origin: identity.origin,

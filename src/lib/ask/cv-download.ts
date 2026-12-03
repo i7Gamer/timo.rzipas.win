@@ -14,17 +14,6 @@ const acquireVerb =
 const wantsToHave =
   /\b(?:(?:can|could|may|might) i|(?:kann|koennte|darf|duerfte|kaeme) ich|i (?:d|would) like(?: to)?|i (?:want|need)(?: to)?|ich (?:moechte|brauche|haette gern\w*|will))\b/;
 const haveVerb = /\b(?:have|haben|receive|bekommen|erhalten)\b/;
-/** "I would like the German CV": a wish whose object is the CV itself. */
-const wantsCv = new RegExp(
-  wantsToHave.source +
-    String.raw`\s+(?:(?:an?|the|your|his|timo s|ein\w*|gern\w*|den|die|das|dein\w*|sein\w*|german|english|deutsch\w*|englisch\w*)\s+){0,3}` +
-    cv.source,
-);
-const acquires = (text: string) =>
-  acquireVerb.test(text) ||
-  wantsCv.test(text) ||
-  (wantsToHave.test(text) && (haveVerb.test(text) || fileWord.test(text)));
-
 const english = /\b(?:english|englisch\w*)\b/;
 const german = /\b(?:german|deutsch\w*)\b/;
 const both = /\b(?:both|beide\w*)\b/;
@@ -33,6 +22,10 @@ const editionOfAll =
   /\b(?:in|auf)\s+(?:both|all|beiden?|allen?)\s+(?:languages|sprachen)\b/;
 /** Languages the CV does not exist in: no file, and the reply says so. */
 const OTHER_LANGUAGES = [
+  // Dialects that contain "german"/"deutsch" come first.
+  'swiss german|schweizer deutsch\\w*|schweizerdeutsch\\w*',
+  'basque|baskisch\\w*',
+  'catalan|katalanisch\\w*',
   'french|franzoesisch\\w*',
   'spanish|spanisch\\w*',
   'italian|italienisch\\w*',
@@ -62,6 +55,20 @@ const OTHER_LANGUAGES = [
   'hindi|thai|latin|latein\\w*|vietnamese|vietnamesisch\\w*|persian|persisch\\w*|swahili',
 ].join('|');
 const otherLanguage = new RegExp(String.raw`\b(?:${OTHER_LANGUAGES})\b`);
+const otherLanguageEverywhere = new RegExp(otherLanguage.source, 'g');
+/** The text without the missing languages named in it ("Swiss German"). */
+const withoutOtherLanguages = (text: string) =>
+  text.replace(otherLanguageEverywhere, ' ');
+/** "I would like the German CV": a wish whose object is the CV itself. */
+const wantsCv = new RegExp(
+  wantsToHave.source +
+    String.raw`\s+(?:(?:an?|the|your|his|timo s|ein\w*|gern\w*|den|die|das|dein\w*|sein\w*|german|english|deutsch\w*|englisch\w*|${OTHER_LANGUAGES})\s+){0,3}` +
+    cv.source,
+);
+const acquires = (text: string) =>
+  acquireVerb.test(text) ||
+  wantsCv.test(text) ||
+  (wantsToHave.test(text) && (haveVerb.test(text) || fileWord.test(text)));
 /** "Don't send me the CV", "Bitte keinen Lebenslauf schicken": the file is refused. */
 const refusedLead =
   /^(?:(?:please|bitte) )?(?:do not|don t|dont|never)\b|\bkein\w*\b/;
@@ -79,6 +86,12 @@ const inItDe = /\b(?:darin|drin|daraus)\b/i;
 const ALL_FILES: readonly Locale[] = ['en', 'de'];
 /** "Where is the German CV?": asks for the file's place, not its content. */
 const whereIs = /\b(?:where is|where are|wo ist|wo sind)\b/;
+/** "Do you have an English CV?": asks whether the file exists; the file answers it. */
+const asksAvailability =
+  /\b(?:do you have|have you got|hast du|haben sie|habt ihr|gibt es|is there|are there)\b/;
+/** "…, but please send me the English one": a second request after a rejection. */
+const butBreak =
+  /,?\s+(?:but|aber)\s+(?=(?:please |bitte )?(?:send|schick|gib|give|download|lade|share|show|zeig)\w*\b)/i;
 const existsAsFile = /\b(?:is there|are there|gibt es)\b/;
 const startsWithDownload = /^(?:(?:please|bitte) )?(?:download|lade)\b/;
 /** The content of a CV: what it says, lists or how good a skill on it is. */
@@ -166,23 +179,28 @@ export function cvRequest(
   let declined = false;
   const refusedFiles = new Set<Locale>();
   const parts = questionClauses(question).flatMap((part) =>
-    part.split(sentenceBreak).flatMap((sentence) => sentence.split(extraBreak)),
+    part
+      .split(sentenceBreak)
+      .flatMap((sentence) => sentence.split(butBreak))
+      .flatMap((piece) => piece.split(extraBreak)),
   );
   for (const clause of parts) {
     const text = normalize(clause);
     const tail = negatedTail.exec(text);
     const kept = tail ? text.slice(0, tail.index) : text;
-    const excluded = tail ? mentioned(tail[0]) : [];
-    const languages = mentioned(kept);
+    const excluded = tail ? mentioned(withoutOtherLanguages(tail[0])) : [];
+    const languages = mentioned(withoutOtherLanguages(kept));
     const handsOver = acquires(kept) || whereIs.test(kept);
     // "in both languages" names the edition; it is not a question.
     const content = kept.replace(editionOfAll, ' ');
     if (cv.test(text) && rejectsEdition.test(text)) {
-      const turnedDown = mentioned(text);
+      const turnedDown = mentioned(withoutOtherLanguages(text));
       if (turnedDown.length)
         turnedDown.forEach((file) => refusedFiles.add(file));
       else declined = true;
-      previousWasFile = false;
+      // "I don't want the German CV, but send me the English": the next
+      // clause names the edition that is wanted.
+      previousWasFile = turnedDown.length > 0;
       continue;
     }
     const refuses =
@@ -204,6 +222,9 @@ export function cvRequest(
     const asksFile: boolean = cv.test(kept)
       ? !asksContent(content) &&
         (handsOver ||
+          // Only a named edition makes it a file request: "Do you have a CV?" is a fact.
+          (asksAvailability.test(kept) &&
+            (languages.length > 0 || otherLanguage.test(kept))) ||
           startsWithDownload.test(kept) ||
           (existsAsFile.test(kept) && fileWord.test(kept)) ||
           (languages.length > 0 && fileWord.test(kept)))
@@ -303,9 +324,11 @@ const switchUnavailable = new RegExp(
 export function cvUnavailableSwitch(
   question: string,
   previous?: readonly Locale[],
+  /** The previous turn was about the CV even though it offered no file. */
+  afterCvTurn = false,
 ): boolean {
   return (
-    Boolean(previous?.length) &&
+    (afterCvTurn || Boolean(previous?.length)) &&
     switchUnavailable.test(
       normalize(question)
         .replace(/[?!.]+$/, '')
@@ -322,14 +345,16 @@ export function cvUnavailableSwitch(
 export function cvLanguageSwitch(
   question: string,
   previous?: readonly Locale[],
+  /** The previous turn was about the CV even though it offered no file. */
+  afterCvTurn = false,
 ): Locale[] | null {
-  if (!previous?.length) return null;
+  if (!previous?.length && !afterCvTurn) return null;
   const text = normalize(question);
   if (switchEnglish.test(text)) return ['en'];
   if (switchGerman.test(text)) return ['de'];
   if (switchBoth.test(text)) return [...ALL_DOCUMENTS];
   if (switchOther.test(text)) {
-    const rest = ALL_DOCUMENTS.filter((file) => !previous.includes(file));
+    const rest = ALL_DOCUMENTS.filter((file) => !previous?.includes(file));
     return rest.length ? rest : null;
   }
   return null;

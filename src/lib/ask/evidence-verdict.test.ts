@@ -97,14 +97,15 @@ describe('the gateway verdict of a why question that presupposes a relation', ()
     },
   );
 
-  it('a why question whose relation the facts state still answers', async () => {
+  it('a why question the facts only answer with how stays partial', async () => {
     const { result } = await select(
       'Why is this website hosted?',
       EN,
       [WEBSITE],
-      'partial',
+      'answer',
     );
-    expect(result?.status).toBe('answer');
+    expect(result?.status).toBe('partial');
+    expect(result?.claims.map(({ id }) => id)).toEqual([WEBSITE]);
   });
 });
 

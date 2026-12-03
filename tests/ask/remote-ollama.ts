@@ -3,6 +3,7 @@
 // Everything here is pure or takes its I/O as an argument; evaluate.ts wires
 // it to Docker Compose and the network.
 import { ollamaModelDigest } from '../../services/ask/ollama.ts';
+import { wholeBudgetMs } from './budget.ts';
 import { modelResidency, type Residency } from './gate.ts';
 
 /** The gateway's defaults (ASK_OLLAMA_URL, ASK_OLLAMA_MODEL). */
@@ -97,6 +98,8 @@ export async function callOllama({
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }): Promise<unknown> {
+  const timeout = wholeBudgetMs(timeoutMs);
+  if (timeout === null) return null;
   try {
     const response = await fetchImpl(url + path, {
       ...(body
@@ -109,7 +112,7 @@ export async function callOllama({
           ? { headers }
           : {}),
       redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(timeout),
     });
     if (!response.ok) return null;
     return await response.json();

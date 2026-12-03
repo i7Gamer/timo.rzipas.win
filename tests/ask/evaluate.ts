@@ -59,6 +59,7 @@ import {
   withExtras,
   type Backend,
   type PhaseEvidence,
+  buildPhaseRecord,
   type PhaseName,
   type ProfileEvidence,
   type RunningImage,
@@ -84,6 +85,7 @@ import { assertRoutingExpectations } from '../../src/lib/ask/routing-gate.ts';
 import {
   callTimings,
   coldGate,
+  type GateRow,
   coldPreferenceNotes,
   gateLabel,
   MODEL_GATE,
@@ -105,17 +107,18 @@ import {
   coldUnavailableReason,
   COLD_RESTART_POLL_MS,
   COLD_RESTART_COMMAND_TIMEOUT_MS,
-  COLD_RESTART_READY_TIMEOUT_MS,
+  coldReadyTimeoutMs,
   gatewayModelFailures,
   instanceProbeCommand,
   type Instance,
   llamaApi,
   observedProfile,
   llamaIdentity,
+  reviewedDigests,
   modelSettingsEnv,
   modelSettings,
   readApiKey,
-  instanceIdentityFailures,
+  verifiedRestart,
   reviewedProfileRefusal,
   restartAndWait,
   runInstanceProbe,
@@ -830,26 +833,19 @@ async function restartLlamaServer(
     api: llamaApi({ url: llama.url, key: llamaKey }),
     alias: llama.alias,
     expectedProfile: reviewed?.profile ?? null,
-    timeoutMs: COLD_RESTART_READY_TIMEOUT_MS,
+    timeoutMs: coldReadyTimeoutMs(process.env),
     pollMs: COLD_RESTART_POLL_MS,
     sleep: (ms) => delay(ms),
     now: () => performance.now(),
     secret: llamaKey,
   });
-  if (!result.ready) {
-    measurement.error = result.error;
+  const verified = verifiedRestart(reviewed?.profile ?? null, result);
+  if (!verified.ok) {
+    measurement.error = verified.error;
     return 'unknown';
   }
-  const mismatch = instanceIdentityFailures(
-    reviewed?.profile ?? null,
-    result.instance,
-  );
-  if (mismatch.length) {
-    measurement.error = mismatch.join('; ');
-    return 'unknown';
-  }
-  measurement.runtimeRestartToReadyMs = result.ms;
-  measurement.instance = result.instance;
+  measurement.runtimeRestartToReadyMs = verified.ms;
+  measurement.instance = verified.instance;
   return 'unloaded';
 }
 
@@ -999,7 +995,19 @@ async function runGateway(
   }
 }
 
-const rows = [];
+/** One evaluated case; the gate reads the GateRow part of it. */
+type EvaluatedRow = GateRow & {
+  key: string;
+  modelCalls: number | null;
+  qwenEvidenceIds: string[];
+  question: string;
+  expectedStatus: string;
+  expectedIds: string[][];
+  ids: string[];
+  missReason: Parameters<typeof missReasonCounts>[0][number];
+  [detail: string]: unknown;
+};
+const rows: EvaluatedRow[] = [];
 let packagedRequestsSinceReset = 0;
 if (mode === 'http' && resetProject && fixtures.length) {
   await resetPackagedGateway();
@@ -1136,7 +1144,7 @@ for (const fixture of fixtures) {
       ...new Set(
         (matchingIds ?? fixture.acceptableIds[0])
           .map((id) => facts.find((fact) => fact.id === id)?.sourceId)
-          .filter((id): id is string => Boolean(id)),
+          .filter((id): id is NonNullable<typeof id> => Boolean(id)),
       ),
     ],
     match,
@@ -1242,7 +1250,8 @@ if (recoveryRoute) {
       route.kind === 'forwarded'
         ? ipcRouteControl(
             {
-              send: (message, callback) => process.send!(message, callback),
+              send: (message, callback) =>
+                process.send!(message, undefined, undefined, callback),
               on: (event, listener) => process.on(event, listener),
               off: (event, listener) => process.off(event, listener),
             },
@@ -1324,6 +1333,20 @@ async function observedLlamaProfile() {
     );
   } catch {
     return observedProfile(null);
+  }
+}
+/** The llama-server build the live process reports; null when unreadable. */
+async function observedLlamaBuild() {
+  if (!llama || !llamaKey) return null;
+  try {
+    const props = await llamaApi({ url: llama.url, key: llamaKey })('/props');
+    return props && typeof props === 'object' && 'build_info' in props
+      ? typeof props.build_info === 'string'
+        ? props.build_info
+        : null
+      : null;
+  } catch {
+    return null;
   }
 }
 const phaseEvidence: PhaseEvidence | null =
@@ -1424,6 +1447,32 @@ const phaseEvidence: PhaseEvidence | null =
             matched: rows.filter(({ match }) => match).map(({ key }) => key),
           },
           suite: describeSuite(requiredFixtureKeys, finalSetKeys()),
+          // One versioned record per phase; llama-server only (the Ollama
+          // route has no process instance to record).
+          ...(llama && phase
+            ? {
+                reviewed: profileOf ? reviewedDigests(profileOf) : null,
+                record: buildPhaseRecord({
+                  phase,
+                  collector: collectorFor(process.env),
+                  requestedSha: flagValue(process.argv, CANDIDATE_FLAG) ?? null,
+                  running: {
+                    site: await runningServiceImage('website'),
+                    gateway: await runningServiceImage('ask'),
+                  },
+                  observedSite: observedSiteModes(rows),
+                  browser: (await browserIdentityOnce()).origin,
+                  instance: after,
+                  launcher: {
+                    observed: Boolean(after),
+                    build: await observedLlamaBuild(),
+                  },
+                  profileName: profileOf?.name ?? null,
+                  requestedLayers: profileOf?.gpuLayers ?? null,
+                  suite: describeSuite(requiredFixtureKeys, finalSetKeys()),
+                }),
+              }
+            : {}),
           evaluatorTransport: mode,
           observedSite: observedSiteModes(rows),
           routes: [...new Set(rows.map(({ route }) => route))].join(','),

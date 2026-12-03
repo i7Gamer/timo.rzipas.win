@@ -4,9 +4,13 @@ import { parseBaseUrl } from './base-url.ts';
 /** Runtimes that can serve the selector. */
 export const MODEL_RUNTIMES = ['ollama', 'llama-server'] as const;
 export type ModelRuntime = (typeof MODEL_RUNTIMES)[number];
-export const DEFAULT_RUNTIME: ModelRuntime = 'ollama';
+export const DEFAULT_RUNTIME: ModelRuntime = 'llama-server';
 
-/** The runtime: ASK_MODEL_RUNTIME, else Ollama. Empty counts as unset. */
+/**
+ * The runtime: ASK_MODEL_RUNTIME, else llama-server. Empty counts as unset.
+ * There is no fallback between runtimes: a missing llama-server setting stops
+ * the gateway, and Ollama is used only when it is named.
+ */
 export function modelRuntime(
   env: Record<string, string | undefined>,
 ): ModelRuntime {

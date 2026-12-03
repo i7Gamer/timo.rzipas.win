@@ -377,6 +377,33 @@ restart as an executable plus arguments (run with `execFile`, no shell):
 ASK_MODEL_RUNTIME=llama-server ASK_LLAMA_URL=http://192.0.2.55:8091 ASK_LLAMA_API_KEY_FILE=<key file> ASK_LLAMA_MODEL_ALIAS=<alias> node tests/ask/evaluate.ts --http http://127.0.0.1:18093 --gate --reset-compose-project ask-llama-check --cold-restart-command ssh --cold-restart-arg remote-pc --cold-restart-arg <restart command> --instance-probe-command ssh --instance-probe-arg remote-pc --instance-probe-arg <probe command> --report .local-ask/gate-llama.json
 ```
 
+**Instance probe.** On the dev PC, `deploy/llama/probe-llama-instance.ps1
+[-Profile <name>] [-Port 8091]` is the probe command. It finds the listener on
+the port, reads that process's PID and start time, and prints the launch record
+that `start-llama-server.ps1` wrote (`launch-record.json`) as one JSON line, but
+only when the record's PID and start time are the live process's own:
+
+```json
+{
+  "pid": 38668,
+  "startTime": "2026-12-01T15:20:39.0000000Z",
+  "profileName": "gemma4-e4b",
+  "profileSha256": "<64 hex>",
+  "ggufSha256": "<64 hex>",
+  "templateSha256": "<64 hex>"
+}
+```
+
+`ggufSha256` and `templateSha256` are the digests the start script verified
+before it launched. With no listener, no record, a record of another PID or one
+with another start time, it prints nothing on stdout, gives the reason on
+stderr and exits 1, so the cold gate has no instance evidence rather than wrong
+evidence. Use it as
+`--instance-probe-command ssh --instance-probe-arg remote-pc --instance-probe-arg "pwsh -NoProfile -File <install dir>\probe-llama-instance.ps1"`
+(the install folder holds the script, `llama-server-lib.ps1`, `profiles\` and
+`launch-record.json`). A server started by an older launcher has no record with
+digests; restart it with the current script once.
+
 The command must return once the old process is gone and the new one has
 been started. The probe command prints `{"pid": <n>, "startTime": "<text>"}`
 for the process that owns the exact `ASK_LLAMA_URL` listener. The evaluator
@@ -579,7 +606,7 @@ The network exists after `docker compose ... create`; insert the rules before
 `up`. Then:
 
 ```sh
-export ASK_OLLAMA_URL=http://REMOTE_IP:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest>
+export ASK_MODEL_RUNTIME=ollama ASK_OLLAMA_URL=http://REMOTE_IP:11434 ASK_OLLAMA_MODEL=qwen3:4b ASK_OLLAMA_MODEL_DIGEST=<64-hex digest>
 docker compose -p ask-remote -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask-remote.yml up --build -d
 ```
 
@@ -591,9 +618,15 @@ page excerpts.
 
 ### llama-server runtime
 
-`ASK_MODEL_RUNTIME=llama-server` serves the selector from a llama-server
-(llama.cpp) on another LAN machine instead of Ollama. The default is `ollama`;
-any other value stops the gateway at startup. Prompt, few-shot prefix, JSON
+`llama-server` is the default runtime: the selector is served from a
+llama-server (llama.cpp) on another LAN machine. `ASK_MODEL_RUNTIME=ollama`
+selects Ollama instead (`deploy/docker-compose.ask.yml` sets it, as its
+packaged stack ships its own Ollama); an empty value counts as unset, any other
+value stops the gateway at startup. There is no fallback between runtimes:
+without `ASK_LLAMA_URL` or `ASK_LLAMA_API_KEY_FILE` the gateway stops at startup
+with an error naming the missing variable, it never switches to Ollama (even
+when `ASK_OLLAMA_URL` is set), and nginx answers 503 so the browser shows
+reviewed page excerpts. Prompt, few-shot prefix, JSON
 schema, 2,048-token context, 96-token cap, decision validation, deadline,
 quota and fallback are the same: a timeout or HTTP error is a 503 and the
 browser falls back to reviewed page excerpts. The `ASK_OLLAMA_*` settings are
@@ -663,8 +696,8 @@ does not apply. `ASK_WARMUP` and `ASK_TIMINGS` work for both; timings and
 evaluator call records carry `runtime`. llama-server serves one model, so
 `ASK_SUMMARIES=on` (a second model) fails every summary call there.
 
-**Compose.** `deploy/docker-compose.ask-remote.yml` passes `ASK_MODEL_RUNTIME`,
-`ASK_LLAMA_URL` and `ASK_LLAMA_MODEL_ALIAS`, and mounts the host file
+**Compose.** `deploy/docker-compose.ask-remote.yml` passes `ASK_MODEL_RUNTIME` (default
+`llama-server`), `ASK_LLAMA_URL` and `ASK_LLAMA_MODEL_ALIAS`, and mounts the host file
 `ASK_LLAMA_API_KEY_FILE_HOST` read-only at `/run/secrets/llama-key`, which
 becomes `ASK_LLAMA_API_KEY_FILE`. Open the firewall rule above for the
 llama-server port 8091 instead of 11434. The start script uses only 8091: it
@@ -673,7 +706,7 @@ running verified instance (same exe and alias) alone. It never picks another
 port.
 
 ```sh
-export ASK_MODEL_RUNTIME=llama-server ASK_LLAMA_URL=http://REMOTE_IP:8091 ASK_LLAMA_API_KEY_FILE_HOST=/etc/ask/llama-key
+export ASK_LLAMA_URL=http://REMOTE_IP:8091 ASK_LLAMA_API_KEY_FILE_HOST=/etc/ask/llama-key
 docker compose -p ask-remote -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask-remote.yml up --build -d
 ```
 

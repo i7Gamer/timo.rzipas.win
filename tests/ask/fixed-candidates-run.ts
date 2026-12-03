@@ -107,13 +107,13 @@ for (const fixture of cases) {
       let ids: string[] = [];
       let status = 'error';
       try {
-        const decision = await selectWithOllama(
+        const decision = (await selectWithOllama(
           fixture.question,
           fixture.locale,
           order.items,
           AbortSignal.timeout(timeoutMs),
           history,
-        );
+        )) as { status: string; slots: number[] } | null;
         if (decision) {
           const selected = decision.slots.map((slot) => order.items[slot - 1]);
           ids = selected.map(({ id }) => id);

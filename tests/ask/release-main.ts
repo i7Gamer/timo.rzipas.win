@@ -23,7 +23,13 @@ import {
   stagingLedger,
 } from './release-docker.ts';
 import { directRouteRequest } from './release-direct.ts';
-import { publishVerdict } from './release-publish.ts';
+import {
+  PHASE_LIFETIME_MS,
+  exitCodeFor,
+  publishVerdict,
+  type Registration,
+} from './release-publish.ts';
+import { superviseChild } from './release-watchdog.ts';
 import {
   dockerCommand,
   isRouteRequest,
@@ -55,6 +61,18 @@ const COMPOSE_FILE = 'deploy/docker-compose.ask.yml';
 const RESET_PROJECT_FLAG = '--reset-compose-project';
 const HTTP_FLAG = '--http';
 const run = promisify(execFile);
+/** Test and operator override of the per-phase lifetime. */
+const PHASE_TIMEOUT_ENV = 'ASK_RELEASE_PHASE_TIMEOUT_MS';
+/** How long a child gets to end after a polite kill before it is forced. */
+const KILL_GRACE_MS = 5_000;
+
+/** The positive millisecond lifetime in the environment, else the default. */
+export const phaseLifetimeMs = (
+  env: Record<string, string | undefined> = process.env,
+) => {
+  const parsed = Number(env[PHASE_TIMEOUT_ENV]);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : PHASE_LIFETIME_MS;
+};
 
 /**
  * Runs one attempt. Throws before anything starts on a bad command line (the
@@ -65,10 +83,12 @@ export async function runReleaseAttempt({
   attemptId,
   receiptPath,
   argv,
+  registration,
 }: {
   attemptId: string;
   receiptPath: string;
   argv: string[];
+  registration: Registration;
 }): Promise<number> {
   const withoutReceipt = argv.filter((arg, index) => {
     const owned = arg === RECEIPT_FLAG || argv[index - 1] === RECEIPT_FLAG;
@@ -102,14 +122,27 @@ export async function runReleaseAttempt({
   const evaluate = (
     args: string[],
     onRequest: (message: unknown) => void,
-  ): Promise<number | null> =>
+  ): Promise<{ exitCode: number | null; expired: boolean }> =>
     new Promise((resolve, reject) => {
-      child = spawn(process.execPath, [EVALUATOR, ...args], {
+      const spawned = spawn(process.execPath, [EVALUATOR, ...args], {
         stdio: IPC_STDIO,
       });
-      child.on('message', onRequest);
-      child.on('error', reject);
-      child.on('close', resolve);
+      child = spawned;
+      // The parent owns the child: past its lifetime it is ended, then forced,
+      // then given up, so a hung phase can never hold the attempt or its lease.
+      const watch = superviseChild(
+        spawned,
+        { lifetimeMs: phaseLifetimeMs(), killGraceMs: KILL_GRACE_MS },
+        () => resolve({ exitCode: null, expired: true }),
+      );
+      spawned.on('message', onRequest);
+      spawned.on('error', (error) => {
+        watch.stop();
+        reject(error);
+      });
+      spawned.on('close', (exitCode) =>
+        resolve({ exitCode, expired: watch.expired() }),
+      );
     });
 
   const docker = dockerCommand(process.env);
@@ -145,7 +178,7 @@ export async function runReleaseAttempt({
       const report = reportPath(phase);
       // A report from an earlier run must never stand in for this phase.
       await rm(report, { force: true });
-      const exitCode = await evaluate(
+      const { exitCode, expired } = await evaluate(
         phaseArgs(common, phase, report, [
           ...attemptArgs,
           ...routePhaseArgs(plan, phase),
@@ -155,6 +188,10 @@ export async function runReleaseAttempt({
             child?.send(route.answer(message));
         },
       );
+      if (expired)
+        throw new Error(
+          `the ${phase} phase exceeded its ${phaseLifetimeMs()} ms lifetime and was ended`,
+        );
       let evidence = null;
       try {
         evidence = parsePhaseEvidence(
@@ -178,6 +215,7 @@ export async function runReleaseAttempt({
   }
   const outcome = await publishVerdict(receiptPath, receipt, {
     immutable: true,
+    registration,
   });
   console.log(
     receipt.releasable
@@ -186,10 +224,12 @@ export async function runReleaseAttempt({
   );
   if (!outcome.published)
     console.log(
-      ` note: a newer attempt (${outcome.supersededBy}) is current; this result is kept only in its own file`,
+      outcome.reason === 'superseded'
+        ? ` note: a newer attempt (${outcome.supersededBy}) is current; this result is kept only in its own file and is not a release`
+        : ' note: this attempt lease expired; this result is kept only in its own file and is not a release',
     );
   for (const blocker of receipt.blockers) console.log(' - ' + blocker);
   for (const note of receipt.notes ?? []) console.log(' note: ' + note);
   for (const line of latencyLines(receipt.latency)) console.log(line);
-  return receipt.releasable ? 0 : 1;
+  return exitCodeFor(receipt.releasable, outcome);
 }

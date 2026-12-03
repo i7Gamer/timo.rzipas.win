@@ -54,7 +54,11 @@ function release(args: string[], env: Record<string, string> = {}) {
     process.execPath,
     [RELEASE, '--receipt', receipt, ...args],
     {
-      env: { ...process.env, ...env },
+      env: {
+        ...process.env,
+        ASK_RELEASE_LEASE_DIR: join(dir, 'leases'),
+        ...env,
+      },
       encoding: 'utf8',
       timeout: TIMEOUT_MS,
     },

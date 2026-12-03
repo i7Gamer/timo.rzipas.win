@@ -15,6 +15,7 @@ import {
   type MissingDetail,
 } from './catalog.ts';
 import { acknowledgement, removeChatPrefix, type ChatTurn } from './history.ts';
+import { coversReasonAndPremise } from './evidence-rule.ts';
 import { unrecordedDetail } from './recorded-details.ts';
 import { establishesRelation } from './requested-attribute.ts';
 import { canonicalSubjects, withCanonicalNames } from './subjects.ts';
@@ -57,7 +58,8 @@ function lacksRequest(terms: string, answer: ReviewedAnswer) {
     unrecordedDetail(terms, answer.ids) ||
     Boolean(
       answer.keyword &&
-      !establishesRelation(terms, answer.ids, answer.keyword.requests),
+      (!establishesRelation(terms, answer.ids, answer.keyword.requests) ||
+        !coversReasonAndPremise(terms, answer.ids)),
     )
   );
 }
@@ -308,8 +310,13 @@ export const asksCvLanguages = (terms: string): boolean =>
 const cvProjects = new RegExp(
   String.raw`^(?:(?:which|what) projects (?:are|were) (?:listed |included |mentioned )?(?:on|in) (?:(?:your|his|timo s|the) )?${CV_WORD}|welche projekte (?:stehen|sind (?:aufgefuehrt|genannt|enthalten)|werden (?:genannt|aufgefuehrt)) (?:in|auf) (?:(?:deinem|seinem|timos|dem) )?${CV_WORD}|(?:(?:please|bitte) )?(?:show|list|name|zeig|nenn|liste?)\w*(?: me| mir)?(?: all| alle)? (?:the |die )?projects? (?:on|in|from) (?:(?:your|his|timo s|the) )?${CV_WORD}|(?:(?:please|bitte) )?(?:zeig|nenn|liste?)\w*(?: mir)?(?: alle)? (?:die )?projekte (?:in|auf|aus) (?:(?:deinem|seinem|timos|dem) )?${CV_WORD})$`,
 );
+/** The same question with the CV as the subject ("Which projects does your CV list?"). */
+const CV_OWNER = String.raw`(?:(?:your|his|timo s|the|deinem|dein|seinem|sein|timos|dem|der) )?`;
+const cvProjectsAsSubject = new RegExp(
+  String.raw`^(?:(?:which|what) projects (?:does|did) ${CV_OWNER}${CV_WORD} (?:list|mention|name|show|include|contain)|(?:which|what) projects (?:are |were )?(?:named|listed|mentioned|shown) (?:on|in) ${CV_OWNER}${CV_WORD}|what projects does (?:timo|he|you) (?:list|mention|name|show) (?:on|in) ${CV_OWNER}${CV_WORD}|${CV_WORD} projects|projects (?:on|in) ${CV_OWNER}${CV_WORD}|projekte (?:im|auf dem|in dem) ${CV_WORD}|welche projekte (?:nennt|listet|zeigt|enthaelt|beinhaltet) ${CV_OWNER}${CV_WORD}(?: auf)?|${CV_WORD} projekte)$`,
+);
 export const asksCvProjects = (terms: string): boolean =>
-  cvProjects.test(terms);
+  cvProjects.test(terms) || cvProjectsAsSubject.test(terms);
 
 const shortPitchEn =
   /^(?:(?:give|write|show) me )?(?:an? )?(?:(?:short|quick|brief) )?(?:pitch|intro(?:duction)?|bio) (?:about|on|for) (?:him|timo(?: rzipa)?)$/;

@@ -35,18 +35,20 @@ export function planQuestion(
   fallback: Locale,
   /** The documents the previous presented turn offered, if any. */
   previousDocuments?: readonly Locale[],
+  /** The previous turn was a CV turn that offered no file (an unavailable edition). */
+  afterCvTurn = false,
 ): QuestionPlan {
   const request = cvRequest(question, fallback);
   // A refused file ("Don't send me the CV") offers none, even after a file turn.
   const switchUnavailable =
-    !request && cvUnavailableSwitch(question, previousDocuments);
+    !request && cvUnavailableSwitch(question, previousDocuments, afterCvTurn);
   const documents = request
     ? request.declined
       ? undefined
       : request.documents
     : switchUnavailable
       ? []
-      : cvLanguageSwitch(question, previousDocuments);
+      : cvLanguageSwitch(question, previousDocuments, afterCvTurn);
   const mixed = request?.fact;
   return {
     action: documents && !mixed ? 'document' : 'fact',

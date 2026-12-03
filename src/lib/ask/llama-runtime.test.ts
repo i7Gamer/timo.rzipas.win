@@ -36,8 +36,8 @@ const readKey = () => FAKE_KEY + '\n';
 
 describe('ASK_MODEL_RUNTIME', () => {
   it.each([
-    [{}, 'ollama'],
-    [{ ASK_MODEL_RUNTIME: '' }, 'ollama'],
+    [{}, 'llama-server'],
+    [{ ASK_MODEL_RUNTIME: '' }, 'llama-server'],
     [{ ASK_MODEL_RUNTIME: 'ollama' }, 'ollama'],
     [{ ASK_MODEL_RUNTIME: 'llama-server' }, 'llama-server'],
   ])('reads %j as %s', (settings, runtime) => {
@@ -426,6 +426,8 @@ describe('llama-server calls', () => {
 describe('selector on llama-server', () => {
   const start = async (settings: Record<string, string>) => {
     vi.resetModules();
+    // Start from the real default: the test config's runtime is Ollama.
+    vi.stubEnv('ASK_MODEL_RUNTIME', undefined);
     for (const [name, value] of Object.entries(settings))
       vi.stubEnv(name, value);
     return import('../../../services/ask/ollama.ts');
@@ -466,11 +468,56 @@ describe('selector on llama-server', () => {
     vi.resetModules();
   });
 
-  it('keeps Ollama as the default runtime', async () => {
-    const module = await start({});
+  it('serves from Ollama only when ASK_MODEL_RUNTIME=ollama says so', async () => {
+    const module = await start({ ASK_MODEL_RUNTIME: 'ollama' });
     expect(module.RUNTIME).toBe('ollama');
     expect(module.MODEL).toBe(module.DEFAULT_OLLAMA_MODEL);
     expect(module.SELECTOR_DIGEST).toBe(module.MODEL_DIGEST);
+  });
+
+  it('defaults to llama-server', async () => {
+    const module = await start({
+      ASK_LLAMA_URL: FAKE_URL,
+      ASK_LLAMA_API_KEY_FILE: keyFile,
+    });
+    expect(module.RUNTIME).toBe('llama-server');
+    expect(module.MODEL).toBe(DEFAULT_LLAMA_ALIAS);
+  });
+
+  it.each([
+    ['unset', undefined],
+    ['empty', ''],
+  ])(
+    'fails closed when the runtime is %s and llama-server is not configured',
+    async (_, runtime) => {
+      // Never a silent switch to the local Ollama, which would answer 200.
+      const settings: Record<string, string> =
+        runtime === undefined ? {} : { ASK_MODEL_RUNTIME: runtime };
+      await expect(start(settings)).rejects.toThrow(
+        /ASK_LLAMA_URL is required/,
+      );
+    },
+  );
+
+  it('names the key file when only that is missing', async () => {
+    await expect(start({ ASK_LLAMA_URL: FAKE_URL })).rejects.toThrow(
+      /ASK_LLAMA_API_KEY_FILE is required/,
+    );
+  });
+
+  it('does not start Ollama from stray Ollama settings', async () => {
+    await expect(
+      start({ ASK_OLLAMA_URL: 'http://192.0.2.10:11434' }),
+    ).rejects.toThrow(/ASK_LLAMA_URL/);
+  });
+
+  it('stops the gateway before it listens', async () => {
+    // server.ts imports ollama.ts, so the same error ends a gateway process.
+    vi.resetModules();
+    vi.stubEnv('ASK_MODEL_RUNTIME', undefined);
+    await expect(import('../../../services/ask/server.ts')).rejects.toThrow(
+      /ASK_LLAMA_URL is required/,
+    );
   });
 
   it('refuses to start with an unknown runtime', async () => {
@@ -631,5 +678,21 @@ describe('deployment files', () => {
       expect(compose).toContain(name);
     // The key itself is never an environment value.
     expect(compose).not.toMatch(/ASK_LLAMA_API_KEY:/);
+  });
+
+  const read = (file: string) => readFileSync(join(root, file), 'utf8');
+
+  it.each([
+    [
+      'deploy/docker-compose.ask-remote.yml',
+      '${ASK_MODEL_RUNTIME:-llama-server}',
+    ],
+    [
+      'deploy/docker-compose.ask-public.example.yml',
+      'ASK_MODEL_RUNTIME: llama-server',
+    ],
+    ['deploy/docker-compose.ask.yml', 'ASK_MODEL_RUNTIME: ollama'],
+  ])('%s sets its runtime explicitly', (file, setting) => {
+    expect(read(file)).toContain(setting);
   });
 });

@@ -1,9 +1,9 @@
-// The parent release process owns Docker cleanup, and it undoes only what this
-// attempt itself did. After verifying the Compose project serves the tested
-// origin, it records each staged container's exact ID and whether it was
-// already paused. Afterwards it unpauses only a container that was running when
-// recorded, is paused now and still has the recorded ID: never an operator's
-// pause, never a replacement container, never another project's service.
+// The parent release process owns Docker cleanup, and it undoes only what it
+// itself did. After verifying the Compose project serves the tested origin, it
+// pins each staged container's exact ID. Only a pause this owner issued, by that
+// ID, and that succeeded, is recorded; cleanup compensates exactly that. A
+// container paused by anyone else (before or during the run) is reported and
+// left alone, as is a replacement container or another project's service.
 import { publishedPortMatches } from './gate.ts';
 import type { CleanupRecord } from './receipt.ts';
 import { composeServices } from './remote-ollama.ts';
@@ -26,6 +26,7 @@ export interface DockerAdapter {
   verifyTarget(): Promise<void>;
   /** The service's container, or null when it has none. */
   inspect(service: string): Promise<ContainerState | null>;
+  pause(containerId: string): Promise<void>;
   unpause(containerId: string): Promise<void>;
 }
 
@@ -36,7 +37,9 @@ const message = (error: unknown) =>
 export interface StagingLedger {
   /** Verifies the target, then records the staged containers. Throws. */
   begin(): Promise<void>;
-  /** Undoes only this attempt's own pauses; reports everything it did not. */
+  /** Pauses the pinned container by ID and records it once that succeeded. */
+  pause(service: string): Promise<void>;
+  /** Undoes only this owner's own pauses; reports everything it did not. */
   restore(): Promise<CleanupRecord>;
 }
 
@@ -49,6 +52,8 @@ export function stagingLedger(
   staged: readonly string[],
 ): StagingLedger {
   const recorded = new Map<string, ContainerState | null>();
+  /** Pauses this owner issued successfully: service to pinned container ID. */
+  const owned = new Map<string, string>();
   let began = false;
   return {
     async begin() {
@@ -57,6 +62,19 @@ export function stagingLedger(
       for (const service of staged)
         recorded.set(service, await adapter.inspect(service));
       began = true;
+    },
+    async pause(service) {
+      if (!staged.includes(service))
+        throw new Error(`${service} is not staged`);
+      if (!began) throw new Error(`${service} cannot be paused before begin`);
+      const before = recorded.get(service);
+      if (!before) throw new Error(`${service} has no container to pause`);
+      if (before.paused) throw new Error(`${service} was already paused`);
+      const now = await adapter.inspect(service);
+      if (!now || now.id !== before.id)
+        throw new Error(`${service} was replaced since it was pinned`);
+      await adapter.pause(before.id);
+      owned.set(service, before.id);
     },
     async restore() {
       const result: CleanupRecord = {
@@ -74,6 +92,7 @@ export function stagingLedger(
       for (const [service, before] of recorded) {
         try {
           const now = await adapter.inspect(service);
+          const ownedId = owned.get(service);
           if (!before) continue; // there was nothing of ours to undo
           if (!now) {
             result.failures.push(`${service} is no longer there`);
@@ -81,9 +100,14 @@ export function stagingLedger(
             result.failures.push(
               `${service} was replaced during the run; leaving ${now.id} alone`,
             );
-          } else if (now.paused && !before.paused) {
-            await adapter.unpause(before.id);
+          } else if (now.paused && ownedId === now.id) {
+            await adapter.unpause(ownedId);
+            owned.delete(service);
             result.restored.push(service);
+          } else if (now.paused && !before.paused) {
+            result.failures.push(
+              `${service} is paused but this release did not pause it; left alone`,
+            );
           }
         } catch (error) {
           result.failures.push(`${service} ${message(error)}`);
@@ -135,6 +159,9 @@ export function composeAdapter(
         service,
       ]);
       return { id, paused: paused.split(/\s+/).includes(id) };
+    },
+    pause: async (containerId) => {
+      await exec(['pause', containerId]);
     },
     unpause: async (containerId) => {
       await exec(['unpause', containerId]);

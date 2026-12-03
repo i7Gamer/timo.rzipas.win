@@ -1,11 +1,11 @@
 # Remote-model variant of docker-compose.ask.yml. Use it as an override:
 #   docker compose -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask-remote.yml up
-# `ask` calls an Ollama on another LAN machine (ASK_OLLAMA_URL, required)
-# instead of the packaged `ollama` container, which is not started.
+# `ask` calls a llama-server (llama.cpp) on another LAN machine at
+# ASK_LLAMA_URL (required); the key file ASK_LLAMA_API_KEY_FILE_HOST on this
+# host is mounted read-only, and only its in-container path is passed as a
+# setting. The packaged `ollama` container is not started.
 #
-# With ASK_MODEL_RUNTIME=llama-server it calls a llama-server (llama.cpp) at
-# ASK_LLAMA_URL instead; the key file ASK_LLAMA_API_KEY_FILE_HOST on this host
-# is mounted read-only, and only its in-container path is passed as a setting.
+# With ASK_MODEL_RUNTIME=ollama it calls an Ollama at ASK_OLLAMA_URL instead.
 #
 # `ask` needs a route to that machine, so it joins the `remote-model` network,
 # which is NOT internal. The network cannot restrict the destination: the host
@@ -17,7 +17,8 @@ services:
     depends_on: !reset {}
     network_mode: !reset null
     environment:
-      ASK_MODEL_RUNTIME: ${ASK_MODEL_RUNTIME:-ollama}
+      # The reviewed production runtime; set ASK_MODEL_RUNTIME=ollama for Ollama.
+      ASK_MODEL_RUNTIME: ${ASK_MODEL_RUNTIME:-llama-server}
       ASK_OLLAMA_URL: ${ASK_OLLAMA_URL:-}
       ASK_OLLAMA_MODEL: ${ASK_OLLAMA_MODEL:-qwen3:1.7b}
       # Required for any model but the default; see "Remote model".

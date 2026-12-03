@@ -80,7 +80,6 @@ const unsupported: readonly (readonly [string, string, Locale, string])[] = [
 
 const supported: readonly (readonly [string, Locale, string])[] = [
   ['Is this website hosted on his own hardware?', 'en', WEBSITE],
-  ['Why is this website hosted on his own hardware?', 'en', WEBSITE],
   ['How is this website hosted?', 'en', WEBSITE],
   ['Wird diese Website auf seiner eigenen Hardware gehostet?', 'de', WEBSITE],
   ['Wie wird diese Website gehostet?', 'de', WEBSITE],
@@ -162,6 +161,18 @@ describe('the premise is checked in every question form', () => {
       missing: undefined,
     });
   });
+
+  it.each([
+    ['Why is this website hosted on his own hardware?', 'en'],
+    ['Warum wird diese Website auf seiner eigenen Hardware gehostet?', 'de'],
+  ] as const)(
+    '%s: the fact says how, not why, so it shows the fact as partial',
+    async (question, locale) => {
+      const result = await gateway(question, locale, WEBSITE);
+      expect(result?.status).toBe('partial');
+      expect(result?.claims.map(({ id }) => id)).toEqual([WEBSITE]);
+    },
+  );
 
   it.each(supported)(
     'gateway: %s stays answered',

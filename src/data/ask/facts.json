@@ -701,6 +701,9 @@
       "sourceId": "tutto",
       "facet": "play modes",
       "aliases": [
+        "mehrspielermodi",
+        "mehrspieler",
+        "spielmodi",
         "online",
         "local",
         "rooms",
@@ -1264,7 +1267,14 @@
         "app export",
         "push nachrichten",
         "push benachrichtigungen",
-        "app export"
+        "app export",
+        "blocked",
+        "stopped",
+        "initially",
+        "at the start",
+        "blockiert",
+        "verhindert",
+        "anfangs"
       ],
       "answer": {
         "en": "The tool Timo used to build Coilwatch initially refused to enable push notifications. Support traced the restriction to the builder for that export. Timo brought that answer back and got push enabled in the next app export. Coilwatch could then notify him when Hearthcoil needed a decision without him having to keep checking the dashboard.",
@@ -1503,6 +1513,7 @@
         "gemessen",
         "messung"
       ],
+      "reasons": ["faster", "schneller"],
       "answer": {
         "en": "When the sort order changed, SpotifyTracker’s Compare page used to calculate statistics it didn’t display. For sort-only refreshes, it now fetches just the displayed lists. In a warm offline benchmark on a read-only database with three users, data gathering was 31–68% faster with identical results. The benchmark did not measure live page load times.",
         "de": "Wenn sich die Sortierung änderte, berechnete SpotifyTrackers Vergleichsansicht Statistiken, die sie nicht anzeigte. Beim reinen Umsortieren lädt sie jetzt nur noch die angezeigten Listen. In einem Offline-Benchmark nach dem Aufwärmen auf einer schreibgeschützten Datenbank mit drei Nutzern war der Datenabruf bei identischen Ergebnissen 31–68 % schneller. Die Ladezeit der Live-Seite wurde nicht gemessen."

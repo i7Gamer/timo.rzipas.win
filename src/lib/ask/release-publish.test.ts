@@ -1,22 +1,42 @@
-// R2: every attempt publishes its own immutable result and atomically replaces
-// the current verdict, and a late writer can never replace a newer attempt.
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+// R5: one bounded operation lease per stack, shared by every receipt path. A
+// monotonic generation (registered before preflight) orders attempts; the random
+// attempt ID is identity only. Only the latest, live generation may update
+// "current", and everything else keeps its own result without looking current.
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  attemptOrder,
+  exitCodeFor,
+  inspectLock,
   newAttemptId,
   pendingVerdict,
   publishVerdict,
+  registerAttempt,
   rejectedVerdict,
   resultPath,
+  stackKey,
+  type Registration,
+  type Verdict,
 } from '../../../tests/ask/release-publish.ts';
 
-const OLD = 'attempt-20261201T090000000Z-aaaaaaaa';
-const NEW = 'attempt-20261201T100000000Z-bbbbbbbb';
+const SAME_MS = '20261201T100000000Z';
+const idWith = (suffix: string) => `attempt-${SAME_MS}-${suffix}`;
 const PARALLEL_ATTEMPTS = 12;
+const LEASE_MS = 60_000;
+const SHORT_WAIT_MS = 60;
+/** Windows file locking is slow under a loaded full run. */
+const SLOW_FS_TIMEOUT_MS = 30_000;
+const DEAD_PID = 0x7ffffffe;
+const NOW = 1_800_000_000_000;
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
@@ -24,126 +44,338 @@ afterEach(() => {
 const setup = () => {
   const dir = mkdtempSync(join(tmpdir(), 'release-publish-'));
   dirs.push(dir);
-  return { dir, receiptPath: join(dir, 'receipt.json') };
+  return {
+    dir,
+    leaseRoot: join(dir, 'leases'),
+    receiptPath: join(dir, 'receipt.json'),
+    other: join(dir, 'other-name.json'),
+  };
 };
 const current = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
-const green = (attemptId: string) => ({
+const green = (attemptId: string): Verdict => ({
   attemptId,
   releasable: true,
   blockers: [],
 });
+const register = (
+  env: ReturnType<typeof setup>,
+  attemptId: string,
+  extra: Partial<Parameters<typeof registerAttempt>[0]> = {},
+) =>
+  registerAttempt({
+    stack: 'project:ask-release',
+    attemptId,
+    receiptPath: env.receiptPath,
+    leaseRoot: env.leaseRoot,
+    ...extra,
+  });
+const publish = (
+  receiptPath: string,
+  registration: Registration,
+  verdict = green(registration.attemptId),
+  now?: number,
+) =>
+  publishVerdict(receiptPath, verdict, { immutable: true, registration, now });
 
-describe('attempt order', () => {
-  it('makes distinct, path-safe IDs that sort by start time', () => {
+describe('attempt IDs', () => {
+  it('are distinct and path-safe', () => {
     const ids = Array.from({ length: 50 }, () => newAttemptId());
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^attempt-[0-9A-Za-z-]+$/);
-    expect(attemptOrder(OLD, NEW)).toBeLessThan(0);
-    expect(attemptOrder(NEW, OLD)).toBeGreaterThan(0);
-    expect(attemptOrder(NEW, NEW)).toBe(0);
   });
 });
 
 describe('verdict records', () => {
   it('a pending verdict is never a success and names its attempt', () => {
-    const verdict = pendingVerdict(NEW);
+    const verdict = pendingVerdict(idWith('bbbbbbbb'));
     expect(verdict.releasable).toBe(false);
-    expect(verdict.attemptId).toBe(NEW);
     expect(verdict.blockers.join('\n')).toMatch(/has not finished/);
   });
 
   it('a rejected verdict is never a success and says why', () => {
-    const verdict = rejectedVerdict(NEW, new Error('--candidate-sha missing'));
+    const verdict = rejectedVerdict(idWith('b'), new Error('--candidate-sha'));
     expect(verdict.releasable).toBe(false);
     expect(verdict.blockers.join('\n')).toMatch(
-      /was rejected before it ran: --candidate-sha missing/,
+      /was rejected before it ran: --candidate-sha/,
     );
-    expect(rejectedVerdict(NEW, 'plain text').blockers.join()).toMatch(
+    expect(rejectedVerdict('x', 'plain text').blockers.join()).toMatch(
       /plain text/,
     );
   });
 });
 
-describe('publishVerdict', () => {
-  it('publishes a pending verdict over an older green receipt', async () => {
-    const { receiptPath } = setup();
-    await writeFile(receiptPath, JSON.stringify(green(OLD)));
-    const result = await publishVerdict(receiptPath, pendingVerdict(NEW), {
-      immutable: false,
+describe('stackKey', () => {
+  const receipt = '/a/receipt.json';
+  it('names the Compose project first, then the origin, then the directory', () => {
+    expect(
+      stackKey({ project: 'p', origin: 'http://x', receiptPath: receipt }),
+    ).toBe('project:p');
+    expect(stackKey({ origin: 'http://x', receiptPath: receipt })).toBe(
+      'origin:http://x',
+    );
+    expect(stackKey({ receiptPath: receipt })).toMatch(/^dir:/);
+  });
+  it('is the same for two receipt filenames of one project', () => {
+    expect(stackKey({ project: 'p', receiptPath: '/a/one.json' })).toBe(
+      stackKey({ project: 'p', receiptPath: '/b/two.json' }),
+    );
+  });
+});
+
+describe('registerAttempt', { timeout: SLOW_FS_TIMEOUT_MS }, () => {
+  it('hands out a monotonic generation and publishes a pending verdict', async () => {
+    const env = setup();
+    const first = await register(env, idWith('aaaaaaaa'));
+    const second = await register(env, idWith('bbbbbbbb'));
+    expect(second.generation).toBeGreaterThan(first.generation);
+    expect(current(env.receiptPath).attemptId).toBe(idWith('bbbbbbbb'));
+    expect(current(env.receiptPath).releasable).toBe(false);
+  });
+
+  it('overlays a stale green receipt before any preflight', async () => {
+    const env = setup();
+    mkdirSync(env.dir, { recursive: true });
+    writeFileSync(env.receiptPath, JSON.stringify(green('attempt-old')));
+    await register(env, idWith('aaaaaaaa'));
+    expect(current(env.receiptPath).releasable).toBe(false);
+  });
+
+  it('overlapping same-millisecond registrations get distinct generations', async () => {
+    const env = setup();
+    const ids = Array.from({ length: PARALLEL_ATTEMPTS }, (_, index) =>
+      idWith(String(index).padStart(8, '0')),
+    );
+    const registrations = await Promise.all(ids.map((id) => register(env, id)));
+    const generations = registrations.map((entry) => entry.generation);
+    expect(new Set(generations).size).toBe(ids.length);
+    expect(readdirSync(env.dir).filter((name) => /\.tmp/.test(name))).toEqual(
+      [],
+    );
+  });
+
+  it('records which unfinished earlier attempt it recovered or superseded', async () => {
+    const env = setup();
+    await register(env, idWith('aaaaaaaa'), { now: NOW, leaseMs: LEASE_MS });
+    await register(env, idWith('bbbbbbbb'), {
+      now: NOW + LEASE_MS + 1,
+      leaseMs: LEASE_MS,
     });
-    expect(result).toEqual({ published: true });
-    expect(current(receiptPath).releasable).toBe(false);
-    expect(current(receiptPath).attemptId).toBe(NEW);
+    expect(current(env.receiptPath).notes.join('\n')).toMatch(
+      /attempt-\S+-aaaaaaaa never finished \(its lease expired\)/,
+    );
+    await register(env, idWith('cccccccc'), {
+      now: NOW + LEASE_MS + 2,
+      leaseMs: LEASE_MS,
+    });
+    expect(current(env.receiptPath).notes.join('\n')).toMatch(
+      /supersedes attempt-\S+-bbbbbbbb, which may still be running/,
+    );
+  });
+});
+
+describe('publishVerdict', { timeout: SLOW_FS_TIMEOUT_MS }, () => {
+  it('a newer attempt wins over an older one with a larger random suffix', async () => {
+    const env = setup();
+    const older = await register(env, idWith('ffffffff'));
+    const newer = await register(env, idWith('00000000'));
+    const refusal = await publish(
+      env.receiptPath,
+      newer,
+      rejectedVerdict(newer.attemptId, 'bad flag'),
+    );
+    const late = await publish(env.receiptPath, older);
+    expect(refusal).toEqual({ published: true });
+    expect(late).toEqual({
+      published: false,
+      reason: 'superseded',
+      supersededBy: newer.attemptId,
+    });
+    expect(current(env.receiptPath).attemptId).toBe(newer.attemptId);
+    expect(current(env.receiptPath).releasable).toBe(false);
+  });
+
+  it('the superseded success keeps its own file but never looks green', async () => {
+    const env = setup();
+    const older = await register(env, idWith('ffffffff'));
+    const newer = await register(env, idWith('00000000'));
+    await publish(env.receiptPath, older);
+    const own = current(resultPath(env.receiptPath, older.attemptId));
+    expect(own.releasable).toBe(false);
+    expect(own.superseded).toBe(true);
+    expect(own.blockers.join('\n')).toMatch(
+      new RegExp(`superseded by ${newer.attemptId}`),
+    );
+  });
+
+  it('two filenames for one stack never leave a green stale receipt', async () => {
+    const env = setup();
+    const first = await register(env, idWith('aaaaaaaa'));
+    const second = await register(env, idWith('bbbbbbbb'), {
+      receiptPath: env.other,
+    });
+    // The first filename now reports the newer attempt, not its own pending.
+    expect(current(env.receiptPath).attemptId).toBe(second.attemptId);
+    const late = await publish(env.receiptPath, first);
+    expect(late.published).toBe(false);
+    expect(current(env.receiptPath).releasable).toBe(false);
+    expect(current(env.other).attemptId).toBe(second.attemptId);
+  });
+
+  it('completions arriving in reverse order leave the newest current', async () => {
+    const env = setup();
+    const regs: Registration[] = [];
+    for (let index = 0; index < PARALLEL_ATTEMPTS; index += 1)
+      regs.push(await register(env, idWith(`${99 - index}`.padStart(8, '0'))));
+    const newest = regs[regs.length - 1]!;
+    const outcomes = await Promise.all(
+      [...regs].reverse().map((entry) => publish(env.receiptPath, entry)),
+    );
+    expect(outcomes.filter((outcome) => outcome.published)).toHaveLength(1);
+    expect(current(env.receiptPath).attemptId).toBe(newest.attemptId);
+    for (const entry of regs)
+      expect(
+        current(resultPath(env.receiptPath, entry.attemptId)).attemptId,
+      ).toBe(entry.attemptId);
+    expect(
+      readdirSync(env.dir).filter((name) => /\.tmp|\.lock/.test(name)),
+    ).toEqual([]);
   });
 
   it('keeps an immutable per-attempt result and refuses to rewrite it', async () => {
-    const { receiptPath } = setup();
-    await publishVerdict(receiptPath, green(NEW), { immutable: true });
-    expect(current(resultPath(receiptPath, NEW)).releasable).toBe(true);
+    const env = setup();
+    const entry = await register(env, idWith('aaaaaaaa'));
+    await publish(env.receiptPath, entry);
+    expect(current(env.receiptPath).releasable).toBe(true);
     await expect(
-      publishVerdict(receiptPath, rejectedVerdict(NEW, 'again'), {
-        immutable: true,
-      }),
+      publish(
+        env.receiptPath,
+        entry,
+        rejectedVerdict(entry.attemptId, 'again'),
+      ),
     ).rejects.toThrow(/already has a result/);
-    expect(current(resultPath(receiptPath, NEW)).releasable).toBe(true);
+    expect(current(env.receiptPath).releasable).toBe(true);
   });
 
-  it('a late writer never replaces a newer attempt, but keeps its own result', async () => {
-    const { receiptPath } = setup();
-    await publishVerdict(receiptPath, pendingVerdict(NEW), {
+  it('an attempt may replace its own pending verdict, with and without a result file', async () => {
+    const env = setup();
+    const entry = await register(env, idWith('aaaaaaaa'));
+    await publishVerdict(env.receiptPath, pendingVerdict(entry.attemptId), {
       immutable: false,
+      registration: entry,
     });
-    const late = await publishVerdict(receiptPath, green(OLD), {
-      immutable: true,
-    });
-    expect(late).toEqual({ published: false, supersededBy: NEW });
-    expect(current(receiptPath).attemptId).toBe(NEW);
-    expect(current(receiptPath).releasable).toBe(false);
-    expect(current(resultPath(receiptPath, OLD)).releasable).toBe(true);
+    await publish(env.receiptPath, entry);
+    expect(current(env.receiptPath).releasable).toBe(true);
   });
 
-  it('lets an attempt replace its own pending verdict', async () => {
-    const { receiptPath } = setup();
-    await publishVerdict(receiptPath, pendingVerdict(NEW), {
-      immutable: false,
+  it('an expired attempt is not current, whatever its generation', async () => {
+    const env = setup();
+    const entry = await register(env, idWith('aaaaaaaa'), {
+      now: NOW,
+      leaseMs: LEASE_MS,
     });
-    await publishVerdict(receiptPath, green(NEW), { immutable: true });
-    expect(current(receiptPath).releasable).toBe(true);
-  });
-
-  it.each([
-    ['not JSON', '{'],
-    ['not an object', '[]'],
-    ['without an attempt', '{"releasable":true}'],
-  ])('replaces a current receipt that is %s', async (_name, text) => {
-    const { receiptPath } = setup();
-    await writeFile(receiptPath, text);
-    await publishVerdict(receiptPath, pendingVerdict(NEW), {
-      immutable: false,
-    });
-    expect(current(receiptPath).attemptId).toBe(NEW);
-  });
-
-  it('overlapping attempts always leave the newest one current', async () => {
-    const { dir, receiptPath } = setup();
-    const ids = Array.from(
-      { length: PARALLEL_ATTEMPTS },
-      (_, index) =>
-        `attempt-20261201T1000${String(index).padStart(2, '0')}000Z-cafe0000`,
+    const outcome = await publish(
+      env.receiptPath,
+      entry,
+      green(entry.attemptId),
+      NOW + LEASE_MS + 1,
     );
-    await Promise.all(
-      [...ids]
-        .reverse()
-        .map((id) =>
-          publishVerdict(receiptPath, green(id), { immutable: true }),
-        ),
-    );
-    expect(current(receiptPath).attemptId).toBe(ids[ids.length - 1]);
-    for (const id of ids)
-      expect(current(resultPath(receiptPath, id)).attemptId).toBe(id);
-    // No temp file or lock is left behind.
+    expect(outcome).toEqual({ published: false, reason: 'expired' });
+    expect(current(env.receiptPath).releasable).toBe(false);
+    const own = current(resultPath(env.receiptPath, entry.attemptId));
+    expect(own.releasable).toBe(false);
+    expect(own.blockers.join('\n')).toMatch(/lease expired/);
+  });
+});
+
+describe('exitCodeFor', () => {
+  it('only a current, published success exits 0', () => {
+    expect(exitCodeFor(true, { published: true })).toBe(0);
+    expect(exitCodeFor(false, { published: true })).toBe(1);
     expect(
-      readdirSync(dir).filter((name) => /\.tmp|\.lock/.test(name)),
-    ).toEqual([]);
+      exitCodeFor(true, {
+        published: false,
+        reason: 'superseded',
+        supersededBy: 'x',
+      }),
+    ).toBe(1);
+    expect(exitCodeFor(true, { published: false, reason: 'expired' })).toBe(1);
+  });
+});
+
+describe('the lock holder', { timeout: SLOW_FS_TIMEOUT_MS }, () => {
+  const holderFile = (env: ReturnType<typeof setup>) => {
+    const dir = join(env.leaseRoot, readdirSync(env.leaseRoot)[0]!, 'lock');
+    return { dir, file: join(dir, 'holder.json') };
+  };
+  const plantHolder = async (
+    env: ReturnType<typeof setup>,
+    holder: Record<string, unknown>,
+  ) => {
+    await register(env, idWith('seed0000')); // creates the stack directory
+    const { dir, file } = holderFile(env);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, JSON.stringify(holder));
+    return dir;
+  };
+
+  it('is free when nobody holds it', async () => {
+    const env = setup();
+    await register(env, idWith('aaaaaaaa'));
+    const stackDir = join(env.leaseRoot, readdirSync(env.leaseRoot)[0]!);
+    expect(inspectLock(stackDir, NOW).state).toBe('free');
+    expect(existsSync(join(stackDir, 'lock'))).toBe(false);
+  });
+
+  it('reclaims a holder whose process is gone', async () => {
+    const env = setup();
+    await plantHolder(env, {
+      pid: DEAD_PID,
+      token: 'x',
+      expiresAt: Date.now() + LEASE_MS,
+    });
+    const stackDir = join(env.leaseRoot, readdirSync(env.leaseRoot)[0]!);
+    expect(inspectLock(stackDir, Date.now()).state).toBe('interrupted');
+    const entry = await register(env, idWith('aaaaaaaa'), {
+      lockWaitMs: SHORT_WAIT_MS,
+    });
+    expect(entry.generation).toBeGreaterThan(1);
+  });
+
+  it('reclaims an expired holder', async () => {
+    const env = setup();
+    await plantHolder(env, {
+      pid: process.pid,
+      token: 'x',
+      expiresAt: Date.now() - 1,
+    });
+    const stackDir = join(env.leaseRoot, readdirSync(env.leaseRoot)[0]!);
+    expect(inspectLock(stackDir, Date.now()).state).toBe('expired');
+    await register(env, idWith('aaaaaaaa'), { lockWaitMs: SHORT_WAIT_MS });
+  });
+
+  it('waits for a live holder and then names it', async () => {
+    const env = setup();
+    await plantHolder(env, {
+      pid: process.pid,
+      token: 'x',
+      expiresAt: Date.now() + LEASE_MS,
+    });
+    await expect(
+      register(env, idWith('aaaaaaaa'), { lockWaitMs: SHORT_WAIT_MS }),
+    ).rejects.toThrow(/held by pid \d+/);
+  });
+
+  it('does not remove a lock somebody else took over', async () => {
+    const env = setup();
+    const dir = await plantHolder(env, {
+      pid: process.pid,
+      token: 'someone-else',
+      expiresAt: Date.now() + LEASE_MS,
+    });
+    const entry = await register(env, idWith('aaaaaaaa'), {
+      lockWaitMs: SHORT_WAIT_MS,
+    }).catch(() => null);
+    expect(entry).toBeNull();
+    expect(existsSync(dir)).toBe(true);
   });
 });

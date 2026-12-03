@@ -56,11 +56,12 @@ import {
   topicMoreIds,
   type AnswerChoice,
 } from './reviewed-questions';
-import { asksDetail } from './recorded-details';
+import { asksDateCheck, asksDetail } from './recorded-details';
 import { namesNoEvent } from './requested-attribute';
 import { TOPIC_PROMPTS } from './topics';
 import { CV_DOWNLOADS } from '../../data/cv';
 import { planQuestion } from './clause-plan';
+import { resolveListOrdinal } from './list-ordinal';
 import {
   careerAnchorIndex,
   careerFollowUpScope,
@@ -209,12 +210,15 @@ export function setupAskWork(panel: HTMLElement) {
     localOnly: boolean;
     /** CV files the turn offered, by the file's language; never sent to a model. */
     documents: Locale[];
+    /** The turn was about the CV even if it offered no file (a missing edition). */
+    cvTurn?: boolean;
     /** Languages the question and answer were written in. */
     questionLang: string;
     answerLang: string;
   })[] = [];
   const replySubjects = new WeakMap<HTMLElement, SiteSubject[]>();
   const replyDocuments = new WeakMap<HTMLElement, Locale[]>();
+  const cvReplies = new WeakSet<HTMLElement>();
   const mixedDocuments = new WeakMap<
     HTMLElement,
     { files: Locale[]; labelLocale: Locale; unavailable?: true }
@@ -443,6 +447,7 @@ export function setupAskWork(panel: HTMLElement) {
         citations: citationsOf(reply),
         localOnly: reply.hasAttribute('data-ask-local-only'),
         documents: replyDocuments.get(reply) ?? [],
+        cvTurn: cvReplies.has(reply),
         questionLang: locale,
         answerLang: reply.lang || locale,
       });
@@ -634,6 +639,7 @@ export function setupAskWork(panel: HTMLElement) {
       reply.append(link);
     }
     replyDocuments.set(reply, [...documents]);
+    cvReplies.add(reply);
   };
 
   const describedBy = input.getAttribute('aria-describedby') ?? '';
@@ -717,6 +723,7 @@ export function setupAskWork(panel: HTMLElement) {
       line,
       locale,
       lastSubstantiveTurn(transcript)?.documents,
+      lastSubstantiveTurn(transcript)?.cvTurn,
     );
     locale = plan.replyLocale;
     messages = locale === siteLocale ? siteMessages : otherMessages;
@@ -784,7 +791,12 @@ export function setupAskWork(panel: HTMLElement) {
       return;
     }
 
-    const rawQuestion = removeChatPrefix(plan.factQuestion ?? line);
+    const spokenQuestion = removeChatPrefix(plan.factQuestion ?? line);
+    // "Tell me about the first one" after a displayed list names that entry.
+    const previousTurn = lastSubstantiveTurn(transcript);
+    const rawQuestion =
+      (previousTurn && resolveListOrdinal(spokenQuestion, [previousTurn])) ||
+      spokenQuestion;
     const clicked = offeredChoices?.find(
       ({ id, label }) => id === clickedChoice?.id && label === line,
     );
@@ -860,7 +872,8 @@ export function setupAskWork(panel: HTMLElement) {
     // A detail question that names no event ("Wann war das?") asks about
     // something already said; no page stands in for that answer.
     const vagueDetail =
-      asksDetail(normalize(line)) && namesNoEvent(normalize(line));
+      (asksDetail(normalize(line)) || asksDateCheck(normalize(line))) &&
+      namesNoEvent(normalize(line));
     let question =
       unresolved ??
       (pivot?.[2]

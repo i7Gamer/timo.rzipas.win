@@ -284,6 +284,7 @@ describe('dockerCommand', () => {
 
 describe('releaseRoutePlan', () => {
   const DIGEST = 'c'.repeat(64);
+  const OLLAMA_ENV = { ASK_MODEL_RUNTIME: 'ollama' };
   const llamaEnv = {
     ASK_MODEL_RUNTIME: 'llama-server',
     ASK_LLAMA_URL: 'http://192.0.2.55:8080',
@@ -314,10 +315,14 @@ describe('releaseRoutePlan', () => {
   });
 
   it('pauses a local Ollama through Compose', () => {
-    expect(releaseRoutePlan([], {})).toEqual({ kind: 'compose-pause' });
+    expect(releaseRoutePlan([], OLLAMA_ENV)).toEqual({
+      kind: 'compose-pause',
+    });
   });
 
   it('refuses a proxy for a local Ollama', () => {
-    expect(() => releaseRoutePlan(PROXY_FLAGS, {})).toThrow(/remote Ollama/);
+    expect(() => releaseRoutePlan(PROXY_FLAGS, OLLAMA_ENV)).toThrow(
+      /remote Ollama/,
+    );
   });
 });

@@ -44,6 +44,7 @@ import {
   subjectChange,
   type ChatTurn,
 } from '../../src/lib/ask/history.ts';
+import { resolveListOrdinal } from '../../src/lib/ask/list-ordinal.ts';
 import {
   asksDetail,
   statesAskedDetail,
@@ -52,10 +53,11 @@ import {
 import {
   namesEvent,
   namesUnsupportedMeasure,
-  establishesRelation,
-  statesReason,
-  supportsRequest,
 } from '../../src/lib/ask/requested-attribute.ts';
+import {
+  coversRequest,
+  retainEvidence,
+} from '../../src/lib/ask/evidence-rule.ts';
 import {
   projectCandidates,
   projectFollowUp,
@@ -482,6 +484,19 @@ function verifiedDecision(
 }
 
 function prepareExactQuestion(
+  question: string,
+  locale: Locale,
+  history: readonly ChatTurn[] = [],
+  boundedOnly = false,
+): ReturnType<typeof prepareExactQuestionOf> {
+  // "Tell me about the first one" after a displayed list names that entry.
+  const last = lastSubstantiveTurn(history);
+  const picked = last && resolveListOrdinal(question, [last]);
+  if (picked) return prepareExactQuestion(picked, locale, [], boundedOnly);
+  return prepareExactQuestionOf(question, locale, history, boundedOnly);
+}
+
+function prepareExactQuestionOf(
   question: string,
   locale: Locale,
   history: readonly ChatTurn[] = [],
@@ -1003,57 +1018,6 @@ function fillClausesByTopic(
 }
 
 /**
- * A why question presupposes what it asks about ("why does the hosting include
- * backups"): the facts must state that relation, not only name the subject.
- */
-const presupposes = /^(?:why|warum|wieso|weshalb)\b/;
-/** A question that proposes one thing contains another ("does the hosting include backups"). */
-const asksContainment =
-  /(?:include|includes|contain|contains|enthaelt|enthalten|beinhaltet|beinhalten)/;
-
-/**
- * Whether the retained facts leave a single question's request uncovered: a
- * detail they do not record, a noun or qualifier they never state, or a
- * relation ("include backups", "why does X …") the facts do not establish.
- * Completeness comes from this coverage, never from the selector's flag.
- */
-function requestUncovered(
-  question: string,
-  matches: readonly Fact[],
-  flagged: boolean,
-) {
-  const terms = normalize(question);
-  const ids = matches.map(({ id }) => id);
-  return (
-    ((presupposes.test(terms) || asksContainment.test(terms)) &&
-      !establishesRelation(terms, ids) &&
-      !(presupposes.test(terms) && statesReason(terms, ids))) ||
-    (flagged && (unrecordedDetail(terms, ids) || !supportsRequest(terms, ids)))
-  );
-}
-
-/**
- * The facts of a single question that state what it asks. A selector may
- * pad its pick with neighbours; once one fact answers the wording, only the
- * facts that do stay.
- */
-function directlyAnswering(
-  question: string,
-  matches: Fact[],
-  topics: ReadonlySet<string>,
-) {
-  const terms = normalize(question);
-  const direct = matches.filter(
-    (fact) =>
-      topics.has(fact.id) ||
-      factAnswersClause(fact, question, terms) ||
-      (matchingLength(terms, sources[fact.sourceId].topics) > 0 &&
-        factFitsClause(fact, terms)),
-  );
-  return direct.length ? direct : matches;
-}
-
-/**
  * Whether one question asks a measure none of the matched facts states. With
  * no matched fact there is nothing to call partial: the result stays unknown.
  */
@@ -1201,7 +1165,7 @@ export async function askModel(
     additionalUnanswered = open > 0;
   }
   if (clauses.length <= 1)
-    matches = directlyAnswering(question, matches, topicIds);
+    matches = retainEvidence(question, matches, topicIds);
   return documentAnswer(
     matches,
     additionalUnanswered ||
@@ -1210,7 +1174,12 @@ export async function askModel(
       (clauses.length <= 1 &&
         matches.length > 0 &&
         (asksUnstatedMeasure(question, matches) ||
-          requestUncovered(question, matches, status === 'partial'))) ||
+          !coversRequest(
+            question,
+            matches.map(({ id }) => id),
+            status === 'partial',
+            topicIds.size > 0,
+          ))) ||
       (status === 'partial' && clauses.length > 1)
       ? 'partial'
       : status === 'unknown'

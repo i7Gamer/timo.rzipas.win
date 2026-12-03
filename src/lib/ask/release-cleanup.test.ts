@@ -26,6 +26,7 @@ interface FakeOptions {
   /** The project does not serve the tested origin. */
   wrongProject?: boolean;
   failUnpause?: boolean;
+  failPause?: boolean;
 }
 
 /** A fake Docker; `calls` records every state change it was asked to make. */
@@ -48,6 +49,12 @@ function fakeDocker(options: FakeOptions = {}) {
       const found = containers.get(service);
       return found ? { ...found } : null;
     },
+    pause: async (id) => {
+      calls.push(`pause ${id}`);
+      if (options.failPause) throw new Error('would not pause');
+      for (const state of containers.values())
+        if (state.id === id) state.paused = true;
+    },
     unpause: async (id) => {
       calls.push(`unpause ${id}`);
       if (options.failUnpause) throw new Error('would not unpause');
@@ -68,13 +75,13 @@ describe('stagingLedger', () => {
     expect(STAGED_SERVICES).toEqual(['ollama']);
   });
 
-  it('unpauses a pause this attempt made, on the container it recorded', async () => {
+  it('unpauses a pause this owner issued, on the container it pinned', async () => {
     const { adapter, containers, calls } = fakeDocker();
     const ledger = stagingLedger(adapter, STAGED_SERVICES);
     await ledger.begin();
-    containers.get('ollama')!.paused = true; // the phase child paused it
+    await ledger.pause('ollama'); // this owner pauses the pinned container
     const result = await ledger.restore();
-    expect(calls).toEqual([`unpause ${OLLAMA_ID}`]);
+    expect(calls).toEqual([`pause ${OLLAMA_ID}`, `unpause ${OLLAMA_ID}`]);
     expect(containers.get('ollama')!.paused).toBe(false);
     expect(result).toEqual({
       adapter: 'production',
@@ -102,6 +109,79 @@ describe('stagingLedger', () => {
     await ledger.begin();
     expect((await ledger.restore()).restored).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it('an external pause during a run that issued no pause is left alone and reported', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    containers.get('ollama')!.paused = true; // someone else paused it
+    const result = await ledger.restore();
+    expect(calls).toEqual([]);
+    expect(containers.get('ollama')!.paused).toBe(true);
+    expect(result.restored).toEqual([]);
+    expect(result.failures.join('\n')).toMatch(
+      /ollama is paused but this release did not pause it; left alone/,
+    );
+  });
+
+  it('records a pause only once the pause succeeded', async () => {
+    const { adapter, containers, calls } = fakeDocker({ failPause: true });
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    await expect(ledger.pause('ollama')).rejects.toThrow(/would not pause/);
+    containers.get('ollama')!.paused = true; // an external pause afterwards
+    const result = await ledger.restore();
+    expect(calls).toEqual([`pause ${OLLAMA_ID}`]);
+    expect(result.restored).toEqual([]);
+  });
+
+  it('refuses to pause a service that was already paused, or is not staged, or before begin', async () => {
+    const paused = fakeDocker({
+      containers: { ollama: { id: OLLAMA_ID, paused: true } },
+    });
+    const ledger = stagingLedger(paused.adapter, STAGED_SERVICES);
+    await expect(ledger.pause('ollama')).rejects.toThrow(/before begin/);
+    await ledger.begin();
+    await expect(ledger.pause('ollama')).rejects.toThrow(/already paused/);
+    await expect(ledger.pause('website')).rejects.toThrow(/not staged/);
+    expect(paused.calls).toEqual([]);
+  });
+
+  it('refuses to pause a container that was replaced since it was pinned', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    containers.set('ollama', { id: REPLACEMENT_ID, paused: false });
+    await expect(ledger.pause('ollama')).rejects.toThrow(/was replaced/);
+    expect(calls).toEqual([]);
+  });
+
+  it('an owned pause on a container that was then replaced leaves the replacement alone', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    await ledger.pause('ollama');
+    containers.set('ollama', { id: REPLACEMENT_ID, paused: true });
+    const result = await ledger.restore();
+    expect(calls).toEqual([`pause ${OLLAMA_ID}`]);
+    expect(containers.get('ollama')!.paused).toBe(true);
+    expect(result.failures.join('\n')).toMatch(/ollama was replaced/);
+  });
+
+  it('an owned pause that something else already resumed is not unpaused again', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    await ledger.begin();
+    await ledger.pause('ollama');
+    containers.get('ollama')!.paused = false;
+    const result = await ledger.restore();
+    expect(calls).toEqual([`pause ${OLLAMA_ID}`]);
+    expect(result).toEqual({
+      adapter: 'production',
+      restored: [],
+      failures: [],
+    });
   });
 
   it('leaves a container that was replaced during the run alone, and says so', async () => {
@@ -133,6 +213,7 @@ describe('stagingLedger', () => {
     });
     const ledger = stagingLedger(adapter, []);
     await ledger.begin();
+    await expect(ledger.pause('ollama')).rejects.toThrow(/not staged/);
     const result = await ledger.restore();
     expect(calls).toEqual([]);
     expect(result).toEqual({
@@ -155,7 +236,7 @@ describe('stagingLedger', () => {
 
   it('checks the project again at cleanup, not only at the start', async () => {
     let serving = true;
-    const { adapter, containers, calls } = fakeDocker();
+    const { adapter, calls } = fakeDocker();
     const checked: DockerAdapter = {
       ...adapter,
       verifyTarget: async () => {
@@ -165,10 +246,10 @@ describe('stagingLedger', () => {
     };
     const ledger = stagingLedger(checked, STAGED_SERVICES);
     await ledger.begin();
-    containers.get('ollama')!.paused = true;
+    await ledger.pause('ollama');
     serving = false;
     const result = await ledger.restore();
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([`pause ${OLLAMA_ID}`]);
     expect(result.failures.join()).toMatch(/no longer serves/);
   });
 
@@ -181,10 +262,10 @@ describe('stagingLedger', () => {
   });
 
   it('says so when an unpause fails', async () => {
-    const { adapter, containers } = fakeDocker({ failUnpause: true });
+    const { adapter } = fakeDocker({ failUnpause: true });
     const ledger = stagingLedger(adapter, STAGED_SERVICES);
     await ledger.begin();
-    containers.get('ollama')!.paused = true;
+    await ledger.pause('ollama');
     const result = await ledger.restore();
     expect(result.failures).toEqual(['ollama would not unpause']);
     expect(result.restored).toEqual([]);
@@ -209,13 +290,13 @@ describe('stagingLedger', () => {
   });
 
   it('can be restored again after a restore without undoing anything twice', async () => {
-    const { adapter, containers, calls } = fakeDocker();
+    const { adapter, calls } = fakeDocker();
     const ledger = stagingLedger(adapter, STAGED_SERVICES);
     await ledger.begin();
-    containers.get('ollama')!.paused = true;
+    await ledger.pause('ollama');
     await ledger.restore();
     await ledger.restore();
-    expect(calls).toEqual([`unpause ${OLLAMA_ID}`]);
+    expect(calls).toEqual([`pause ${OLLAMA_ID}`, `unpause ${OLLAMA_ID}`]);
   });
 });
 
@@ -300,6 +381,12 @@ describe('composeAdapter', () => {
     ).toBeNull();
   });
 
+  it('pauses by container ID, never by service name', async () => {
+    const { calls, exec } = fakeCli({});
+    await composeAdapter(exec, PROJECT, COMPOSE_FILE, ORIGIN).pause(OLLAMA_ID);
+    expect(calls).toEqual([['pause', OLLAMA_ID]]);
+  });
+
   it('unpauses by container ID, never by service name', async () => {
     const { calls, exec } = fakeCli({});
     await composeAdapter(exec, PROJECT, COMPOSE_FILE, ORIGIN).unpause(
@@ -319,7 +406,7 @@ describe('the release owns cleanup', () => {
       cleanup: () => ledger.restore(),
       runPhase: async (phase) => {
         if (phase === 'recovery') {
-          containers.get('ollama')!.paused = true; // the child paused it, then died
+          await ledger.pause('ollama'); // the owner paused it, then the child died
           throw new Error('the recovery child was interrupted');
         }
         return green(phase);
@@ -328,6 +415,24 @@ describe('the release owns cleanup', () => {
     expect(containers.get('ollama')!.paused).toBe(false);
     expect(receipt.releasable).toBe(false);
     expect(receipt.cleanup?.restored).toEqual(['ollama']);
+  });
+
+  it('an external pause mid-run blocks the release and is never undone', async () => {
+    const { adapter, containers, calls } = fakeDocker();
+    const ledger = stagingLedger(adapter, STAGED_SERVICES);
+    const receipt = await runRelease({
+      attemptId: ATTEMPT,
+      prepare: () => ledger.begin(),
+      cleanup: () => ledger.restore(),
+      runPhase: async (phase) => {
+        containers.get('ollama')!.paused = true; // not this release
+        return green(phase);
+      },
+    });
+    expect(calls).toEqual([]);
+    expect(containers.get('ollama')!.paused).toBe(true);
+    expect(receipt.releasable).toBe(false);
+    expect(receipt.blockers.join('\n')).toMatch(/did not pause it; left alone/);
   });
 
   it('does not unpause an operator-paused service when route setup fails', async () => {
@@ -417,14 +522,14 @@ describe('the release owns cleanup', () => {
   });
 
   it('a cleanup that fails blocks an otherwise green run', async () => {
-    const { adapter, containers } = fakeDocker({ failUnpause: true });
+    const { adapter } = fakeDocker({ failUnpause: true });
     const ledger = stagingLedger(adapter, STAGED_SERVICES);
     const receipt = await runRelease({
       attemptId: ATTEMPT,
       prepare: () => ledger.begin(),
       cleanup: () => ledger.restore(),
       runPhase: async (phase) => {
-        containers.get('ollama')!.paused = true;
+        await ledger.pause('ollama');
         return green(phase);
       },
     });

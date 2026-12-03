@@ -250,3 +250,9 @@ export function statesAskedDetail(terms: string, ids: readonly string[]) {
     words.every((group) => group.every((word) => inSet(word, vocabulary)))
   );
 }
+
+const YEAR_MENTION = new RegExp(YEAR);
+
+/** Whether a pronoun that points back is checked against a year ("Was that in 2014?"). */
+export const asksDateCheck = (terms: string) =>
+  YEAR_MENTION.test(terms) && /\b(?:that|it|das|es)\b/.test(terms);

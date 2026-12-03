@@ -58,12 +58,15 @@ const llamaEnv = (extra: Record<string, string | undefined> = {}) => ({
 });
 const settings = (extra?: Record<string, string | undefined>) =>
   llamaSettings(llamaEnv(extra));
+/** The Ollama runtime is never the default; tests that mean it say so. */
+const OLLAMA_ENV = { ASK_MODEL_RUNTIME: 'ollama' };
+const ollamaSettings = () => modelSettings(OLLAMA_ENV);
 
 // The evaluator uses the gateway's own parsers, so these pin the shared rules.
 describe('modelRuntime', () => {
-  it('defaults to ollama and accepts both names', () => {
-    expect(modelRuntime({})).toBe('ollama');
-    expect(modelRuntime({ ASK_MODEL_RUNTIME: '' })).toBe('ollama');
+  it('defaults to llama-server and accepts both names', () => {
+    expect(modelRuntime({})).toBe('llama-server');
+    expect(modelRuntime({ ASK_MODEL_RUNTIME: '' })).toBe('llama-server');
     expect(modelRuntime({ ASK_MODEL_RUNTIME: 'ollama' })).toBe('ollama');
     expect(modelRuntime({ ASK_MODEL_RUNTIME: 'llama-server' })).toBe(
       'llama-server',
@@ -142,8 +145,8 @@ describe('llamaSettings', () => {
 });
 
 describe('modelSettings', () => {
-  it('returns the ollama settings by default', () => {
-    const result = modelSettings({});
+  it('returns the ollama settings when ollama is named', () => {
+    const result = ollamaSettings();
     expect(result.runtime).toBe('ollama');
     if (result.runtime === 'ollama')
       expect(result.ollama.url).toBe('http://127.0.0.1:11435');
@@ -158,7 +161,7 @@ describe('modelSettings', () => {
 
   it('ignores llama settings while the runtime is ollama', () => {
     expect(
-      modelSettings({ ...llamaEnv(), ASK_MODEL_RUNTIME: undefined }).runtime,
+      modelSettings({ ...llamaEnv(), ASK_MODEL_RUNTIME: 'ollama' }).runtime,
     ).toBe('ollama');
   });
 });
@@ -233,7 +236,7 @@ describe('gatewayModelFailures', () => {
   it('reports a different runtime, URL and alias', () => {
     expect(
       gatewayModelFailures(
-        printenv({ ...llamaEnv({ ASK_MODEL_RUNTIME: undefined }) }),
+        printenv({ ...llamaEnv({ ASK_MODEL_RUNTIME: 'ollama' }) }),
         expected(),
       )[0],
     ).toMatch(/runtime/);
@@ -272,17 +275,17 @@ describe('gatewayModelFailures', () => {
   it('flags a gateway on llama-server when ollama is evaluated', () => {
     const failures = gatewayModelFailures(
       printenv(llamaEnv()),
-      modelSettings({}),
+      ollamaSettings(),
     );
     expect(failures[0]).toMatch(/runtime/);
   });
 
   it('keeps the Ollama comparison for the ollama runtime', () => {
-    expect(gatewayModelFailures('ASK_X=1', modelSettings({}))).toEqual([]);
+    expect(gatewayModelFailures('ASK_X=1', ollamaSettings())).toEqual([]);
     expect(
       gatewayModelFailures(
         'ASK_OLLAMA_URL=http://192.0.2.50:11434',
-        modelSettings({}),
+        ollamaSettings(),
       )[0],
     ).toMatch(/Ollama at/);
   });
@@ -301,7 +304,7 @@ describe('gatewayModelFailures', () => {
       ),
     ).toEqual([]);
     expect(gatewayModelFailures(printenv(llamaEnv()), proxied)).toHaveLength(1);
-    const ollama = withGatewayUrl(modelSettings({}), 'http://h:1');
+    const ollama = withGatewayUrl(ollamaSettings(), 'http://h:1');
     expect(ollama.runtime === 'ollama' && ollama.ollama.url).toBe('http://h:1');
   });
 });
@@ -814,7 +817,7 @@ describe('cold gate without a measurement', () => {
     expect(
       coldUnavailableReason(llama, { restart: true, probe: true }),
     ).toBeNull();
-    expect(coldUnavailableReason(modelSettings({}), none)).toBeNull();
+    expect(coldUnavailableReason(ollamaSettings(), none)).toBeNull();
   });
 
   it('turns a notMeasured measurement into one failure that blocks passing', () => {

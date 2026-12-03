@@ -7,7 +7,10 @@
 // Settings are parsed by the gateway's own functions, so the evaluator can
 // never accept or default differently from the gateway it measures.
 import { execFile } from 'node:child_process';
+import { budgetSpent, wholeBudgetMs } from './budget.ts';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import type { ReviewedDigests } from './receipt.ts';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -31,8 +34,24 @@ export const COLD_RESTART_COMMAND_TIMEOUT_MS = 120_000;
 /** How long llama-server may take to be ready again after the restart. */
 export const COLD_RESTART_READY_TIMEOUT_MS = 120_000;
 export const COLD_RESTART_POLL_MS = 500;
+const COLD_READY_TIMEOUT_SETTING = 'ASK_EVAL_COLD_READY_TIMEOUT_MS';
+const WHOLE_MS_PATTERN = /^[1-9][0-9]*$/;
+
+/**
+ * The cold-restart readiness budget. ASK_EVAL_COLD_READY_TIMEOUT_MS exists so
+ * the exit tests can spend it in milliseconds; it is unset in every real run
+ * and must be a whole number of milliseconds when set.
+ */
+export function coldReadyTimeoutMs(env: Env) {
+  const value = env[COLD_READY_TIMEOUT_SETTING];
+  if (value === undefined || value === '') return COLD_RESTART_READY_TIMEOUT_MS;
+  if (!WHOLE_MS_PATTERN.test(value))
+    throw new Error(
+      `${COLD_READY_TIMEOUT_SETTING} must be a whole number of milliseconds`,
+    );
+  return Number(value);
+}
 /** A request is never given less than this, so a tiny budget still aborts. */
-const MIN_REQUEST_MS = 1;
 export const PROFILE_SCHEMA_VERSION = 1;
 export const PROFILES_DIR = fileURLToPath(
   new URL('../../deploy/llama/profiles', import.meta.url),
@@ -122,6 +141,32 @@ export function loadLlamaProfiles(dir: string = PROFILES_DIR): LlamaProfile[] {
   if (aliases.size !== profiles.length)
     throw new Error('two profiles name the same alias');
   return profiles;
+}
+
+/**
+ * The identity every phase is compared with: the reviewed digests and the
+ * SHA-256 of the profile file, the digest the launcher records.
+ */
+export function reviewedDigests(
+  profile: LlamaProfile,
+  dir: string = PROFILES_DIR,
+): ReviewedDigests {
+  for (const file of readdirSync(dir).sort()) {
+    if (!file.endsWith(PROFILE_FILE_SUFFIX)) continue;
+    const bytes = readFileSync(join(dir, file));
+    if (
+      parseLlamaProfile(JSON.parse(bytes.toString('utf8'))).name !==
+      profile.name
+    )
+      continue;
+    return {
+      name: profile.name,
+      ggufSha256: profile.ggufSha256,
+      templateSha256: profile.templateSha256,
+      profileSha256: createHash('sha256').update(bytes).digest('hex'),
+    };
+  }
+  throw new Error(`no profile file for ${profile.name}`);
 }
 
 export function profileByName(name: string, dir?: string): LlamaProfile {
@@ -424,9 +469,7 @@ export function llamaApi({
       headers: { Authorization: `Bearer ${key}` },
       fetchImpl,
       timeoutMs:
-        budgetMs === undefined
-          ? timeoutMs
-          : Math.max(MIN_REQUEST_MS, Math.min(timeoutMs, budgetMs)),
+        budgetMs === undefined ? timeoutMs : Math.min(timeoutMs, budgetMs),
     });
 }
 
@@ -618,6 +661,29 @@ export type RestartResult =
     }
   | { ready: false; error: string };
 
+/** A restart judged against the reviewed profile; before and after stay apart. */
+export type VerifiedRestart =
+  | {
+      ok: true;
+      ms: number;
+      instance: { before: Instance; after: Instance };
+    }
+  | { ok: false; error: string };
+
+/**
+ * The restart result checked on the instance that runs now (the typed
+ * `after`): the weights and template it reports must be the reviewed ones.
+ */
+export function verifiedRestart(
+  profile: LlamaProfile | null,
+  result: RestartResult,
+): VerifiedRestart {
+  if (!result.ready) return { ok: false, error: result.error };
+  const failures = instanceIdentityFailures(profile, result.instance.after);
+  if (failures.length) return { ok: false, error: failures.join('; ') };
+  return { ok: true, ms: result.ms, instance: result.instance };
+}
+
 /**
  * Probes the listener's process instance, runs the restart, then polls until
  * /health is ok, /v1/models lists the alias, /props shows the launcher profile
@@ -672,38 +738,45 @@ export async function restartAndWait({
       ready: false,
       error: `no reviewed profile for the alias ${alias}; its server context cannot be checked`,
     };
+  if (budgetSpent(timeoutMs))
+    return overran('the budget before the first instance probe');
   const before = await probe(left());
+  if (!before && budgetSpent(left()))
+    return overran('the first instance probe');
   if (!before)
     return {
       ready: false,
       error: 'cold restart not proven: no instance evidence before the restart',
     };
-  if (left() <= 0) return overran('the first instance probe');
+  if (budgetSpent(left())) return overran('the first instance probe');
   const started = now();
   try {
     await restart(left());
   } catch (error) {
+    const failure = `cold-restart command failed: ${error instanceof Error ? error.message : String(error)}`;
     return {
       ready: false,
       error: redactSecret(
-        `cold-restart command failed: ${error instanceof Error ? error.message : String(error)}`,
+        budgetSpent(left())
+          ? `${failure} (the ${timeoutMs} ms budget was spent)`
+          : failure,
         secret,
       ),
     };
   }
-  if (left() <= 0) return overran('the restart hook');
+  if (budgetSpent(left())) return overran('the restart hook');
   let reached: 'health' | 'alias' = 'health';
   let late = false;
   let badProfile = '';
   let notNew = '';
-  while (left() > 0) {
+  while (!budgetSpent(left())) {
     reached = 'health';
     const healthy = healthOk(await api('/health', left()));
     if (now() > deadline) {
       late = late || healthy;
       break;
     }
-    if (healthy && left() > 0) {
+    if (healthy && !budgetSpent(left())) {
       reached = 'alias';
       const listed = Boolean(
         listedModels(await api('/v1/models', left()))?.includes(alias),
@@ -712,7 +785,7 @@ export async function restartAndWait({
         late = late || listed;
         break;
       }
-      if (listed && left() > 0) {
+      if (listed && !budgetSpent(left())) {
         const props = await api('/props', left());
         const failures = profileFailures(props, alias, expectedProfile);
         if (now() > deadline) {
@@ -720,7 +793,7 @@ export async function restartAndWait({
           break;
         }
         badProfile = failures.join('; ');
-        if (!failures.length && left() > 0) {
+        if (!failures.length && !budgetSpent(left())) {
           const after = await probe(left());
           const change = instanceChange(before, after);
           if (now() > deadline) {
@@ -739,7 +812,7 @@ export async function restartAndWait({
       }
     }
     const remaining = left();
-    if (remaining <= 0) break;
+    if (budgetSpent(remaining)) break;
     await sleep(Math.min(pollMs, remaining));
   }
   if (notNew)
@@ -775,24 +848,23 @@ export function runRestartCommand({
   execFileImpl?: typeof execFile;
 }) {
   return new Promise<void>((resolve, reject) => {
-    execFileImpl(
-      file,
-      [...args],
-      { timeout: timeoutMs, windowsHide: true },
-      (error) => {
-        if (!error) return resolve();
-        const { code, signal } = error as NodeJS.ErrnoException & {
-          signal?: string;
-        };
-        reject(
-          new Error(
-            typeof code === 'number'
-              ? `exit code ${code}`
-              : String(code ?? signal ?? 'failed'),
-          ),
-        );
-      },
-    );
+    // execFile reads a timeout of 0 as "none": a spent budget never runs.
+    const timeout = wholeBudgetMs(timeoutMs);
+    if (timeout === null)
+      return reject(new Error(`the ${timeoutMs} ms budget is spent`));
+    execFileImpl(file, [...args], { timeout, windowsHide: true }, (error) => {
+      if (!error) return resolve();
+      const { code, signal } = error as NodeJS.ErrnoException & {
+        signal?: string;
+      };
+      reject(
+        new Error(
+          typeof code === 'number'
+            ? `exit code ${code}`
+            : String(code ?? signal ?? 'failed'),
+        ),
+      );
+    });
   });
 }
 
@@ -809,10 +881,12 @@ export function runInstanceProbe({
   execFileImpl?: typeof execFile;
 }) {
   return new Promise<Instance | null>((resolve) => {
+    const timeout = wholeBudgetMs(timeoutMs);
+    if (timeout === null) return resolve(null);
     execFileImpl(
       file,
       [...args],
-      { timeout: timeoutMs, windowsHide: true },
+      { timeout, windowsHide: true },
       (error, stdout) => resolve(error ? null : parseInstance(String(stdout))),
     );
   });

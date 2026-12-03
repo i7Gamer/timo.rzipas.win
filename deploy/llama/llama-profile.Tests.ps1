@@ -53,6 +53,7 @@ BeforeAll {
     $record = @{
       schemaVersion = 1; pid = $script:ListenerPid; startTime = $script:StartTime
       profileName = $Profile.name; profileSha256 = $Profile.Sha256
+      ggufSha256 = $Profile.ggufSha256; templateSha256 = $Profile.templateSha256
     }
     foreach ($key in $Change.Keys) {
       if ($null -eq $Change[$key]) { $record.Remove($key) } else { $record[$key] = $Change[$key] }
@@ -217,12 +218,20 @@ Describe 'Get-LaunchFileCheck' {
 Describe 'launch record' {
   BeforeAll { $script:RecordPath = Join-Path ([IO.Path]::GetTempPath()) "record-$([guid]::NewGuid()).json" }
   AfterEach { Remove-Item -LiteralPath $script:RecordPath -Force -ErrorAction SilentlyContinue }
-  It 'holds the PID, the start time and the profile name and digest, and nothing else' {
+  It 'holds the PID, the start time, the profile name and digest and the verified GGUF and template digests, and nothing else' {
     $record = New-LaunchRecord -Profile $script:Gemma -ProcessId 7 -StartTime $script:StartTime
-    $record.PSObject.Properties.Name | Should -Be @('schemaVersion', 'pid', 'startTime', 'profileName', 'profileSha256')
+    $record.PSObject.Properties.Name | Should -Be @(
+      'schemaVersion', 'pid', 'startTime', 'profileName', 'profileSha256', 'ggufSha256', 'templateSha256')
     $record.pid | Should -Be 7
     $record.profileName | Should -Be 'gemma4-e4b'
     $record.profileSha256 | Should -Be $script:Gemma.Sha256
+    $record.ggufSha256 | Should -Be $script:Gemma.ggufSha256
+    $record.templateSha256 | Should -Be $script:Gemma.templateSha256
+  }
+  It 'carries the digests of the profile it was made for' {
+    $record = New-LaunchRecord -Profile $script:Qwen -ProcessId 7 -StartTime $script:StartTime
+    $record.ggufSha256 | Should -Be $script:Qwen.ggufSha256
+    $record.templateSha256 | Should -Be $script:Qwen.templateSha256
   }
   It 'survives a write and a read' {
     $record = New-LaunchRecord -Profile $script:Gemma -ProcessId 7 -StartTime $script:StartTime
@@ -231,6 +240,8 @@ Describe 'launch record' {
     $read.pid | Should -Be 7
     $read.startTime | Should -Be $script:StartTime
     $read.profileSha256 | Should -Be $script:Gemma.Sha256
+    $read.ggufSha256 | Should -Be $script:Gemma.ggufSha256
+    $read.templateSha256 | Should -Be $script:Gemma.templateSha256
   }
   It 'reads as nothing when the file is missing' {
     Read-LaunchRecord -Path $script:RecordPath | Should -BeNullOrEmpty
@@ -241,6 +252,12 @@ Describe 'launch record' {
   }
   It 'reads as nothing when a field is missing' {
     Set-Content -LiteralPath $script:RecordPath -Value '{"schemaVersion":1,"pid":7}'
+    Read-LaunchRecord -Path $script:RecordPath | Should -BeNullOrEmpty
+  }
+  It 'reads as nothing when a record of the older shape lacks the digests' -ForEach @('ggufSha256', 'templateSha256') {
+    $record = New-LaunchRecord -Profile $script:Gemma -ProcessId 7 -StartTime $script:StartTime
+    $record.PSObject.Properties.Remove($_)
+    Write-LaunchRecord -Path $script:RecordPath -Record $record
     Read-LaunchRecord -Path $script:RecordPath | Should -BeNullOrEmpty
   }
 }

@@ -66,7 +66,7 @@ $script:ProfileFieldKinds = [ordered]@{
   ggufSha256 = 'sha256'; alias = 'alias'; template = 'file'; templateSha256 = 'sha256'
   contextTokens = 'positive'; parallelSlots = 'positive'; gpuLayers = 'nonnegative'; priority = 'priority'
 }
-$script:LaunchRecordFields = 'schemaVersion', 'pid', 'startTime', 'profileName', 'profileSha256'
+$script:LaunchRecordFields = 'schemaVersion', 'pid', 'startTime', 'profileName', 'profileSha256', 'ggufSha256', 'templateSha256'
 
 function Get-LaunchProfilePath {
   param([string]$Root, [string]$Name)
@@ -147,6 +147,8 @@ function New-LaunchRecord {
     startTime = $StartTime
     profileName = $Profile.name
     profileSha256 = $Profile.Sha256
+    ggufSha256 = $Profile.ggufSha256
+    templateSha256 = $Profile.templateSha256
   }
 }
 
@@ -209,9 +211,9 @@ function Test-SameInstant([string]$A, [string]$B) {
   $first -eq $second
 }
 
-# First reason why a running server is not the one this profile launched, else null.
-function Get-ReuseMismatch {
-  param($Listener, $Profile, [string]$Template, $Record)
+# First reason why the launch record does not describe the live listener, else null.
+function Get-RecordMismatch {
+  param($Listener, $Record)
   if (-not $Record) {
     return "launch record missing or unreadable for PID $($Listener.Id): the server was not started by this script, so it is not reused on its alias alone"
   }
@@ -221,6 +223,33 @@ function Get-ReuseMismatch {
   if (-not (Test-SameInstant $Record.startTime $Listener.StartTime)) {
     return "PID $($Listener.Id) was reused: launch record start time $($Record.startTime) differs from process start time $($Listener.StartTime)"
   }
+}
+
+# What the evaluator's --instance-probe-command prints: the launch record of the
+# process that owns the port, only when the record is that process's own.
+function Get-InstanceReport {
+  param($Listener, $Record, [int]$Port)
+  $refuse = { param([string]$Reason) [pscustomobject]@{ Ok = $false; Reason = $Reason; Instance = $null } }
+  if (-not $Listener) { return & $refuse "nothing listens on port $Port" }
+  if (-not $Listener.StartTime) { return & $refuse "the start time of PID $($Listener.Id) on port $Port cannot be read" }
+  $mismatch = Get-RecordMismatch -Listener $Listener -Record $Record
+  if ($mismatch) { return & $refuse $mismatch }
+  $instance = [pscustomobject][ordered]@{
+    pid = $Record.pid
+    startTime = $Record.startTime
+    profileName = $Record.profileName
+    profileSha256 = $Record.profileSha256
+    ggufSha256 = $Record.ggufSha256
+    templateSha256 = $Record.templateSha256
+  }
+  [pscustomobject]@{ Ok = $true; Reason = $null; Instance = $instance }
+}
+
+# First reason why a running server is not the one this profile launched, else null.
+function Get-ReuseMismatch {
+  param($Listener, $Profile, [string]$Template, $Record)
+  $instanceMismatch = Get-RecordMismatch -Listener $Listener -Record $Record
+  if ($instanceMismatch) { return $instanceMismatch }
   if ($Record.profileName -cne $Profile.name) {
     return "launch record is for profile '$($Record.profileName)', expected '$($Profile.name)'"
   }

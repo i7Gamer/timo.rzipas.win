@@ -137,6 +137,40 @@ const VAGUE_QUESTION: Record<Locale, string> = {
   en: 'When was it built?',
   de: 'Wann war das?',
 };
+/** V1: a follow-up without an event of its own stays on the subject. */
+const VAGUE_FOLLOW_UPS: Record<Locale, string[]> = {
+  en: ['Was that in 2014?', 'When was that finished?', 'When was the project?'],
+  de: ['War das 2014?', 'Wann entstand das?', 'Wann war das Projekt?'],
+};
+const OTHER_SUBJECTS = /Carini|SharePoint|PM Austria/;
+/** V2: the first entry of the CV list, picked by its position. */
+const FIRST_OF_LIST: Record<Locale, string> = {
+  en: 'Tell me about the first one',
+  de: 'Erzähl mir vom ersten',
+};
+/** V3: editions after one that does not exist, and a rejected edition. */
+const EDITION_TURNS: Record<Locale, { turns: string[]; files: Locale[] }[]> = {
+  en: [
+    { turns: ['Send me the Basque CV', 'German?'], files: ['de'] },
+    {
+      turns: ["I don't want the German CV, but please send me the English CV"],
+      files: ['en'],
+    },
+  ],
+  de: [
+    {
+      turns: ['Schick mir den baskischen Lebenslauf', 'Deutsch?'],
+      files: ['de'],
+    },
+    {
+      turns: [
+        'Ich möchte nicht den deutschen Lebenslauf, aber schick mir bitte den englischen',
+      ],
+      files: ['en'],
+    },
+  ],
+};
+const WAITING = /(?:…|\.\.\.)$/;
 const SERVICE_UNAVAILABLE = 503;
 const INDEX_FILE = /\/ask-content-[a-z]+\.json/;
 const RETRY = '[data-ask-retry]';
@@ -372,6 +406,100 @@ describe.skipIf(!enabled).each(MOTIONS)(
             expect(await reply.locator('a[href]').count()).toBe(0);
           } finally {
             await context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      /** Asks each question in turn, offline of the gateway; returns the last reply. */
+      async function converse(questions: string[]) {
+        const { context, page, requests } = await open(locale, motion);
+        await page.route(`**${GATEWAY}`, (route) =>
+          route.fulfill({ status: SERVICE_UNAVAILABLE, body: '' }),
+        );
+        const panel = page.locator(PANEL);
+        await panel.locator('summary.ask-summary').first().click();
+        const input = panel.locator('textarea');
+        await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
+        for (const [turn, question] of questions.entries()) {
+          await input.fill(question);
+          await input.press('Enter');
+          await expect
+            .poll(() => panel.locator('[data-ask-reply]').count(), {
+              timeout: SETTLE_MS,
+            })
+            .toBe(turn + 1);
+          // The wait text ends in an ellipsis; an answer does not.
+          await expect
+            .poll(
+              async () =>
+                WAITING.test(
+                  await panel.locator('[data-ask-reply]').last().innerText(),
+                ),
+              { timeout: SETTLE_MS },
+            )
+            .toBe(false);
+        }
+        const reply = panel.locator('[data-ask-reply]').last();
+        return {
+          context,
+          requests,
+          text: await reply.innerText(),
+          hrefs: await reply
+            .locator('a[href]')
+            .evaluateAll((links) =>
+              links.map((link) => link.getAttribute('href') ?? ''),
+            ),
+        };
+      }
+
+      it.each(VAGUE_FOLLOW_UPS[locale])(
+        'V1 after the hosting question, "%s" stays on the website',
+        async (followUp) => {
+          const result = await converse([HOSTING_QUESTION[locale], followUp]);
+          try {
+            expect(result.text).not.toMatch(OTHER_SUBJECTS);
+            expect(result.hrefs.join(' ')).not.toMatch(/carini|sharepoint/i);
+          } finally {
+            await result.context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it(
+        'V2 "the first one" after the CV project list is Hearthcoil',
+        async () => {
+          const result = await converse([
+            CV_ANSWERS[locale][0].question,
+            FIRST_OF_LIST[locale],
+          ]);
+          try {
+            expect(result.text).toMatch(/Hearthcoil/);
+            expect(result.text).not.toMatch(OTHER_SUBJECTS);
+            expect(result.text).not.toMatch(/HTL|Matura/);
+          } finally {
+            await result.context.close();
+          }
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      it.each(EDITION_TURNS[locale])(
+        'V3 editions: $turns',
+        async ({ turns, files }) => {
+          const result = await converse(turns);
+          try {
+            expect(
+              result.hrefs.filter((href) => href.endsWith('.pdf')),
+            ).toEqual(files.map((file) => CV_DOWNLOADS[file]));
+            expect(
+              result.requests.filter(
+                (url) => new URL(url).pathname === GATEWAY,
+              ),
+            ).toEqual([]);
+          } finally {
+            await result.context.close();
           }
         },
         TEST_TIMEOUT_MS,

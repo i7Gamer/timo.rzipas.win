@@ -4,35 +4,62 @@
 //     --reset-compose-project <project> [other evaluator flags]
 //
 // This file is only the bootstrap. Before it imports anything that could fail
-// or validates a single flag, it gives the attempt a pending, non-success
-// verdict; a rejected command line replaces that with a rejected one. A stale
-// pass can therefore never stay current after an attempt, and a late attempt
-// can never replace a newer one. Exit code 1 unless releasable.
+// or validates a single flag, it registers the attempt on its stack (a monotonic
+// generation, shared by every receipt path of that stack) and replaces the
+// stack's receipts with a pending, non-success verdict. A stale pass can never
+// stay current after an attempt, and only the latest live generation can update
+// the current receipt. Exit code 1 unless it is releasable AND current.
 import { join } from 'node:path';
 import {
+  exitCodeFor,
   newAttemptId,
-  pendingVerdict,
   publishVerdict,
+  registerAttempt,
   rejectedVerdict,
+  stackKey,
 } from './release-publish.ts';
 
 const RECEIPT_FLAG = '--receipt';
+const PROJECT_FLAG = '--reset-compose-project';
+const HTTP_FLAG = '--http';
 const DEFAULT_RECEIPT = join('.local-ask', 'release-receipt.json');
 const argv = process.argv.slice(2);
-const flagAt = argv.indexOf(RECEIPT_FLAG);
-const receiptPath = (flagAt >= 0 && argv[flagAt + 1]) || DEFAULT_RECEIPT;
+const valueOf = (flag: string) => {
+  const at = argv.indexOf(flag);
+  return at >= 0 ? argv[at + 1] : undefined;
+};
+const originOf = (url: string | undefined) => {
+  try {
+    return url ? new URL(url).origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const receiptPath = valueOf(RECEIPT_FLAG) || DEFAULT_RECEIPT;
 const attemptId = newAttemptId();
-
-await publishVerdict(receiptPath, pendingVerdict(attemptId), {
-  immutable: false,
+const registration = await registerAttempt({
+  stack: stackKey({
+    project: valueOf(PROJECT_FLAG),
+    origin: originOf(valueOf(HTTP_FLAG)),
+    receiptPath,
+  }),
+  attemptId,
+  receiptPath,
 });
 try {
   const { runReleaseAttempt } = await import('./release-main.ts');
-  process.exitCode = await runReleaseAttempt({ attemptId, receiptPath, argv });
-} catch (error) {
-  await publishVerdict(receiptPath, rejectedVerdict(attemptId, error), {
-    immutable: true,
+  process.exitCode = await runReleaseAttempt({
+    attemptId,
+    receiptPath,
+    argv,
+    registration,
   });
+} catch (error) {
+  const outcome = await publishVerdict(
+    receiptPath,
+    rejectedVerdict(attemptId, error),
+    { immutable: true, registration },
+  );
   console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
+  process.exitCode = exitCodeFor(false, outcome);
 }

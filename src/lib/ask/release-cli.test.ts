@@ -29,19 +29,25 @@ const LOCALHOST = '127.0.0.1';
 const METHOD_NOT_ALLOWED = 405;
 const PROJECT = 'ask-release-test';
 const OLD_GREEN = 'attempt-20200101T000000000Z-00000000';
-const FUTURE = 'attempt-99991231T235959999Z-ffffffff';
 const OLLAMA = 'a'.repeat(64);
 const REPLACEMENT = 'b'.repeat(64);
 /** The fake docker's call count after the parent has recorded the state. */
 const CALLS_AFTER_RECORDING = 5;
 const SERVICES = ['website', 'ask', 'ollama'];
+const PHASE_TIMEOUT_ENV = 'ASK_RELEASE_PHASE_TIMEOUT_MS';
+const HUNG_PHASE_LIFETIME_MS = 3_000;
+const LEASE_DIR_ENV = 'ASK_RELEASE_LEASE_DIR';
 
 let dir: string;
 let site: Server;
 let port: number;
+/** A site that never answers: the evaluator child hangs on it. */
+let hangSite = false;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'release-cli-'));
+  hangSite = false;
   site = createServer((_request, response) => {
+    if (hangSite) return;
     response.statusCode = METHOD_NOT_ALLOWED;
     response.end();
   });
@@ -49,6 +55,7 @@ beforeEach(async () => {
   port = (site.address() as AddressInfo).port;
 });
 afterEach(async () => {
+  site.closeAllConnections();
   await new Promise((resolve) => site.close(resolve));
   rmSync(dir, { recursive: true });
 });
@@ -77,15 +84,20 @@ const docker = (): FakeDockerState => readJson(statePath());
 const mutations = (state: FakeDockerState) =>
   state.calls.filter((call) => /\b(un)?pause\b/.test(call));
 
-function release(args: string[], env: Record<string, string> = {}) {
+function release(
+  args: string[],
+  env: Record<string, string> = {},
+  receipt = receiptPath(),
+) {
   return new Promise<{ status: number | null; stdout: string; stderr: string }>(
     (resolve, reject) => {
       const child = spawn(
         process.execPath,
-        [RELEASE, '--receipt', receiptPath(), ...args],
+        [RELEASE, '--receipt', receipt, ...args],
         {
           env: {
             ...process.env,
+            [LEASE_DIR_ENV]: join(dir, 'leases'),
             ASK_EVAL_DOCKER_SCRIPT: FAKE_DOCKER,
             FAKE_DOCKER_STATE: statePath(),
             ...env,
@@ -188,24 +200,7 @@ describe('R2: every attempt leaves its own non-success or success record', () =>
   );
 
   it(
-    'a late attempt never replaces a newer one, but keeps its own result',
-    async () => {
-      writeFileSync(
-        receiptPath(),
-        JSON.stringify({ attemptId: FUTURE, releasable: false, blockers: [] }),
-      );
-      seedDocker();
-      const run = await release(full());
-      expect(run.status).toBe(1);
-      expect(current().attemptId).toBe(FUTURE);
-      expect(results()).toHaveLength(1);
-      expect(run.stdout).toMatch(/newer attempt/);
-    },
-    TIMEOUT_MS,
-  );
-
-  it(
-    'two overlapping attempts leave the newest attempt current',
+    'two overlapping attempts leave the latest generation current and never a green',
     async () => {
       seedDocker();
       const [first, second] = await Promise.all([
@@ -213,12 +208,57 @@ describe('R2: every attempt leaves its own non-success or success record', () =>
         release(full()),
       ]);
       expect([first.status, second.status]).toEqual([1, 1]);
-      const ids = results().map((name) => readJson(join(dir, name)).attemptId);
-      expect(ids).toHaveLength(2);
-      expect(current().attemptId).toBe([...ids].sort().pop());
+      const own = results().map((name) => readJson(join(dir, name)));
+      expect(own).toHaveLength(2);
+      const newest = own.reduce((best, entry) =>
+        entry.generation > best.generation ? entry : best,
+      );
+      expect(current().attemptId).toBe(newest.attemptId);
+      expect(own.some((entry) => entry.releasable)).toBe(false);
       expect(
         readdirSync(dir).filter((name) => /\.tmp$|\.lock$/.test(name)),
       ).toEqual([]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'two receipt filenames for one stack: the earlier one reads the newer attempt, never green',
+    async () => {
+      seedDocker();
+      const second = join(dir, 'second-name.json');
+      await release(full());
+      const firstAttempt = current().attemptId;
+      writeFileSync(
+        receiptPath(),
+        JSON.stringify({
+          attemptId: OLD_GREEN,
+          releasable: true,
+          blockers: [],
+        }),
+      );
+      await release(full(), {}, second);
+      expect(readJson(second).attemptId).not.toBe(firstAttempt);
+      expect(current().attemptId).toBe(readJson(second).attemptId);
+      expect(current().releasable).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a hung phase child is ended at its lifetime and the attempt still publishes',
+    async () => {
+      seedDocker();
+      hangSite = true;
+      const run = await release(full(), {
+        [PHASE_TIMEOUT_ENV]: String(HUNG_PHASE_LIFETIME_MS),
+      });
+      expect(run.status).toBe(1);
+      expect(current().releasable).toBe(false);
+      expect(current().blockers.join(' ')).toMatch(
+        /phase exceeded its \d+ ms lifetime and was ended/,
+      );
+      expect(mutations(docker())).toEqual([]);
     },
     TIMEOUT_MS,
   );
@@ -272,7 +312,7 @@ describe('R1: the release changes only Docker state it owns', () => {
   );
 
   it(
-    'a pause made after the record (a phase that dies mid-outage) is undone on the same container',
+    'a pause this release did not issue (even mid-run) is left alone and reported',
     async () => {
       seedDocker({
         mutation: {
@@ -282,9 +322,12 @@ describe('R1: the release changes only Docker state it owns', () => {
       });
       const run = await release(full());
       expect(run.status).toBe(1);
-      expect(docker().containers.ollama.paused).toBe(false);
-      expect(mutations(docker())).toContain(`unpause ${OLLAMA}`);
-      expect(current().cleanup.restored).toEqual(['ollama']);
+      expect(docker().containers.ollama.paused).toBe(true);
+      expect(mutations(docker())).toEqual([]);
+      expect(current().cleanup.restored).toEqual([]);
+      expect(current().blockers.join(' ')).toMatch(
+        /did not pause it; left alone/,
+      );
     },
     TIMEOUT_MS,
   );

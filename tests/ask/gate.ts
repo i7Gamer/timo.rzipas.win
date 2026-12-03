@@ -126,6 +126,8 @@ export interface ProcessInstance {
   pid: number;
   startTime: string;
   ggufSha256?: string;
+  templateSha256?: string;
+  profileSha256?: string;
   backend?: 'cpu' | 'gpu';
   gpuLayers?: number;
 }

@@ -24,7 +24,7 @@ export type ProfileValue = string | number;
 
 /** What the launcher was asked to run and what the live runtime reported. */
 export interface ProfileEvidence {
-  requested: Record<string, ProfileValue>;
+  requested: Record<string, ProfileValue | null>;
   observed: Record<string, ProfileValue | null>;
 }
 
@@ -127,6 +127,10 @@ export interface ReceiptInput {
   gatePassed: boolean | null;
   /** What the required fixtures are, and what they leave out. */
   suite?: SuiteDescription;
+  /** The versioned evidence record this phase observed (see PhaseRecord). */
+  record?: PhaseRecord;
+  /** The reviewed profile digests this phase was started from; null = none. */
+  reviewed?: ReviewedDigests | null;
   /** Observation limits that do not block but must not be hidden. */
   notes?: string[];
 }
@@ -556,6 +560,339 @@ export function phaseDriftBlockers(
     : [
         `the phases ran with different selector deadlines (${first} ms and ${second} ms)`,
       ];
+}
+
+/** The shape of the per-phase evidence record; bump on any field change. */
+export const PHASE_RECORD_VERSION = 1;
+const MODEL_MODE = 'model';
+const RECORD_LOCALES = [
+  ['en', 'EN'],
+  ['de', 'DE'],
+] as const;
+
+export type RecordPhase = PhaseName | 'direct';
+
+/** The reviewed profile's identity: what every phase is compared against. */
+export interface ReviewedDigests {
+  name: string;
+  ggufSha256: string;
+  templateSha256: string;
+  profileSha256: string;
+}
+
+/**
+ * One versioned record per phase (gate, recovery, direct). Every field is what
+ * the phase itself observed; null is "not observed" and never passes. The
+ * requested GPU layers are kept apart and never count as offload.
+ */
+export interface PhaseRecord {
+  version: typeof PHASE_RECORD_VERSION;
+  phase: RecordPhase;
+  /** Only `live` is evidence. */
+  collector: Collector | undefined;
+  /** The candidate commit asked for and the revisions the images embed. */
+  commit: {
+    requested: string | null;
+    site: string | null;
+    gateway: string | null;
+  };
+  images: { site: string | null; gateway: string | null };
+  /** The Ask mode the site reported per locale. */
+  frontend: { en: string | null; de: string | null };
+  /** The configured browser origin the requests presented. */
+  browser: string | null;
+  /** The process that owns the model endpoint's listener. */
+  listener: { pid: number; startTime: string } | null;
+  launcher: {
+    observed: boolean;
+    /** llama-server build string. */
+    build: string | null;
+    backend: Backend | null;
+  };
+  offload: {
+    observedLayers: number | null;
+    requestedLayers: number | null;
+  };
+  /** The digests the running process reports; compared with the reviewed. */
+  profile: {
+    name: string | null;
+    ggufSha256: string | null;
+    templateSha256: string | null;
+    profileSha256: string | null;
+  };
+  /** What this phase's measurements cover. */
+  scope: { suite: string; total: number; manifestDigest: string } | null;
+}
+
+export interface PhaseRecordSource {
+  phase: RecordPhase;
+  collector: Collector | undefined;
+  requestedSha: string | null;
+  running: ReceiptInput['running'];
+  observedSite: ReceiptInput['observedSite'];
+  browser: string | null;
+  instance:
+    | (ProcessIdentity & {
+        ggufSha256?: string;
+        templateSha256?: string;
+        profileSha256?: string;
+        backend?: Backend;
+        gpuLayers?: number;
+      })
+    | undefined;
+  launcher: { observed: boolean; build: string | null };
+  profileName: string | null;
+  requestedLayers: number | null;
+  suite: { name: string; total: number; manifestDigest: string } | null;
+}
+
+type ProcessIdentity = { pid: number; startTime: string };
+
+/** Fold what a phase saw into its versioned record; absent stays null. */
+export function buildPhaseRecord(source: PhaseRecordSource): PhaseRecord {
+  const { instance, running } = source;
+  return {
+    version: PHASE_RECORD_VERSION,
+    phase: source.phase,
+    collector: source.collector,
+    commit: {
+      requested: source.requestedSha,
+      site: running.site?.revision ?? null,
+      gateway: running.gateway?.revision ?? null,
+    },
+    images: {
+      site: running.site?.imageId ?? null,
+      gateway: running.gateway?.imageId ?? null,
+    },
+    frontend: {
+      en: source.observedSite?.en ?? null,
+      de: source.observedSite?.de ?? null,
+    },
+    browser: source.browser,
+    listener: instance
+      ? { pid: instance.pid, startTime: instance.startTime }
+      : null,
+    launcher: {
+      observed: source.launcher.observed,
+      build: source.launcher.build,
+      backend: instance?.backend ?? null,
+    },
+    offload: {
+      observedLayers: instance?.gpuLayers ?? null,
+      requestedLayers: source.requestedLayers,
+    },
+    profile: {
+      name: source.profileName,
+      ggufSha256: instance?.ggufSha256 ?? null,
+      templateSha256: instance?.templateSha256 ?? null,
+      profileSha256: instance?.profileSha256 ?? null,
+    },
+    scope: source.suite
+      ? {
+          suite: source.suite.name,
+          total: source.suite.total,
+          manifestDigest: source.suite.manifestDigest,
+        }
+      : null,
+  };
+}
+
+function recordImageBlockers(
+  label: string,
+  name: 'site' | 'gateway',
+  record: PhaseRecord,
+) {
+  const revision = record.commit[name];
+  const { requested } = record.commit;
+  return [
+    ...(record.images[name]
+      ? []
+      : [`the ${label} ${name} image was not identified`]),
+    ...(!revision
+      ? [`the ${label} ${name} image embeds no revision`]
+      : requested && revision !== requested
+        ? [
+            `the ${label} ${name} image embeds revision ${revision}, not the requested ${requested}`,
+          ]
+        : []),
+  ];
+}
+
+/** One phase's record against the reviewed profile; unknown is a blocker. */
+export function phaseRecordBlockers(
+  record: PhaseRecord,
+  reviewed: ReviewedDigests | null,
+) {
+  const p: string = record.phase;
+  const digests: [string, string | null, string | null, string][] = reviewed
+    ? [
+        [
+          'weights',
+          record.profile.ggufSha256,
+          reviewed.ggufSha256,
+          'weights were',
+        ],
+        [
+          'chat template',
+          record.profile.templateSha256,
+          reviewed.templateSha256,
+          'chat template was',
+        ],
+        [
+          'profile digest',
+          record.profile.profileSha256,
+          reviewed.profileSha256,
+          'profile digest was',
+        ],
+      ]
+    : [];
+  return [
+    ...(record.version === PHASE_RECORD_VERSION
+      ? []
+      : [
+          `the ${p} evidence record has version ${record.version}, not ${PHASE_RECORD_VERSION}`,
+        ]),
+    ...(record.collector === 'live'
+      ? []
+      : [`the ${p} evidence did not come from the live collector`]),
+    ...(record.commit.requested
+      ? []
+      : [`the ${p} record has no requested commit`]),
+    ...recordImageBlockers(p, 'site', record),
+    ...recordImageBlockers(p, 'gateway', record),
+    ...RECORD_LOCALES.flatMap(([locale, label]) => {
+      const mode = record.frontend[locale];
+      return mode === MODEL_MODE
+        ? []
+        : [
+            mode
+              ? `the ${p} ${label} frontend mode was ${mode}, not ${MODEL_MODE}`
+              : `the ${p} ${label} frontend mode was not observed as ${MODEL_MODE}`,
+          ];
+    }),
+    ...(record.browser ? [] : [`the ${p} browser identity was not configured`]),
+    ...(record.listener
+      ? []
+      : [`the ${p} model listener (pid, start time) was not observed`]),
+    ...(record.launcher.observed
+      ? []
+      : [`the ${p} launcher evidence is missing`]),
+    ...(record.launcher.build
+      ? []
+      : [`the ${p} llama-server build was not observed`]),
+    ...(record.launcher.backend
+      ? record.launcher.backend === 'gpu'
+        ? record.offload.observedLayers === null
+          ? [
+              `the ${p} offloaded layers were not observed (${record.offload.requestedLayers ?? 'none'} were only requested)`,
+            ]
+          : record.offload.observedLayers > 0
+            ? []
+            : [`the ${p} observed no offloaded layers on a GPU`]
+        : []
+      : [`the ${p} backend was not observed`]),
+    ...(record.scope ? [] : [`the ${p} measurement scope was not recorded`]),
+    ...(reviewed
+      ? [
+          ...(record.profile.name === reviewed.name
+            ? []
+            : [
+                `the ${p} ran profile ${record.profile.name ?? 'none'}, not the reviewed ${reviewed.name}`,
+              ]),
+          ...digests.flatMap(([what, seen, expected, noun]) =>
+            seen === null
+              ? [`the ${p} ${noun} not observed`]
+              : seen === expected
+                ? []
+                : [
+                    `the ${p} ${what} ${what === 'weights' ? 'differ' : 'differs'} from the reviewed profile ${reviewed.name}`,
+                  ],
+          ),
+        ]
+      : [`no reviewed profile to compare the ${p} against`]),
+  ];
+}
+
+const sameListener = (a: PhaseRecord['listener'], b: PhaseRecord['listener']) =>
+  Boolean(a && b && a.pid === b.pid && a.startTime === b.startTime);
+
+/**
+ * Every phase record on its own against the reviewed profile, then the
+ * identity that must not change between phases (process, images, build).
+ */
+export function phaseRecordsBlockers(
+  records: readonly PhaseRecord[],
+  reviewed: ReviewedDigests | null,
+) {
+  if (records.length === 0) return ['no phase evidence record was collected'];
+  const [first, ...rest] = records;
+  const between = (other: PhaseRecord) => {
+    const pair = `between ${first.phase} and ${other.phase}`;
+    return [
+      ...(first.listener &&
+      other.listener &&
+      !sameListener(first.listener, other.listener)
+        ? [
+            `the model process was replaced ${pair} (pid ${first.listener.pid} became ${other.listener.pid})`,
+          ]
+        : []),
+      ...(first.images.site !== other.images.site
+        ? [`site image differs ${pair}`]
+        : []),
+      ...(first.images.gateway !== other.images.gateway
+        ? [`gateway image differs ${pair}`]
+        : []),
+      ...(first.commit.requested !== other.commit.requested
+        ? [`requested commit differs ${pair}`]
+        : []),
+      ...(first.launcher.build !== other.launcher.build
+        ? [`llama-server build differs ${pair}`]
+        : []),
+    ];
+  };
+  return [
+    ...records.flatMap((record) => phaseRecordBlockers(record, reviewed)),
+    ...rest.flatMap(between),
+  ];
+}
+
+/**
+ * The hook for the release join: each phase's record against that phase's own
+ * reviewed profile, a later direct record against the gate's, then the
+ * identity across all of them. A phase that left no record is a blocker.
+ */
+export function phaseEvidenceBlockers(
+  phases: readonly PhaseEvidence[],
+  direct?: { record: PhaseRecord; reviewed?: ReviewedDigests | null } | null,
+) {
+  const missing = phases
+    .filter(({ record }) => !record)
+    .map(({ phase }) => `the ${phase} phase left no evidence record`);
+  const entries = [
+    ...phases.flatMap(({ record, reviewed }) =>
+      record ? [{ record, reviewed: reviewed ?? null }] : [],
+    ),
+    ...(direct
+      ? [
+          {
+            record: direct.record,
+            reviewed: direct.reviewed ?? phases[0]?.reviewed ?? null,
+          },
+        ]
+      : []),
+  ];
+  const own = entries.flatMap(({ record, reviewed }) =>
+    phaseRecordBlockers(record, reviewed),
+  );
+  const crossed = phaseRecordsBlockers(
+    entries.map(({ record }) => record),
+    null,
+  ).filter((text) => !own.includes(text) && text.includes(' between '));
+  return [
+    ...missing,
+    ...(entries.length ? own : ['no phase evidence record was collected']),
+    ...crossed,
+  ];
 }
 
 /** Everything that keeps this run from being a release pass. */
