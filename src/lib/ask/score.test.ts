@@ -16,6 +16,7 @@ import {
   type ReleaseSuite,
   type ScoreRow,
 } from '../../../tests/ask/score.ts';
+import { RELEASE_SUITES } from '../../../tests/ask/release-suites.ts';
 
 const row = (over: Partial<ScoreRow> = {}): ScoreRow => ({
   suite: 'original',
@@ -275,10 +276,21 @@ describe('release mode', () => {
     { suite: 'dev', size: 3, keys: ['d1', 'd2', 'd3'] },
     { suite: 'old', size: 2, keys: ['q one', 'q two'] },
   ];
+  // A gateway row: the combined count is the sum of the split unless given.
+  const counted = (over: Partial<ScoreRow>): ScoreRow => {
+    const next = row(over);
+    return {
+      ...next,
+      modelCalls:
+        'modelCalls' in over
+          ? over.modelCalls
+          : (next.selectorCalls ?? 0) + (next.rankerCalls ?? 0),
+    };
+  };
   const dev = (ids: string[], over: Partial<ScoreRow> = {}) =>
-    ids.map((id) => row({ suite: 'dev', id, question: id + '?', ...over }));
+    ids.map((id) => counted({ suite: 'dev', id, question: id + '?', ...over }));
   const old = (questions: string[], over: Partial<ScoreRow> = {}) =>
-    questions.map((question) => row({ suite: 'old', question, ...over }));
+    questions.map((question) => counted({ suite: 'old', question, ...over }));
   const OLD = ['q one', 'q two'];
   const complete = () => [...dev(['d1', 'd2', 'd3']), ...old(OLD)];
 
@@ -407,12 +419,93 @@ describe('release mode', () => {
 
   it('passes a legitimate zero-selector-call row beside timed ones', () => {
     const rows = [
-      row({ suite: 'dev', id: 'd1', selectorCalls: 0, rankerCalls: 0 }),
+      ...dev(['d1'], { selectorCalls: 0, rankerCalls: 0 }),
       ...dev(['d2', 'd3']),
       ...old(OLD),
     ];
     expect(releaseFailures(rows, EXPECTED)).toEqual([]);
     expect(scoreReport(rows, { release: EXPECTED }).exitCode).toBe(0);
+  });
+
+  it.each([undefined, null, -1, 1.5, Number.NaN])(
+    'fails a missing or malformed combined count %j',
+    (modelCalls) => {
+      const rows = [...dev(['d1', 'd2', 'd3'], { modelCalls }), ...old(OLD)];
+      expect(releaseFailures(rows, EXPECTED)).toContain(
+        '3 question(s) with an unreported or malformed combined model-call count',
+      );
+    },
+  );
+
+  it('fails a combined count the split does not add up to', () => {
+    const rows = [
+      ...dev(['d1'], { selectorCalls: 1, rankerCalls: 0, modelCalls: 2 }),
+      ...dev(['d2'], { selectorCalls: 0, rankerCalls: 0, modelCalls: 1 }),
+      ...dev(['d3']),
+      ...old(OLD),
+    ];
+    expect(releaseFailures(rows, EXPECTED)).toEqual([
+      '2 question(s) whose combined model-call count does not match the selector and ranker split: d1? | d2?',
+    ]);
+  });
+
+  describe('a 208-row run that hides slow selector attempts', () => {
+    const [FAST_MS, SLOW_MS] = [25, 3_500];
+    const SLOW_ATTEMPTS = 9;
+    const run = (hideSplit: boolean) => {
+      const keys = RELEASE_SUITES.flatMap(({ suite, keys }) =>
+        keys.map((key) => ({ suite, key })),
+      );
+      return keys.map(({ suite, key }, index) => {
+        const attempt = index < SLOW_ATTEMPTS + 1;
+        const ms = !attempt ? 0 : index === 0 ? FAST_MS : SLOW_MS;
+        const hidden = hideSplit && attempt && index > 0;
+        return counted({
+          suite,
+          ...(suite === 'dev-questions' || suite === 'held-out'
+            ? { id: key, question: key + '?' }
+            : { question: key }),
+          ms,
+          selectorCalls: attempt && !hidden ? 1 : 0,
+          rankerCalls: 0,
+          modelCalls: attempt ? 1 : 0,
+        });
+      });
+    };
+
+    it('has the real release shape', () => {
+      expect(run(false)).toHaveLength(208);
+    });
+
+    it('fails on its p95 when the headers are complete', () => {
+      expect(releaseFailures(run(false), RELEASE_SUITES)).toEqual([]);
+      expect(thresholdFailures(run(false))).toEqual([
+        'warm p95 3500 ms is over the 2000 ms limit',
+      ]);
+    });
+
+    it('fails when the selector split of the slow rows is missing', () => {
+      const rows = run(true);
+      expect(thresholdFailures(rows)).toEqual([]);
+      expect(latencyStats(rows)?.p95).toBe(FAST_MS);
+      expect(releaseFailures(rows, RELEASE_SUITES)).toEqual([
+        expect.stringMatching(
+          /^9 question\(s\) whose combined model-call count does not match/,
+        ),
+      ]);
+      expect(scoreReport(rows, { release: RELEASE_SUITES }).certified).toBe(
+        false,
+      );
+    });
+  });
+
+  it('passes an honest explicit zero-call row (local or early fallback)', () => {
+    const rows = [
+      ...dev(['d1'], { selectorCalls: 0, rankerCalls: 0, modelCalls: 0 }),
+      ...dev(['d2', 'd3']),
+      ...old(OLD),
+    ];
+    expect(releaseFailures(rows, EXPECTED)).toEqual([]);
   });
 
   it('still applies the pass-rate threshold', () => {

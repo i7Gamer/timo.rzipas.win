@@ -307,3 +307,78 @@ describe('replayed answers keep which passages belong to which source', () => {
     },
   );
 });
+
+/** Which paragraphs stand directly with which cited source. */
+const pairing = (reply: Element) =>
+  [...reply.querySelectorAll('[data-ask-citation]')].map((link) => ({
+    source: link.getAttribute('href'),
+    paragraphs: [...(link.parentElement?.querySelectorAll(':scope > p') ?? [])]
+      .map((part) => part.textContent)
+      .filter(Boolean),
+  }));
+
+const COMPARE = {
+  en: {
+    first: 'Compare SpotifyTracker and MySpeed',
+    other: 'Tell me about Homelab',
+    back: 'Back to SpotifyTracker',
+    recall: 'What was your first answer?',
+  },
+  de: {
+    first: 'Vergleiche SpotifyTracker und MySpeed',
+    other: 'Was ist Homelab?',
+    back: 'Zurück zu SpotifyTracker',
+    recall: 'Was war deine erste Antwort?',
+  },
+} as const;
+
+describe('replayed comparisons keep each paragraph with its own link', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['en', 'de'] as const)(
+    'control: the original %s comparison pairs paragraphs with links',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const pairs = pairing(await ask(COMPARE[page].first));
+        expect(pairs).toHaveLength(2);
+        for (const { paragraphs } of pairs) expect(paragraphs).toHaveLength(1);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page first-answer recall keeps the pairing, twice',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const original = await ask(COMPARE[page].first);
+        const recalled = await ask(COMPARE[page].recall);
+        expect(pairing(recalled)).toEqual(pairing(original));
+        const again = await ask(COMPARE[page].recall);
+        expect(pairing(again)).toEqual(pairing(original));
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page topic recall keeps the pairing, twice',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const original = await ask(COMPARE[page].first);
+        await ask(COMPARE[page].other);
+        const restored = await ask(COMPARE[page].back);
+        expect(pairing(restored)).toEqual(pairing(original));
+        const again = await ask(COMPARE[page].back);
+        expect(pairing(again)).toEqual(pairing(original));
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+});

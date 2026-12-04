@@ -8,6 +8,7 @@ import { askModel } from '../../../services/ask/selection';
 import { createGateway } from '../../../services/ask/server';
 import type { Locale } from '../../i18n';
 import { facts, normalize } from './catalog';
+import { CONDITIONS, type ConditionKey } from './conditions';
 import { coversRequest } from './evidence-rule';
 import {
   namesUnrecordedAge,
@@ -171,6 +172,54 @@ describe('a quantity the evidence does not state', () => {
   });
 });
 
+/** The number is recorded, but for other experiment conditions than the question names. */
+const CONDITION_NEGATIVES = [
+  [
+    'tutto-online-compatibility',
+    'How many integration tests did the old Tutto client pass against the new server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Integrationstests hat der alte Tutto-Client gegen den neuen Server bestanden?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with a cold cache?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark bei kaltem Cache?',
+  ],
+] as const;
+
+/** The same facts asked under the conditions they record, or under none. */
+const CONDITION_CONTROLS = [
+  [
+    'tutto-online-compatibility',
+    'How many integration tests did the new Tutto client pass against the old server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Integrationstests hat der neue Tutto-Client gegen den alten Server bestanden?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with a warm cache?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark bei warmem Cache?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many integration tests passed for Tutto’s network protocol?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Integrationstests hat das Tutto-Netzwerkprotokoll bestanden?',
+  ],
+] as const;
+
 /** The counted noun matches, the metric (relation, outcome, qualifier) does not. */
 const METRIC_NEGATIVES = [
   [
@@ -201,6 +250,12 @@ const METRIC_NEGATIVES = [
     'Wie viele Tests sind auf dem Tutto-Server fehlgeschlagen?',
   ],
   ['tutto-online-compatibility', 'How many tests does the Tutto server run?'],
+  ...CONDITION_NEGATIVES,
+  ['hearthcoil-game', 'How many online players can host Hearthcoil?'],
+  [
+    'hearthcoil-game',
+    'Wie viele Spieler können Hearthcoil über das Netzwerk spielen?',
+  ],
 ] as const;
 
 /** Questions for a count the cited fact does not state, though it holds other numbers. */
@@ -269,6 +324,7 @@ const BOUND = [
     'tutto-online-compatibility',
     'Wie viele Integrationstests bestand der neue Client?',
   ],
+  ...CONDITION_CONTROLS,
 ] as const;
 
 describe('a number binds to the thing counted', () => {
@@ -411,6 +467,32 @@ describe('every reviewed amount is well formed', () => {
         expect(numbers.every(Number.isFinite)).toBe(true);
         expect(unit.length).toBeGreaterThan(0);
         expect(unit.every((word) => word === normalize(word))).toBe(true);
+      }
+    },
+  );
+
+  it('records the experiment conditions of the two benchmarked facts', () => {
+    const conditions = (id: string) =>
+      facts
+        .find((fact) => fact.id === id)!
+        .amounts!.map((amount) => amount.conditions);
+    expect(conditions('tutto-online-compatibility')).toEqual([
+      { client: 'new', server: 'old' },
+    ]);
+    expect(conditions('spotify-compare-performance')).toEqual([
+      { cache: 'warm' },
+      { cache: 'warm' },
+    ]);
+  });
+
+  it.each(withAmounts.map((fact) => [fact.id, fact] as const))(
+    '%s only records conditions of the closed set',
+    (_id, fact) => {
+      for (const { conditions = {} } of fact.amounts!) {
+        for (const [key, value] of Object.entries(conditions)) {
+          expect(Object.keys(CONDITIONS)).toContain(key);
+          expect(Object.keys(CONDITIONS[key as ConditionKey])).toContain(value);
+        }
       }
     },
   );
@@ -622,6 +704,38 @@ describe('a number binds to the thing counted, through the gateway', () => {
       await open({ select: pickFact(id) });
       const { body } = await ask({ locale, question, history: [] });
       expect(body.status).toBe('partial');
+      expect(body.claims.map(({ id }) => id)).toContain(id);
+    },
+  );
+
+  it.each([
+    ['en', CONDITION_NEGATIVES[0]],
+    ['de', CONDITION_NEGATIVES[1]],
+    ['en', CONDITION_NEGATIVES[2]],
+    ['de', CONDITION_NEGATIVES[3]],
+  ] as const)(
+    '%s: a count recorded under other conditions keeps the fact as partial',
+    async (locale, [id, question]) => {
+      await open({ select: pickFact(id) });
+      const { body } = await ask({ locale, question, history: [] });
+      expect(body.status).toBe('partial');
+      expect(body.claims.map(({ id }) => id)).toContain(id);
+    },
+  );
+
+  it.each([
+    ['en', CONDITION_CONTROLS[0]],
+    ['de', CONDITION_CONTROLS[1]],
+    ['en', CONDITION_CONTROLS[2]],
+    ['de', CONDITION_CONTROLS[3]],
+    ['en', CONDITION_CONTROLS[4]],
+    ['de', CONDITION_CONTROLS[5]],
+  ] as const)(
+    '%s: a count asked under its recorded conditions is answered',
+    async (locale, [id, question]) => {
+      await open({ select: pickFact(id) });
+      const { body } = await ask({ locale, question, history: [] });
+      expect(body.status).toBe('answer');
       expect(body.claims.map(({ id }) => id)).toContain(id);
     },
   );
@@ -863,6 +977,67 @@ describe('textBindsCount', () => {
     [
       'How many players can play online?',
       'Up to 4 players can play online.',
+      true,
+    ],
+    [
+      'How many integration tests passed for Tutto network protocol?',
+      'The new client passed seven integration tests over the network protocol.',
+      true,
+    ],
+    [
+      'Wie viele Integrationstests hat das Netzwerkprotokoll bestanden?',
+      'Der neue Client bestand sieben Integrationstests über das Netzwerkprotokoll.',
+      true,
+    ],
+    [
+      'How many online players does the network protocol allow?',
+      'The new client passed seven integration tests over the network protocol.',
+      false,
+    ],
+    [
+      'How many integration tests did the old client pass against the new server?',
+      'The new client passed seven integration tests against the old server.',
+      false,
+    ],
+    [
+      'How many integration tests did the new client pass against the old server?',
+      'The new client passed seven integration tests against the old server.',
+      true,
+    ],
+    [
+      'How many integration tests passed?',
+      'The new client passed seven integration tests against the old server.',
+      true,
+    ],
+    [
+      'Wie viele Integrationstests bestand der alte Client gegen den neuen Server?',
+      'Der neue Client bestand sieben Integrationstests gegen den alten Server.',
+      false,
+    ],
+    [
+      'Wie viele Integrationstests bestand der neue Client gegen den alten Server?',
+      'Der neue Client bestand sieben Integrationstests gegen den alten Server.',
+      true,
+    ],
+    [
+      'How much faster is it with a cold cache?',
+      'A warm benchmark was 31 percent faster.',
+      false,
+    ],
+    [
+      'How much faster is it with a warm cache?',
+      'A warm benchmark was 31 percent faster.',
+      true,
+    ],
+    ['How much faster is it?', 'A warm benchmark was 31 percent faster.', true],
+    [
+      'Wie viel schneller ist es bei kaltem Cache?',
+      'Im warmen Benchmark war es 31 Prozent schneller.',
+      false,
+    ],
+    [
+      'Wie viel schneller ist es bei warmem Cache?',
+      'Im warmen Benchmark war es 31 Prozent schneller.',
       true,
     ],
   ])('"%s" in "%s" is bound: %s', (question, text, expected) => {

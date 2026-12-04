@@ -1548,12 +1548,14 @@
         {
           "count": 3,
           "unit": ["user", "users", "nutzer", "benutzer"],
-          "metric": "benchmark-users"
+          "metric": "benchmark-users",
+          "conditions": { "cache": "warm" }
         },
         {
           "count": [31, 68],
           "unit": ["percent", "prozent", "faster", "schneller"],
-          "metric": "speedup"
+          "metric": "speedup",
+          "conditions": { "cache": "warm" }
         }
       ],
       "sourceId": "spotify-compare-pr",
@@ -1632,7 +1634,8 @@
             "integrationstest",
             "integrationstests"
           ],
-          "metric": "tests-passed"
+          "metric": "tests-passed",
+          "conditions": { "client": "new", "server": "old" }
         }
       ],
       "sourceId": "tutto-compatibility-pr",

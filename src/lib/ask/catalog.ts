@@ -1,5 +1,6 @@
 import data from '../../data/ask/facts.json' with { type: 'json' };
 import type { Locale } from '../../i18n';
+import type { Conditions } from './conditions';
 import type { MetricId } from './metrics';
 
 export type SourceId = keyof typeof data.sources;
@@ -14,6 +15,8 @@ export interface Amount {
   count: number | readonly [number, number];
   unit: readonly string[];
   metric: MetricId;
+  /** The experiment conditions the number was recorded under (client, server, cache). */
+  conditions?: Conditions;
 }
 export interface Fact {
   id: string;

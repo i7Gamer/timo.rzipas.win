@@ -87,10 +87,36 @@ function resolveNegation(text: string) {
   );
 }
 
-/** The metrics whose cue words appear in `text` (normalized). */
-function cued(text: string) {
+/** Nouns a count of tests is stated with; such a count is never of players. */
+const TEST_NOUN = /^(?:\w*tests?|cases?|checks?)$/;
+/** "how many <noun>": the words right after the question word name what is counted. */
+const COUNTED_WORDS = /\b(?:how (?:many|much)|wie ?viel\w*)((?: \w+){1,2})/;
+/** Words a count of tests may be asked with, taken from the phrase "how many …". */
+export const COUNTED_WINDOW = 2;
+
+/** Whether the counted thing is tests: network or online then never make it a player count. */
+function countsTests(text: string, counted?: string) {
+  const phrase = counted ?? COUNTED_WORDS.exec(text)?.[1] ?? '';
+  return phrase
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, COUNTED_WINDOW)
+    .some((word) => TEST_NOUN.test(word));
+}
+
+/**
+ * The metrics whose cue words appear in `text` (normalized). The counted
+ * thing is classified first: network, online and couch cues refine a player
+ * count only and never turn a test count into one.
+ */
+function cued(text: string, counted?: string) {
   const resolved = resolveNegation(text);
-  const found = METRIC_IDS.filter((id) => METRICS[id].cues.test(resolved));
+  const tests = countsTests(resolved, counted);
+  const found = METRIC_IDS.filter(
+    (id) =>
+      METRICS[id].cues.test(resolved) &&
+      !(tests && (id === 'online-capacity' || id === 'local-capacity')),
+  );
   // An explicit "online" is no couch play, and "together" alone does not say so
   return found.includes('online-capacity') && !LOCAL_EXPLICIT.test(resolved)
     ? found.filter((id) => id !== 'local-capacity')
@@ -98,11 +124,14 @@ function cued(text: string) {
 }
 
 /** The metrics a normalized question asks for; none for a plain question. */
-export const askedMetrics = cued;
+export const askedMetrics = (text: string) => cued(text);
 
-/** The metrics a page text states, by its cue words. */
-export function textMetrics(text: string) {
-  return cued(normalize(text));
+/**
+ * The metrics a page text states, by its cue words. `counted` is the noun the
+ * text counts when it is known (the words after a bound number).
+ */
+export function textMetrics(text: string, counted?: string) {
+  return cued(normalize(text), counted);
 }
 
 /**

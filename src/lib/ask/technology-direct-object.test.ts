@@ -109,6 +109,11 @@ describe('technology as a direct object through the gateway', () => {
     [PYTHON, 'de', 'Wurde Rust für SpotifyTracker eingesetzt?'],
     [PYTHON, 'de', 'Ist SpotifyTracker in Rust geschrieben?'],
     [PYTHON, 'de', 'Ist SpotifyTracker Rust-basiert?'],
+    [PYTHON, 'en', "Is Rust part of SpotifyTracker's stack?"],
+    [PYTHON, 'de', 'Gehört Rust zum Stack von SpotifyTracker?'],
+    [PYTHON, 'en', 'Does SpotifyTracker use Flask-Security?'],
+    [PYTHON, 'en', 'Does SpotifyTracker depend on Go?'],
+    [PYTHON, 'de', 'Läuft SpotifyTracker auf Rust?'],
     [JAVA, 'en', 'Did Timo use Java Swing at Abacus?'],
     [JAVA, 'de', 'Hat Timo bei Abacus Java Swing benutzt?'],
   ] as const)(
@@ -122,6 +127,8 @@ describe('technology as a direct object through the gateway', () => {
   );
 
   it.each([
+    [PYTHON, 'en', "Is Flask part of SpotifyTracker's stack?"],
+    [PYTHON, 'de', 'Gehört Flask zum Stack von SpotifyTracker?'],
     [PYTHON, 'en', 'Was Python used for SpotifyTracker?'],
     [PYTHON, 'de', 'Wurde Python für SpotifyTracker verwendet?'],
     [PYTHON, 'de', 'Ist SpotifyTracker in Python geschrieben?'],

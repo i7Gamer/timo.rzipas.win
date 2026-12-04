@@ -51,9 +51,14 @@ In another window, pull the pinned model once and start the gateway.
 
 ```powershell
 $env:OLLAMA_HOST = '127.0.0.1:11435'
+$env:ASK_MODEL_RUNTIME = 'ollama'
 ollama pull qwen3:1.7b
 node services/ask/server.ts
 ```
+
+`ASK_MODEL_RUNTIME=ollama` is required here: without it the gateway (and
+`evaluate.ts --lexical` or the gateway mode) uses the default `llama-server`
+runtime and stops asking for `ASK_LLAMA_URL`.
 
 Start the two previews in separate windows.
 
@@ -230,7 +235,9 @@ Flags: `--index` (retrieval only), `--lexical` (no ranker), `--original`,
 `--release` certifies: it runs the pinned suites (dev-questions 120, held-out 48,
 original 32, paraphrases 8; `tests/ask/release-suites.ts`) in one gateway run
 and fails on a missing, extra or trimmed suite, a missing or repeated question,
-unreported or malformed selector/ranker counts or durations, or no latency
+unreported or malformed selector/ranker counts or durations, a combined
+`X-Ask-Model-Calls` count that is missing or differs from selector plus ranker,
+or no latency
 sample. A row with zero selector calls (a local or CV answer) is fine. It takes
 no other suite, mode or `--questions` flag, and prints `RELEASE thresholds
 passed` on success. Every other run prints `DIAGNOSTIC run, not a release
@@ -415,7 +422,8 @@ node tests/ask/evaluate.ts --rank-port 4515
 Remove-Item Env:ASK_GRANITE
 ```
 
-`--index` needs no inference service. `--lexical` uses the pinned Ollama model
+`--index` needs no inference service and no runtime variable (it runs in a clean
+shell; the model clients load only in the modes that call a model). `--lexical` uses the pinned Ollama model
 with lexical retrieval. Start Granite with its default port 4515, then run the
 final command with `ASK_GRANITE=local`; it checks real fixture requests through
 the gateway. The worker loads and embeds the pinned model before binding, so a

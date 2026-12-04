@@ -31,6 +31,8 @@ export interface ScoreRow {
   selectorCalls: number | null;
   /** Ranker calls, counted apart from the selector's; null when not reported. */
   rankerCalls: number | null;
+  /** The gateway's combined model-call count; must equal selector + ranker. */
+  modelCalls?: number | null;
 }
 
 /** A suite a release has to run, with the question keys it must contain. */
@@ -266,6 +268,16 @@ export function releaseFailures(
     ({ selectorCalls }) => !isCount(selectorCalls),
   );
   const badRanker = rows.filter(({ rankerCalls }) => !isCount(rankerCalls));
+  const badCombined = rows.filter(
+    ({ modelCalls }) => modelCalls === undefined || !isCount(modelCalls),
+  );
+  const unreconciled = rows.filter(
+    (next) =>
+      isCount(next.modelCalls ?? null) &&
+      isCount(next.selectorCalls) &&
+      isCount(next.rankerCalls) &&
+      next.modelCalls !== next.selectorCalls! + next.rankerCalls!,
+  );
   const badTime = rows.filter(({ ms }) => !isDuration(ms));
   if (badSelector.length)
     failures.push(
@@ -274,6 +286,14 @@ export function releaseFailures(
   if (badRanker.length)
     failures.push(
       `${badRanker.length} question(s) with unreported or malformed ranker calls`,
+    );
+  if (badCombined.length)
+    failures.push(
+      `${badCombined.length} question(s) with an unreported or malformed combined model-call count`,
+    );
+  if (unreconciled.length)
+    failures.push(
+      `${unreconciled.length} question(s) whose combined model-call count does not match the selector and ranker split: ${listed(unreconciled.map((next) => next.question))}`,
     );
   if (badTime.length)
     failures.push(

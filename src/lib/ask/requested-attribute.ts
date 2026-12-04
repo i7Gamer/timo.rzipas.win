@@ -1,7 +1,9 @@
 import { facts, normalize, sources, type Fact } from './catalog.ts';
+import { conditionsMatch, namedConditions } from './conditions.ts';
 import {
   answersMetric,
   askedMetrics,
+  COUNTED_WINDOW,
   isPlain,
   textMetrics,
 } from './metrics.ts';
@@ -594,8 +596,9 @@ export function textBindsCount(terms: string, text: string) {
       next < 0 ? words.length : next,
       index + 2 + Math.max(at, 0) + METRIC_CUE_WINDOW,
     );
+    const counted = following.slice(0, COUNTED_WINDOW).join(' ');
     const stated = (from: number, to: number) =>
-      textMetrics(words.slice(from, to).join(' '));
+      textMetrics(words.slice(from, to).join(' '), counted);
     // A cue after the noun belongs to this count; one before it only if none follows.
     const after = stated(index + 1, end);
     const near = after.length ? after : stated(start, index);
@@ -605,7 +608,14 @@ export function textBindsCount(terms: string, text: string) {
     const adds = near.every(
       (metric) => asked.includes(metric) || isPlain(metric),
     );
-    if (asksIt && adds) counts.add(value);
+    // Nor may it be recorded under other conditions than the question names.
+    const underConditions = conditionsMatch(
+      namedConditions(terms),
+      namedConditions(
+        words.slice(previous + 1, next < 0 ? words.length : next).join(' '),
+      ),
+    );
+    if (asksIt && adds && underConditions) counts.add(value);
   });
   return counts.size === 1;
 }
@@ -626,6 +636,7 @@ export function statesRequestedAmount(
   const nouns = priced ? [] : countedNouns(terms);
   if (!priced && !nouns.length) return false;
   const asked = askedMetrics(terms);
+  const conditions = namedConditions(terms);
   const counted = catalogue
     .filter(({ id }) => ids.includes(id))
     .flatMap(({ amounts = [] }) => amounts)
@@ -635,7 +646,9 @@ export function statesRequestedAmount(
           ? PRICE_UNITS.test(word)
           : nouns.some((noun) => sameWord(noun, word)),
       ),
-    );
+    )
+    // A condition the question names must be the one the amount records.
+    .filter((amount) => conditionsMatch(conditions, amount.conditions));
   // Every relation the question names must be one a cited amount records.
   if (!asked.every((metric) => counted.some((it) => it.metric === metric)))
     return false;

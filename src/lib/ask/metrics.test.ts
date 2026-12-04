@@ -32,6 +32,20 @@ describe('askedMetrics', () => {
       'How many online and couch players?',
       ['local-capacity', 'online-capacity'],
     ],
+    // The counted noun decides: network and online refine a player count only
+    [
+      'How many integration tests passed for Tutto’s network protocol?',
+      ['tests-passed'],
+    ],
+    [
+      'Wie viele Integrationstests hat das Netzwerkprotokoll bestanden?',
+      ['tests-passed'],
+    ],
+    ['How many tests pass over the network?', ['tests-passed']],
+    [
+      'How many online players does the network protocol allow?',
+      ['online-capacity'],
+    ],
     ['How many cats does Timo have?', []],
     ['How many projects does the CV list?', []],
   ])('"%s" asks %j', (question, metrics) => {
@@ -45,6 +59,15 @@ describe('textMetrics', () => {
       expect.arrayContaining(['tests-passed', 'tests-failed']),
     );
     expect(textMetrics('Timo has three cats')).toEqual([]);
+  });
+
+  it('keeps a network cue off a counted test', () => {
+    const text = 'seven tests passed over the network';
+    expect(textMetrics(text)).toContain('online-capacity');
+    expect(textMetrics(text, 'tests')).toEqual(['tests-passed']);
+    expect(textMetrics('four players play online', 'players')).toContain(
+      'online-capacity',
+    );
   });
 });
 

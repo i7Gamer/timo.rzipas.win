@@ -56,6 +56,23 @@ export const TECHNOLOGIES: readonly Technology[] = [
   tech('Flask-Login', ['Flask Login']),
   tech('Flask-RESTX', ['Flask RESTX']),
   tech('Flask-SQLAlchemy', ['Flask SQLAlchemy']),
+  tech('Flask-Security', ['Flask Security']),
+  tech('Flask-WTF', ['Flask WTF']),
+  tech('Flask-CORS', ['Flask CORS']),
+  tech('Flask-Migrate', ['Flask Migrate']),
+  tech('Werkzeug'),
+  tech('Jinja', ['Jinja2']),
+  tech('Gunicorn'),
+  tech('Celery'),
+  tech('Pydantic'),
+  tech('Pandas'),
+  tech('NumPy'),
+  tech('Bootstrap'),
+  tech('Tailwind', ['Tailwind CSS']),
+  tech('Playwright'),
+  tech('Selenium'),
+  tech('Vitest'),
+  tech('Jest'),
   tech('SQLAlchemy'),
   tech('Django'),
   tech('FastAPI'),
@@ -136,6 +153,19 @@ const USAGE_AFTER = new Set(
     'gebaut entwickelt umgesetzt basiert basierend'
   ).split(' '),
 );
+/**
+ * Words that make the whole question one about a project's technology
+ * ("part of the stack", "depends on", "requires", "läuft auf"): any
+ * capitalised ambiguous name in it is then a technology, wherever it stands.
+ */
+const STACK_QUESTION = new Set(
+  (
+    'stack stacks techstack dependency dependencies depend depends require ' +
+    'requires required include includes run runs running powered ' +
+    'abhängigkeit abhängigkeiten abhaengigkeit abhaengigkeiten hängt haengt ' +
+    'benötigt braucht enthält läuft laeuft'
+  ).split(' '),
+);
 /** How many words on either side of a name can carry its usage context. */
 const USAGE_WINDOW = 4;
 /** The words after a name that mark it as a technology ("Go code", "Rust-Projekte"). */
@@ -193,6 +223,13 @@ function inTechnologyContext(
   sure: readonly Hit[],
 ) {
   const before = question.slice(0, start);
+  // A capital at a sentence start says nothing ("Go ahead"), so it needs more.
+  const startsSentence = !/[^\s.!?]\s*$/.test(before);
+  if (
+    !startsSentence &&
+    wordsOf(question).some((word) => STACK_QUESTION.has(word))
+  )
+    return true;
   const left = wordsOf(before).slice(-USAGE_WINDOW);
   const right = wordsOf(question.slice(end)).slice(0, USAGE_WINDOW);
   if (

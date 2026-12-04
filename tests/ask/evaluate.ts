@@ -43,20 +43,12 @@ import {
   localPorts,
   LOOPBACK,
 } from '../../services/ask/local-profile.ts';
-import {
-  selectWithOllama,
-  setOllamaCallListener,
-  type OllamaCall,
-} from '../../services/ask/ollama.ts';
+import type { OllamaCall } from '../../services/ask/ollama.ts';
 import {
   askModel,
   prepareQuestion,
   selectorCandidates,
 } from '../../services/ask/selection.ts';
-import {
-  createGateway,
-  MODEL_CALLS_HEADER,
-} from '../../services/ask/server.ts';
 import {
   approvedAnswers,
   approvedExpectation,
@@ -104,6 +96,16 @@ const mode = has('--index')
     ? 'lexical'
     : 'gateway';
 const rankerUrl = parseRankerUrl(process.env.ASK_RANKER_URL);
+// The model clients read ASK_MODEL_RUNTIME and its settings when first
+// imported, so only the modes that call a model import them: --index runs in
+// a clean shell, a real gateway or --lexical still requires its settings.
+const model =
+  mode === 'index'
+    ? undefined
+    : {
+        ...(await import('../../services/ask/ollama.ts')),
+        ...(await import('../../services/ask/server.ts')),
+      };
 if (mode === 'gateway' && !graniteLocal && !rankerUrl)
   throw new Error(
     'Set ASK_GRANITE=local to exercise the native gateway and Granite fallback',
@@ -235,6 +237,7 @@ async function runGateway(
   history: ReturnType<typeof historyTurns>,
 ) {
   let selectorEvidenceIds: string[] = [];
+  const { createGateway, selectWithOllama } = model!;
   const server = createGateway({
     rank: rankWithGranite,
     select: (...args) => {
@@ -280,14 +283,15 @@ async function runGateway(
             reply.setEncoding('utf8');
             let text = '';
             for await (const chunk of reply) text += chunk;
-            const reported = Number(
-              reply.headers[MODEL_CALLS_HEADER.toLowerCase()],
-            );
+            const reported =
+              reply.headers[model!.MODEL_CALLS_HEADER.toLowerCase()];
             const counts = gatewayCalls(reply.headers);
             resolve({
               status: reply.statusCode ?? 0,
               body: JSON.parse(text),
-              reportedCalls: Number.isInteger(reported) ? reported : null,
+              reportedCalls: /^[0-9]+$/.test(String(reported))
+                ? Number(reported)
+                : null,
               selectorCalls: counts.selector,
               rankerCalls: counts.ranker,
             });
@@ -325,8 +329,9 @@ for (const fixture of fixtures) {
   let selectorEvidenceIds: string[] = [];
   let selectorCalls: number | null = 0;
   let rankerCalls: number | null = 0;
+  let modelCalls: number | null | undefined;
   const ollamaCalls: OllamaCall[] = [];
-  setOllamaCallListener((call) => ollamaCalls.push(call));
+  model?.setOllamaCallListener((call) => ollamaCalls.push(call));
   const start = performance.now();
   let ms;
   if (mode === 'gateway') {
@@ -335,6 +340,7 @@ for (const fixture of fixtures) {
     ms = response.ms;
     rankerCalls = response.rankerCalls;
     selectorCalls = response.selectorCalls;
+    modelCalls = response.reportedCalls;
     selectorEvidenceIds = response.selectorEvidenceIds;
     actual =
       httpStatus === 200
@@ -348,7 +354,7 @@ for (const fixture of fixtures) {
       selectorEvidenceIds = offered.map(({ id }) => id);
       selectorCalls = 1;
       actual = await askModel(
-        selectWithOllama,
+        model!.selectWithOllama,
         question,
         locale,
         offered,
@@ -359,7 +365,7 @@ for (const fixture of fixtures) {
     }
     ms = performance.now() - start;
   }
-  setOllamaCallListener(undefined);
+  model?.setOllamaCallListener(undefined);
   if (actual) assert.ok(validateResult(actual, locale, corpusVersion));
   const ids = actual?.claims.map(({ id }) => id) ?? [];
   const matchingIds = fixture.acceptableIds.find(
@@ -383,6 +389,7 @@ for (const fixture of fixtures) {
     ...(fixture.history ? { history: fixture.history } : {}),
     selectorCalls,
     rankerCalls,
+    ...(modelCalls === undefined ? {} : { modelCalls }),
     ollamaCalls,
     expectedStatus: fixture.status,
     expectedMode: fixture.expectedMode,
