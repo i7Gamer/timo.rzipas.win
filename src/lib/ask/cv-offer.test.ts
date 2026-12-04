@@ -954,3 +954,167 @@ describe('round 15: the chat answers the follow-ups locally', () => {
     },
   );
 });
+
+// Round 16: an edition slot is a language NAME (EN/DE table), never "any word
+// after in/auf".
+describe('round 16: only language names are edition slots', () => {
+  it.each([
+    ['Can I view the English CV in my browser?', EN, [EN, DE]],
+    ['Kann ich den deutschen Lebenslauf auf meinem Handy lesen?', DE, [DE, EN]],
+    ['Send me the CV in PDF', EN, [EN, DE]],
+    ['Send me the CV in the evening', EN, [EN, DE]],
+    ['Schick mir den Lebenslauf auf Papier', DE, [DE, EN]],
+    ['Schick mir den Lebenslauf in Kürze', DE, [DE, EN]],
+    ['Can I read the German CV on my phone?', EN, [DE, EN]],
+  ] as const)(
+    '%s offers the files with no notice',
+    (question, page, documents) => {
+      expect(cvRequest(question, page)).toEqual({ documents });
+    },
+  );
+
+  it.each([
+    ['Can I have the Nepali CV?', EN, [EN, DE]],
+    ['Send me the Nepali version of your resume', DE, [DE, EN]],
+    ['Send me the CV in Nepali', EN, [EN, DE]],
+    ['Kann ich den nepalesischen Lebenslauf haben?', DE, [DE, EN]],
+    ['Schick mir den Lebenslauf auf Nepalesisch', EN, [EN, DE]],
+    ['Send me the CV in Haitian Creole', EN, [EN, DE]],
+    ['Send me the CV in Māori', EN, [EN, DE]],
+    ['Send me the Swiss German CV', DE, [DE, EN]],
+  ] as const)(
+    '%s offers the files with the notice',
+    (question, page, documents) => {
+      expect(cvRequest(question, page)).toEqual({
+        documents,
+        unavailable: true,
+      });
+    },
+  );
+
+  it.each([
+    ['Could you send me the Nepali one?', EN, [EN, DE]],
+    ['The Nepali one, please', DE, [DE, EN]],
+    ['Kannst du mir den nepalesischen schicken?', DE, [DE, EN]],
+    ['Den nepalesischen bitte', EN, [EN, DE]],
+  ] as const)(
+    'after an offer, "%s" is a request with the notice',
+    (question, page, documents) => {
+      const plan = planQuestion(question, page, true);
+      expect(plan.action).toBe('document');
+      expect(plan.documents).toEqual(documents);
+      expect(plan.unavailable).toBe(true);
+      expect(planQuestion(question, page, false).documents).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ['Could you send it in my browser?', EN],
+    ['Auf meinem Handy bitte', DE],
+    ['In the evening, please', EN],
+  ] as const)('after an offer, "%s" is no edition', (question, page) => {
+    expect(planQuestion(question, page, true).documents).toBeUndefined();
+  });
+
+  it.each([
+    [
+      'index',
+      'Send me the CV',
+      'Could you send me the Nepali one?',
+      EN,
+      [EN, DE],
+    ],
+    [
+      'local',
+      'Send me the CV',
+      'Could you send me the Nepali one?',
+      EN,
+      [EN, DE],
+    ],
+    [
+      'index',
+      'Lebenslauf bitte',
+      'Kannst du mir den nepalesischen schicken?',
+      DE,
+      [DE, EN],
+    ],
+    ['local', 'Lebenslauf bitte', 'Den nepalesischen bitte', DE, [DE, EN]],
+    ['index', 'Send me the CV', 'Can I have the Nepali CV?', EN, [EN, DE]],
+    [
+      'local',
+      'Lebenslauf bitte',
+      'Kann ich den nepalesischen Lebenslauf haben?',
+      DE,
+      [DE, EN],
+    ],
+  ] as const)(
+    '%s: after "%s", "%s" links both files with the notice, no gateway',
+    async (mode, first, question, page, documents) => {
+      const { window, ask, gateway, contentLoads } = chat(page, mode);
+      try {
+        await ask(first);
+        const reply = await ask(question);
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(reply.text.endsWith(ONLY_EN_DE[page])).toBe(true);
+        expect(reply.text).not.toContain('Offline.');
+        expect(gateway).toEqual([]);
+        expect(contentLoads).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each([
+    ['index', 'Can I view the English CV in my browser?', EN, [EN, DE]],
+    [
+      'local',
+      'Kann ich den deutschen Lebenslauf auf meinem Handy lesen?',
+      DE,
+      [DE, EN],
+    ],
+    ['local', 'Send me the CV in PDF', EN, [EN, DE]],
+  ] as const)(
+    '%s: "%s" shows the links and no notice, no gateway',
+    async (mode, question, page, documents) => {
+      const { window, ask, gateway, contentLoads } = chat(page, mode);
+      try {
+        const reply = await ask(question);
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(reply.text).not.toContain(ONLY_EN_DE[page]);
+        expect(gateway).toEqual([]);
+        expect(contentLoads).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each([
+    ['index', 'Can I have the Nepali CV?', EN],
+    ['local', 'Kann ich den nepalesischen Lebenslauf haben?', DE],
+  ] as const)(
+    '%s: first turn "%s" shows the notice',
+    async (mode, question, page) => {
+      const { window, ask, gateway } = chat(page, mode);
+      try {
+        const reply = await ask(question);
+        expect(reply.text.endsWith(ONLY_EN_DE[page])).toBe(true);
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it('control: with no offer, "the Nepali one" shows no files', async () => {
+    const { window, ask } = chat(EN, 'local');
+    try {
+      expect((await ask('Could you send me the Nepali one?')).hrefs).toEqual(
+        [],
+      );
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+});

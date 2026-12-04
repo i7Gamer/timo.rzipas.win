@@ -9,7 +9,11 @@ import { createGateway } from '../../../services/ask/server';
 import type { Locale } from '../../i18n';
 import { facts, normalize } from './catalog';
 import { coversRequest } from './evidence-rule';
-import { namesUnrecordedAge, namesUnstatedAmount } from './requested-attribute';
+import {
+  namesUnrecordedAge,
+  namesUnstatedAmount,
+  statesRequestedAmount,
+} from './requested-attribute';
 import { findSiteContent, parseSiteContent } from './site-content';
 
 const MODES = ['tutto-modes'];
@@ -163,14 +167,175 @@ describe('a quantity the evidence does not state', () => {
       namesUnstatedAmount(normalize('How many rooms are there?'), MODES),
     ).toBe(true);
   });
+});
 
-  it('stays covered when a fact states a number', () => {
+/** Questions for a count the cited fact does not state, though it holds other numbers. */
+const UNBOUND = [
+  ['early-stadler', 'How many reports did Timo write at Stadler?'],
+  ['early-stadler', 'Wie viele Berichte hat Timo bei Stadler geschrieben?'],
+  ['early-stadler', 'How many people did Timo work with at Stadler?'],
+  ['early-stadler', 'Mit wie vielen Kollegen hat Timo bei Stadler gearbeitet?'],
+  ['early-stadler', 'How many years did Timo intern at Stadler?'],
+  [
+    'hearthcoil-contribution',
+    'How many combat movements did Timo film for Hearthcoil?',
+  ],
+  [
+    'hearthcoil-contribution',
+    'Wie viele Kampfbewegungen hat Timo für Hearthcoil gefilmt?',
+  ],
+  ['hearthcoil-contribution', 'How many are there?'],
+  ['hearthcoil-contribution', 'How many?'],
+  ['myspeed-targets', 'How many test targets does MySpeed support?'],
+  ['hearthcoil-release-plan', 'How much does Hearthcoil cost?'],
+] as const;
+
+/** Counts a reviewed amount binds to the noun the question counts. */
+const BOUND = [
+  [
+    'spotify-reconciliation-example',
+    'How many real repeat listens must survive in the regression test?',
+  ],
+  [
+    'spotify-reconciliation-example',
+    'Wie viele echte Wiederholungen bleiben im Regressionstest erhalten?',
+  ],
+  [
+    'hearthcoil-contribution',
+    'From how many angles did he film those movements?',
+  ],
+  [
+    'hearthcoil-contribution',
+    'Aus wie vielen Blickwinkeln hat er sie gefilmt?',
+  ],
+  ['cv-projects', 'How many projects does the CV list?'],
+  ['cv-projects', 'Wie viele Projekte listet der Lebenslauf?'],
+  ['hearthcoil-game', 'How many players can play Hearthcoil?'],
+  ['hearthcoil-game', 'Wie viele Spieler können Hearthcoil spielen?'],
+  ['about.cats', 'How many cats does Timo have?'],
+  ['about.cats', 'Wie viele Katzen hat Timo?'],
+  [
+    'tutto-online-compatibility',
+    'How many integration tests did the new client pass?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Integrationstests bestand der neue Client?',
+  ],
+] as const;
+
+describe('a number binds to the thing counted', () => {
+  it.each(UNBOUND)('%s does not cover "%s"', (id, question) => {
+    expect(coversRequest(question, [id])).toBe(false);
+  });
+
+  it.each(BOUND)('%s covers "%s"', (id, question) => {
+    expect(coversRequest(question, [id])).toBe(true);
+  });
+
+  it.each([
+    ['early-stadler', 'In which years did Timo intern at Stadler?'],
+    ['early-stadler', 'In welchen Jahren war Timo Praktikant bei Stadler?'],
+    ['early-stadler', 'When did Timo work at Stadler as an intern?'],
+  ])('%s documents the dates asked in "%s"', (id, question) => {
+    expect(coversRequest(question, [id])).toBe(true);
+  });
+
+  it('never lets a year, version or ratio answer a count', () => {
+    const years = { id: 'x', answer: { en: 'In 2011.', de: 'Im Jahr 2011.' } };
     expect(
-      coversRequest('How many years has Timo worked at Stadler?', [
-        'early-stadler',
-      ]),
+      statesRequestedAmount('how many years', ['x'], [years] as never),
+    ).toBe(false);
+  });
+
+  it('is not complete when two cited facts count the same noun differently', () => {
+    const catalogue = [
+      { id: 'a', amounts: [{ count: 2, unit: ['cat', 'cats'] }] },
+      { id: 'b', amounts: [{ count: 3, unit: ['cat', 'cats'] }] },
+    ];
+    expect(
+      statesRequestedAmount('how many cats', ['a', 'b'], catalogue as never),
+    ).toBe(false);
+    expect(
+      statesRequestedAmount('how many cats', ['a'], catalogue as never),
     ).toBe(true);
   });
+
+  it('prices need an amount in a price unit', () => {
+    const catalogue = [
+      { id: 'p', amounts: [{ count: 9, unit: ['euro', 'price', 'preis'] }] },
+      { id: 'q', amounts: [{ count: 9, unit: ['cats'] }] },
+    ];
+    expect(
+      statesRequestedAmount('how much does it cost', ['p'], catalogue as never),
+    ).toBe(true);
+    expect(
+      statesRequestedAmount(
+        'wie hoch ist der preis',
+        ['p'],
+        catalogue as never,
+      ),
+    ).toBe(true);
+    expect(
+      statesRequestedAmount('how much does it cost', ['q'], catalogue as never),
+    ).toBe(false);
+  });
+});
+
+/** How the reviewed answers spell a count out, in both languages. */
+const SPELLED: Record<number, string> = {
+  1: 'one|ein',
+  2: 'two|zwei',
+  3: 'three|drei',
+  4: 'four|vier',
+  7: 'seven|sieben',
+};
+
+describe('every reviewed amount is well formed', () => {
+  const withAmounts = facts.filter(({ amounts }) => amounts);
+
+  it('has amounts on facts that state a count', () => {
+    expect(withAmounts.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([
+        'spotify-reconciliation-example',
+        'hearthcoil-contribution',
+        'cv-projects',
+        'about.cats',
+      ]),
+    );
+  });
+
+  it.each(withAmounts.map((fact) => [fact.id, fact] as const))(
+    '%s has a number and a lowercase unit',
+    (_id, fact) => {
+      for (const { count, unit } of fact.amounts!) {
+        const numbers = Array.isArray(count) ? count : [count];
+        expect(numbers.length).toBeGreaterThan(0);
+        expect(numbers.every(Number.isFinite)).toBe(true);
+        expect(unit.length).toBeGreaterThan(0);
+        expect(unit.every((word) => word === normalize(word))).toBe(true);
+      }
+    },
+  );
+
+  it.each(withAmounts.map((fact) => [fact.id, fact] as const))(
+    '%s states each reviewed count in its answers',
+    (_id, fact) => {
+      for (const { count } of fact.amounts!) {
+        const numbers = Array.isArray(count) ? count : [count];
+        for (const locale of ['en', 'de'] as const) {
+          const text = normalize(fact.answer[locale]);
+          expect(
+            numbers.some((number) =>
+              new RegExp(
+                `\\b(?:${number}|${SPELLED[number] ?? number})\\b`,
+              ).test(text),
+            ),
+          ).toBe(true);
+        }
+      }
+    },
+  );
 });
 
 let gateway: Server | undefined;
@@ -296,16 +461,100 @@ describe('through the gateway', () => {
   );
 });
 
+/** Selects the given fact whenever it is offered. */
+const pickFact =
+  (id: string) => async (_q: string, _l: string, candidates: typeof facts) => {
+    const slot = candidates.findIndex((fact) => fact.id === id);
+    return slot < 0
+      ? { status: 'unknown', slots: [] }
+      : { status: 'answer', slots: [slot + 1] };
+  };
+
+const STADLER_TURN = {
+  en: {
+    question: 'What did Timo do at Stadler in 2011?',
+    answer: facts.find(({ id }) => id === 'early-stadler')!.answer.en,
+    claimIds: ['early-stadler'],
+  },
+  de: {
+    question: 'Was machte Timo 2011 bei Stadler?',
+    answer: facts.find(({ id }) => id === 'early-stadler')!.answer.de,
+    claimIds: ['early-stadler'],
+  },
+} as const;
+
+describe('a number binds to the thing counted, through the gateway', () => {
+  it.each([
+    ['en', 'early-stadler', 'How many reports did Timo write at Stadler?'],
+    [
+      'de',
+      'early-stadler',
+      'Wie viele Berichte hat Timo bei Stadler geschrieben?',
+    ],
+    [
+      'en',
+      'hearthcoil-contribution',
+      'How many combat movements did Timo film for Hearthcoil?',
+    ],
+  ] as const)(
+    '%s: "%s" %s is partial, never complete',
+    async (locale, id, question) => {
+      await open({ select: pickFact(id) });
+      const { body } = await ask({ locale, question, history: [] });
+      expect(body.status).toBe('partial');
+      expect(body.claims.map(({ id }) => id)).toContain(id);
+    },
+  );
+
+  it.each([
+    ['en', 'How many reports did he write there?'],
+    ['de', 'Wie viele Berichte hat er dort geschrieben?'],
+  ] as const)(
+    '%s: follow-up "%s" after a valid Stadler turn is partial',
+    async (locale, question) => {
+      await open({ select: pickFact('early-stadler') });
+      const { body } = await ask({
+        locale,
+        question,
+        history: [STADLER_TURN[locale]],
+      });
+      expect(body.status).not.toBe('answer');
+    },
+  );
+
+  it.each([
+    [
+      'en',
+      'hearthcoil-contribution',
+      'From how many angles did Timo film his attack movements for Hearthcoil?',
+    ],
+    [
+      'de',
+      'hearthcoil-contribution',
+      'Aus wie vielen Blickwinkeln hat Timo die Angriffe als Animationsreferenz für Hearthcoil gefilmt?',
+    ],
+    [
+      'en',
+      'spotify-reconciliation-example',
+      'How many real repeat listens must survive in the SpotifyTracker regression test when the API resends the history?',
+    ],
+    [
+      'de',
+      'spotify-reconciliation-example',
+      'Wie viele echte Wiederholungen bleiben im SpotifyTracker-Regressionstest erhalten, wenn die API den Verlauf erneut sendet?',
+    ],
+  ] as const)('%s: "%s" %s is answered', async (locale, id, question) => {
+    await open({ select: pickFact(id) });
+    const { body } = await ask({ locale, question, history: [] });
+    expect(body.status).toBe('answer');
+    expect(body.claims.map(({ id }) => id)).toContain(id);
+  });
+});
+
 describe('a quantity the facts document stays answered', () => {
-  it('answers a stated number', async () => {
-    const withNumber = facts.find(
-      ({ id, answer }) => id === 'early-stadler' && /\d/.test(answer.en),
-    );
-    expect(withNumber).toBeDefined();
+  it('answers the internship dates, not a count of years', () => {
     expect(
-      coversRequest('How many people did Timo work with at Stadler?', [
-        withNumber!.id,
-      ]),
+      coversRequest('When did Timo intern at Stadler?', ['early-stadler']),
     ).toBe(true);
   });
 });

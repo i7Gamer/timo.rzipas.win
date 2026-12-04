@@ -11,8 +11,9 @@ const german = /\b(?:german|deutsch\w*)\b/;
 const editionOfAll =
   /\b(?:in|auf)\s+(?:both|all|beiden?|allen?)\s+(?:languages|sprachen)\b/;
 /**
- * Languages the CV does not exist in (any language or nationality word that is
- * not English or German), named in a request for the file: both files are still
+ * Aliases and dialects the locale data below does not name (Swiss German,
+ * Mandarin, Farsi, adjective stems). Together with that table: the languages
+ * the CV does not exist in, named in a request for the file: both files are still
  * offered and one line says only English and German exist. A question about
  * the CV's content (\"does it say he speaks French\") is not such a request. Dialects that
  * contain "german"/"deutsch" come first so they never name an edition.
@@ -65,31 +66,46 @@ const UNAVAILABLE_LANGUAGES = [
   'indonesian|indonesisch\\w*',
   'latin|lateinisch\\w*',
 ].join('|');
+/**
+ * Every ISO 639-1 language name, in English and German, from the browser's own
+ * locale data. English names double as the adjective ("the Nepali CV"); a
+ * German name takes adjective endings ("den nepalesischen Lebenslauf"), which
+ * the trailing \w* covers. English and German themselves are the two editions.
+ */
+const LANGUAGE_NAME_LOCALES = ['en', 'de'] as const;
+const LETTER_CODES = Array.from({ length: 26 }, (_, index) =>
+  String.fromCharCode(97 + index),
+);
+const isEditionName = (name: string) => english.test(name) || german.test(name);
+const regexEscape = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+const iso6391Names = LANGUAGE_NAME_LOCALES.flatMap((locale) => {
+  const display = new Intl.DisplayNames(locale, {
+    type: 'language',
+    fallback: 'none',
+  });
+  return LETTER_CODES.flatMap((first) =>
+    LETTER_CODES.map((second) => display.of(first + second)),
+  );
+})
+  // "Norwegian (Bokmål)": the qualifier is not part of what a visitor types.
+  .map((name) =>
+    normalize(name ?? '')
+      .replace(/\s*\(.*$/, '')
+      .trim(),
+  )
+  .filter((name) => name && !isEditionName(name));
 const unavailableLanguage = new RegExp(
-  String.raw`\b(?:${UNAVAILABLE_LANGUAGES})\b`,
+  String.raw`\b(?:${[
+    UNAVAILABLE_LANGUAGES,
+    ...new Set(iso6391Names.map((name) => regexEscape(name) + String.raw`\w*`)),
+  ].join('|')})\b`,
 );
 const unavailableEverywhere = new RegExp(unavailableLanguage.source, 'g');
-/**
- * The closed list above only knows the languages somebody thought of (French
- * is on it, Nepali is not). A language is also recognised by its position:
- * the word right after "in"/"auf" in a request for the file, unless it is a
- * word that cannot be a language (English/German, an article, a file format).
- */
-const NOT_A_LANGUAGE =
-  /^(?:english|englisch\w*|german|deutsch\w*|the|a|an|it|that|this|these|them|one|two|three|both|all|any|each|every|pdf|docx?|word|zip|format|file|files|form|print|colou?r|order|time|case|total|general|addition|full|short|long|detail|details|brief|der|die|das|dem|den|ein|eine|einem|einer|einen|es|ihm|beide|beiden|alle|allen|which|what|welche\w*|other|others|andere\w*|further|weitere\w*|more|mehr\w*|many|several|different|various|verschieden\w*|datei|dateien|farbe|summe|kuerze|ordnung)$/;
-const afterPreposition = /\b(?:in|auf)\s+([a-z]+)\b/g;
-/** The text with every unavailable language (listed or by position) blanked. */
+/** The text with every language that is not an edition blanked. */
 const withoutUnavailable = (text: string) =>
-  text
-    .replace(unavailableEverywhere, ' ')
-    .replace(afterPreposition, (all, word: string) =>
-      NOT_A_LANGUAGE.test(word) ? all : ' ',
-    );
-const hasUnavailable = (text: string) =>
-  unavailableLanguage.test(text) ||
-  [...text.matchAll(afterPreposition)].some(
-    ([, word]) => !NOT_A_LANGUAGE.test(word),
-  );
+  text.replace(unavailableEverywhere, ' ');
+const hasUnavailable = (text: string) => unavailableLanguage.test(text);
 /** "which languages can I download it in": a question about the files, not the CV's content. */
 const editionNoun =
   /\b(?:languages?|sprachen?|editions?|versions?|ausgaben?|fassungen?|varianten?)\b/;

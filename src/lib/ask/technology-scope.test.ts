@@ -14,8 +14,9 @@ describe('normalizeCoordinated', () => {
     ['Python/Rust', 'python and rust'],
     ['Python, Rust', 'python and rust'],
     ['Python,Rust', 'python and rust'],
-    ['C++ & Rust', 'c and rust'],
-    ['C# and Rust', 'c sharp and rust'],
+    ['C++ & Rust', 'cpp and rust'],
+    ['C# and Rust', 'csharp and rust'],
+    ['F# & Rust', 'fsharp and rust'],
   ])('joins %j as %j', (question, expected) => {
     expect(normalizeCoordinated(question)).toBe(expected);
   });

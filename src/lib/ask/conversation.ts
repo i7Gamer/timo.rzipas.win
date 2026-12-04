@@ -56,6 +56,9 @@ export const languageQuestion =
   /^(?:(?:programming )?lang(?:ua|au)ges?|(?:programmier)?sprachen?|(?:in )?(?:what|which) (?:programming )?lang(?:ua|au)ges?(?: (?:does (?:it )?)?use| (?:is|was) (?:it )?(?:written|built) in| was used for)?|(?:welche[nr]?|in welcher) (?:programmier)?sprachen?(?: (?:nutzt|verwendet|geschrieben|ist geschrieben)(?: es)?)?)$/;
 const countQuestion =
   /^(?:how many (?:letters? )?["'“‘]?(\p{L})["'”’]?s? (?:are |are there )?in|wie viele (?:buchstaben )?["'„]?(\p{L})["'“]? (?:sind |gibt es )?in)(?: the word| dem wort| im wort)?\s+["'“‘„]?(\p{L}+)["'”’“]?[?.!]*$/iu;
+/** German openings no English question starts with, checked before the "Was X …ed" English heuristic. */
+const strongGermanOpening =
+  /^(?:was (?:ist|sind|war|waren)|wer (?:ist|sind|war|waren)|wie hei(?:ss|ß)t|wie hiess)\b/u;
 const ambiguousShortFragment = /^[\p{L}\p{N}_-]{1,4}$/u;
 
 const LANGUAGE_WORD = String.raw`(english|englisch\w*|german|deutsch\w*)`;
@@ -113,6 +116,8 @@ export function questionLocale(question: string, fallback: Locale): Locale {
   const startsEnglish =
     leadingEnglish.test(text) && !/^open source\b/.test(text);
   if (startsGerman !== startsEnglish) return startsGerman ? 'de' : 'en';
+  // "Was ist MySpeed?": these openings are only German, whatever the name ends in.
+  if (strongGermanOpening.test(text)) return 'de';
   if (/^was (?:the|this|that|it|he|she|there)\b/.test(text)) return 'en';
   // "Was Timo employed at Stadler?": a participle after the subject is English.
   if (/^was [\p{L}\p{N}_-]+ \p{L}+(?:ed|ing)\b/u.test(text)) return 'en';

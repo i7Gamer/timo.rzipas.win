@@ -172,7 +172,7 @@ function matchedReviewedFactId(terms: string) {
     .replace(/\s+/g, ' ')
     .trim();
   if (
-    /^(?:what (?:(?:did (?:timo|he|you) (?:build|make|develop))|(?:has (?:timo|he) built)|have you built) with (?:c sharp and sql|sql and c sharp)|was hat (?:timo|er) mit (?:c sharp und sql|sql und c sharp) (?:entwickelt|gebaut|programmiert))$/.test(
+    /^(?:what (?:(?:did (?:timo|he|you) (?:build|make|develop))|(?:has (?:timo|he) built)|have you built) with (?:csharp and sql|sql and csharp)|was hat (?:timo|er) mit (?:csharp und sql|sql und csharp) (?:entwickelt|gebaut|programmiert))$/.test(
       work,
     )
   )

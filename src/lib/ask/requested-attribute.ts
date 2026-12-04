@@ -1,4 +1,4 @@
-import { facts, normalize, sources } from './catalog.ts';
+import { facts, normalize, sources, type Fact } from './catalog.ts';
 
 /**
  * Positive support for what a question requests, for reviewed routes that
@@ -250,11 +250,20 @@ const CONJUNCTIONS =
   'and|und|or|oder|sowie|plus|as well as|alongside|along with|together with|besides|neben|zusammen mit';
 const coordination = new RegExp(String.raw` (?:${CONJUNCTIONS}) `);
 /** A scope word with the words coordinated to it ("Python and Rust"). */
-const COORDINATED = String.raw`\w+(?: (?:${CONJUNCTIONS}) \w+)*`;
+const COORDINATED_NAME = String.raw`\w+(?: \w+)?`;
+const COORDINATED = String.raw`${COORDINATED_NAME}(?: (?:${CONJUNCTIONS}) ${COORDINATED_NAME})*`;
 /** The most words after a skill marker that can still name technologies, and the longest name. */
 const MAX_LIST_WORDS = 8;
 const MAX_NAME_WORDS = 3;
 const TECHNOLOGY_LIST = String.raw`\w+(?: \w+){0,${MAX_LIST_WORDS - 1}}`;
+
+/** Words that follow a technology and say how, not which ("Python daily"). */
+const trailingModifiers = new Set(
+  (
+    'daily regularly often frequently professionally extensively ' +
+    'taeglich regelmaessig oft haeufig beruflich ausgiebig'
+  ).split(' '),
+);
 
 /**
  * The technologies a phrase after a skill marker names, one obligation each:
@@ -269,7 +278,9 @@ function technologyObligations(phrase: string) {
       const words = segment.split(' ');
       const start = words.findIndex((word) => !JOINING_WORDS.has(word));
       const name = words.slice(Math.max(start, 0));
-      const end = name.findIndex((word) => eventFunctionWords.has(word));
+      const end = name.findIndex(
+        (word) => eventFunctionWords.has(word) || trailingModifiers.has(word),
+      );
       return (end < 0 ? name : name.slice(0, end)).slice(0, MAX_NAME_WORDS);
     })
     .filter((name) => name.length > 0);
@@ -366,10 +377,13 @@ export function namesUnrecordedScope(
       ...terms.matchAll(scopeAfterWrite),
       ...terms.matchAll(audienceWord),
     ].flatMap((match) =>
-      (match[1] ?? match[0]).split(coordination).map((scope) => [scope]),
+      (match[1] ?? match[0])
+        .split(coordination)
+        .map((scope) => scope.split(' ')),
     ),
   ];
-  // A multiword name ("spring boot") is recorded when any of its words is.
+  // A multiword name ("flask restx") is recorded only when all its words are:
+  // the parent tool alone leaves the specific one unstated.
   if (namesUnrecordedAge(terms, vocabulary)) return true;
   return obligations.some((name) => {
     const named = name.filter(
@@ -380,7 +394,7 @@ export function namesUnrecordedScope(
     );
     return (
       named.length > 0 &&
-      !named.some((word) => vocabulary.some((known) => sameWord(word, known)))
+      !named.every((word) => vocabulary.some((known) => sameWord(word, known)))
     );
   });
 }
@@ -486,36 +500,64 @@ export function namesUnsupportedMeasure(terms: string, ids: readonly string[]) {
   );
 }
 
-/**
- * Whether the question asks for an amount ("how many people can play it?")
- * that none of the facts states as a number. The subject matches, so the
- * facts stay useful, but the count itself is unknown.
- */
-export function namesUnstatedAmount(terms: string, ids: readonly string[]) {
-  return (
-    asksAmount.test(terms) &&
-    !facts
-      .filter(({ id }) => ids.includes(id))
-      .some(({ answer }) =>
-        [answer.en, answer.de].some((text) => statesCount(text)),
-      )
-  );
+/** "how many reviewed nouns": the words a count question counts, up to its verb. */
+const countedPhrase = /\b(?:how (?:many|much)|wie ?viel\w*)((?: \w+)*)/;
+/** Words that end the counted noun phrase, besides the shared stop words. */
+const countEnd = new Set(
+  'must may might shall need needs muss muessen soll sollen darf duerfen koennen koennte kommen passen'.split(
+    ' ',
+  ),
+);
+/** Units of an amount that is a price. */
+const PRICE_UNITS =
+  /^(?:euros?|eur|usd|dollars?|chf|price\w*|cost\w*|preis\w*|kosten)$/;
+
+/** The words a question counts ("reports" in "how many reports did he write"). */
+function countedNouns(terms: string) {
+  const phrase = countedPhrase.exec(terms)?.[1] ?? '';
+  const words = phrase.split(' ').filter(Boolean);
+  const end = words.findIndex((word) => stop.has(word) || countEnd.has(word));
+  return end < 0 ? words : words.slice(0, end);
 }
 
 /**
- * Number words that double as articles ("one of", "ein Spiel"): they state
- * no count on their own.
+ * Whether a cited fact states the amount the question asks for: a reviewed
+ * amount whose unit is the counted noun (or a price unit for a cost question).
+ * A year, version, ratio or any other number never qualifies; neither does a
+ * question that names no counted noun, or cited facts that count it
+ * differently, since the binding is then ambiguous.
  */
-const ARTICLE_NUMBER_WORDS = new Set(['one', 'ein', 'eins']);
-const countWord = new RegExp(
-  String.raw`\b(?:${Object.keys(NUMBER_WORDS)
-    .filter((word) => !ARTICLE_NUMBER_WORDS.has(word))
-    .join('|')})\b`,
-);
+export function statesRequestedAmount(
+  terms: string,
+  ids: readonly string[],
+  catalogue: readonly Pick<Fact, 'id' | 'amounts'>[] = facts,
+) {
+  const priced = terms.split(' ').some((word) => priceWord.test(word));
+  const nouns = priced ? [] : countedNouns(terms);
+  if (!priced && !nouns.length) return false;
+  const counts = new Set(
+    catalogue
+      .filter(({ id }) => ids.includes(id))
+      .flatMap(({ amounts = [] }) => amounts)
+      .filter(({ unit }) =>
+        unit.some((word) =>
+          priced
+            ? PRICE_UNITS.test(word)
+            : nouns.some((noun) => sameWord(noun, word)),
+        ),
+      )
+      .map(({ count }) => JSON.stringify(count)),
+  );
+  return counts.size === 1;
+}
 
-/** Whether a text states a count, as a digit or a spelled-out number. */
-function statesCount(text: string) {
-  return statesNumber.test(text) || countWord.test(normalize(text));
+/**
+ * Whether the question asks for an amount ("how many people can play it?")
+ * that no cited fact states for the counted thing. The subject matches, so
+ * the facts stay useful, but the count itself is unknown.
+ */
+export function namesUnstatedAmount(terms: string, ids: readonly string[]) {
+  return asksAmount.test(terms) && !statesRequestedAmount(terms, ids);
 }
 
 /**
@@ -530,11 +572,7 @@ export function supportsRequest(
   ids: readonly string[],
   requests: readonly string[] = [],
 ) {
-  const answers = facts
-    .filter(({ id }) => ids.includes(id))
-    .flatMap(({ answer }) => [answer.en, answer.de]);
-  if (namesUnsupportedMeasure(terms, ids)) return false;
-  if (asksAmount.test(terms) && !answers.some((text) => statesCount(text)))
+  if (namesUnsupportedMeasure(terms, ids) || namesUnstatedAmount(terms, ids))
     return false;
   const vocabulary = [...supportedVocabulary(ids), ...requests];
   const requested = requestedWords(terms);

@@ -655,6 +655,25 @@ export function setupAskWork(panel: HTMLElement) {
     replyDocuments.set(reply, [...documents]);
   };
 
+  type PresentedTurn = (typeof transcript)[number];
+  /** A turn's subjects and local-only status, restored on a replayed reply. */
+  const replayMetadata = (reply: HTMLElement, turn: PresentedTurn) => {
+    if (turn.subjects.length) rememberSubjects(reply, turn.subjects);
+    if (turn.localOnly) reply.setAttribute('data-ask-local-only', '');
+  };
+  /** Presents an earlier answer again: text language, sources, files, facts. */
+  const replayPresented = (reply: HTMLElement, turn: PresentedTurn) => {
+    showCitations(reply, turn.citations);
+    reply.lang = turn.answerLang;
+    showDocuments(
+      reply,
+      turn.documents,
+      turn.answerLang === 'de' ? 'de' : 'en',
+    );
+    if (turn.documents.length) setSubjects([]);
+    if (turn.claimIds) replyClaims.set(reply, turn.claimIds);
+    replayMetadata(reply, turn);
+  };
   const describedBy = input.getAttribute('aria-describedby') ?? '';
   const markInvalid = () => {
     if (!validation) return;
@@ -849,38 +868,17 @@ export function setupAskWork(panel: HTMLElement) {
           ? 'Das finde ich in diesem Chat nicht.'
           : 'I can’t find that in this chat.');
       if (recalled.turn && recalled.field === 'answer')
-        showCitations(reply, recalled.turn.citations);
-      if (recalled.turn)
-        reply.lang =
-          recalled.field === 'question'
-            ? recalled.turn.questionLang
-            : recalled.turn.answerLang;
-      if (recalled.turn && recalled.field === 'answer') {
-        showDocuments(
-          reply,
-          recalled.turn.documents,
-          recalled.turn.answerLang === 'de' ? 'de' : 'en',
-        );
-        if (recalled.turn.documents.length) setSubjects([]);
-      }
-      // A recalled answer presents the same facts again.
-      if (recalled.turn?.claimIds && recalled.field === 'answer')
-        replyClaims.set(reply, recalled.turn.claimIds);
-      if (recalled.turn?.subjects.length)
-        rememberSubjects(reply, recalled.turn.subjects);
-      if (recalled.turn?.localOnly)
-        reply.setAttribute('data-ask-local-only', '');
+        replayPresented(reply, recalled.turn);
+      else if (recalled.turn) reply.lang = recalled.turn.questionLang;
+      if (recalled.turn && recalled.field === 'question')
+        replayMetadata(reply, recalled.turn);
       rememberReply(line, reply);
       return;
     }
     if (planned.kind === 'earlier') {
       const earlier = planned.turn;
       reply.textContent = earlier.answer;
-      showCitations(reply, earlier.citations);
-      reply.lang = earlier.answerLang;
-      rememberSubjects(reply, earlier.subjects);
-      if (earlier.claimIds) replyClaims.set(reply, earlier.claimIds);
-      if (earlier.localOnly) reply.setAttribute('data-ask-local-only', '');
+      replayPresented(reply, earlier);
       rememberReply(line, reply);
       return;
     }

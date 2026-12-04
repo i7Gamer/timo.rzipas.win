@@ -2,6 +2,15 @@ import data from '../../data/ask/facts.json' with { type: 'json' };
 import type { Locale } from '../../i18n';
 
 export type SourceId = keyof typeof data.sources;
+/**
+ * A count or price an answer states, bound to the noun it counts: `unit` lists
+ * that noun in both languages, singular and plural, normalized. Dates, years,
+ * versions and ratios are no amounts.
+ */
+export interface Amount {
+  count: number | readonly [number, number];
+  unit: readonly string[];
+}
 export interface Fact {
   id: string;
   sourceId: SourceId;
@@ -17,6 +26,8 @@ export interface Fact {
    * them is answered by the fact's stated reason.
    */
   reasons?: readonly string[];
+  /** Reviewed counts and prices the answer states; a how-many question needs one. */
+  amounts?: readonly Amount[];
   answer: Record<Locale, string>;
   lead?: Record<Locale, string>;
   evidence: readonly string[];
@@ -284,15 +295,21 @@ export function documentAnswer(
 }
 
 export function normalize(question: string) {
-  return question
-    .toLowerCase()
-    .replaceAll('ß', 'ss')
-    .replaceAll(/ä|ö|ü/g, (v) => ({ ä: 'ae', ö: 'oe', ü: 'ue' })[v] ?? v)
-    .replaceAll('c#', 'c sharp')
-    .normalize('NFKD')
-    .replaceAll(/\p{M}/gu, '')
-    .replaceAll(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
+  return (
+    question
+      .toLowerCase()
+      .replaceAll('ß', 'ss')
+      .replaceAll(/ä|ö|ü/g, (v) => ({ ä: 'ae', ö: 'oe', ü: 'ue' })[v] ?? v)
+      .replaceAll('c++', 'cpp')
+      // C, C++ and C# are three languages: each keeps its own single token.
+      .replaceAll('c#', 'csharp')
+      .replaceAll('f#', 'fsharp')
+      .normalize('NFKD')
+      .replaceAll(/\p{M}/gu, '')
+      .replaceAll(/[^\p{L}\p{N}]+/gu, ' ')
+      .replaceAll(/\b([cf]) sharp\b/g, '$1sharp')
+      .trim()
+  );
 }
 
 /**

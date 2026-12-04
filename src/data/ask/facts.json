@@ -516,6 +516,23 @@
     },
     {
       "id": "spotify-reconciliation-example",
+      "amounts": [
+        {
+          "count": 3,
+          "unit": [
+            "play",
+            "plays",
+            "repeat",
+            "repeats",
+            "listen",
+            "listens",
+            "wiederholung",
+            "wiederholungen",
+            "wiedergabe",
+            "wiedergaben"
+          ]
+        }
+      ],
       "sourceId": "spotify",
       "facet": "play reconciliation example",
       "aliases": [
@@ -968,6 +985,12 @@
     },
     {
       "id": "cv-projects",
+      "amounts": [
+        {
+          "count": 4,
+          "unit": ["project", "projects", "projekt", "projekte", "projekten"]
+        }
+      ],
       "explicitOnly": true,
       "sourceId": "cv-projects",
       "facet": "selected projects listed in the published CV",
@@ -980,6 +1003,12 @@
     },
     {
       "id": "hearthcoil-game",
+      "amounts": [
+        {
+          "count": [1, 4],
+          "unit": ["player", "players", "spieler", "mitspieler"]
+        }
+      ],
       "sourceId": "hearthcoil",
       "facet": "game and platform",
       "aliases": [
@@ -1001,6 +1030,20 @@
     },
     {
       "id": "hearthcoil-contribution",
+      "amounts": [
+        {
+          "count": 2,
+          "unit": [
+            "angle",
+            "angles",
+            "blickwinkel",
+            "blickwinkeln",
+            "perspektive",
+            "perspektiven",
+            "kameraperspektive"
+          ]
+        }
+      ],
       "sourceId": "hearthcoil",
       "facet": "combat and motion references",
       "aliases": [
@@ -1497,6 +1540,13 @@
     },
     {
       "id": "spotify-compare-performance",
+      "amounts": [
+        { "count": 3, "unit": ["user", "users", "nutzer", "benutzer"] },
+        {
+          "count": [31, 68],
+          "unit": ["percent", "prozent", "faster", "schneller"]
+        }
+      ],
       "sourceId": "spotify-compare-pr",
       "facet": "comparison view query performance benchmark",
       "aliases": [
@@ -1562,6 +1612,19 @@
     },
     {
       "id": "tutto-online-compatibility",
+      "amounts": [
+        {
+          "count": 7,
+          "unit": [
+            "test",
+            "tests",
+            "case",
+            "cases",
+            "integrationstest",
+            "integrationstests"
+          ]
+        }
+      ],
       "sourceId": "tutto-compatibility-pr",
       "facet": "backward-compatible online protocol refactor",
       "aliases": [
@@ -1583,6 +1646,7 @@
     },
     {
       "id": "about.cats",
+      "amounts": [{ "count": 3, "unit": ["cat", "cats", "katze", "katzen"] }],
       "sourceId": "portfolio-pets",
       "facet": "number of pet cats",
       "aliases": [],
@@ -1638,6 +1702,7 @@
     },
     {
       "id": "about.cats.sex",
+      "amounts": [{ "count": 3, "unit": ["cat", "cats", "katze", "katzen"] }],
       "sourceId": "portfolio-pets",
       "facet": "The three cats are male",
       "aliases": [],
