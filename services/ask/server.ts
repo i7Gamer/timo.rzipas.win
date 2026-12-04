@@ -452,6 +452,8 @@ export function createGateway({
       }
       // Model calls made for this request, readable by the evaluator.
       response.setHeader(MODEL_CALLS_HEADER, '0');
+      response.setHeader(SELECTOR_CALLS_HEADER, '0');
+      response.setHeader(RANKER_CALLS_HEADER, '0');
       const requestWait = checkRequestQuota(request);
 
       let input;

@@ -134,27 +134,38 @@ export function suiteResults(
     });
 }
 
-/** A count header's value: absent means no call was made; junk is unknown. */
+/** A count header's value: a number, undefined when absent, null when junk. */
 function headerCount(value: string | string[] | undefined) {
-  if (value === undefined) return 0;
+  if (value === undefined) return undefined;
   const text = Array.isArray(value) ? value[0] : value;
   return /^[0-9]+$/.test(text ?? '') ? Number(text) : null;
 }
 
+export const MODEL_CALLS_FIELD = 'x-ask-model-calls';
 export const SELECTOR_CALLS_FIELD = 'x-ask-selector-calls';
 export const RANKER_CALLS_FIELD = 'x-ask-ranker-calls';
 
 /**
- * The gateway's own count of selector dispatch attempts (failed ones too) and
- * ranker calls, from its response headers. The gateway sets them only when a
- * call is made, so an absent header is zero; a malformed one is unreported.
+ * The gateway's own counts from its response headers: the combined model
+ * calls, the selector dispatch attempts (failed ones too) and the ranker
+ * calls. A missing split count is zero only for the no-call shape (no combined
+ * header, or a combined zero); after a positive or malformed combined count
+ * the gateway always sends both splits, so a missing one is unreported (null),
+ * as is any malformed value.
  */
 export function gatewayCalls(
   headers: Record<string, string | string[] | undefined>,
 ) {
+  const combined = headerCount(headers[MODEL_CALLS_FIELD]);
+  const noCall = combined === undefined || combined === 0;
+  const split = (field: string) => {
+    const count = headerCount(headers[field]);
+    return count === undefined ? (noCall ? 0 : null) : count;
+  };
   return {
-    selector: headerCount(headers[SELECTOR_CALLS_FIELD]),
-    ranker: headerCount(headers[RANKER_CALLS_FIELD]),
+    combined: combined === undefined ? null : combined,
+    selector: split(SELECTOR_CALLS_FIELD),
+    ranker: split(RANKER_CALLS_FIELD),
   };
 }
 

@@ -129,6 +129,19 @@ describe('model-call count', () => {
     expect(result.headers['x-ask-ranker-calls']).toBe('1');
   });
 
+  it('sends all three counts, as explicit zeros when no model was called', async () => {
+    const select = vi.fn(async () => ({ status: 'unknown', slots: [] }));
+    await open({ select });
+    const abstained = await send(abstention);
+    expect(abstained.modelCalls).toBe('0');
+    expect(abstained.headers['x-ask-selector-calls']).toBe('0');
+    expect(abstained.headers['x-ask-ranker-calls']).toBe('0');
+    const served = await send(modelQuestion);
+    expect(served.headers['x-ask-model-calls']).toBe('1');
+    expect(served.headers['x-ask-selector-calls']).toBe('1');
+    expect(served.headers['x-ask-ranker-calls']).toBe('0');
+  });
+
   it('keeps the count on a failed model request', async () => {
     const select = vi.fn(async () => {
       throw new Error('upstream down');

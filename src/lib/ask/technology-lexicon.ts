@@ -126,12 +126,25 @@ export const TECHNOLOGIES: readonly Technology[] = [
   tech('Webpack'),
 ];
 
-/** The words directly in front of a name that mark it as a technology ("use Go", "mit Go"). */
-const PREPOSITION_BEFORE = new Set(
-  'with in using like mit von auf kennt beherrscht erfahrung kenntnisse vertraut'.split(
-    ' ',
-  ),
+/**
+ * German words directly in front of a name that mark it as a technology
+ * ("mit Go"). They are rare as plain words, so a lowercase name may follow.
+ */
+const GERMAN_PREPOSITION_BEFORE = new Set(
+  'mit von auf kennt beherrscht erfahrung kenntnisse vertraut'.split(' '),
 );
+/** The words directly in front of a name that mark it as a technology ("use Go", "mit Go"). */
+const PREPOSITION_BEFORE = new Set([
+  ...GERMAN_PREPOSITION_BEFORE,
+  ...'with in using like'.split(' '),
+]);
+/**
+ * Packages that extend a framework under a hyphenated name ("Flask-RESTful",
+ * "Django-REST"). An unlisted one is its own unrecorded technology and never
+ * the framework it extends.
+ */
+const EXTENDABLE = new Set(['Flask', 'Django']);
+const EXTENSION = /^-([\p{L}][\p{L}\p{N}]*)/u;
 /** Usage verbs that put a technology after them within the window ("use the Go", "wrote Rust"). */
 const USAGE_BEFORE = new Set(
   (
@@ -199,7 +212,7 @@ function formPattern(form: string, flags: string) {
     .replaceAll(/\\\.|\./g, '\\.?')
     .replaceAll(/[ -]/g, '[\\s-]?');
   return new RegExp(
-    String.raw`(?<![${LETTER}])${source}(?![${LETTER}+#&])`,
+    String.raw`(?<![${LETTER}])${source}(?![${LETTER}+#])(?!&[${LETTER}](?![${LETTER}+#]))`,
     `${flags}gu`,
   );
 }
@@ -207,7 +220,7 @@ function formPattern(form: string, flags: string) {
 const patterns = TECHNOLOGIES.flatMap((technology) =>
   technology.forms.map((form) => ({
     technology,
-    pattern: formPattern(form, technology.ambiguous ? '' : 'i'),
+    pattern: formPattern(form, 'i'),
   })),
 );
 
@@ -219,13 +232,17 @@ const patterns = TECHNOLOGIES.flatMap((technology) =>
  */
 function inTechnologyContext(
   question: string,
-  { start, end }: Hit,
+  { start, end, technology }: Hit,
   sure: readonly Hit[],
 ) {
   const before = question.slice(0, start);
+  // A lowercase ambiguous word ("rust", "go") is an ordinary word unless the
+  // words around it use it as a technology.
+  const lowercase = !technology.forms.includes(question.slice(start, end));
   // A capital at a sentence start says nothing ("Go ahead"), so it needs more.
   const startsSentence = !/[^\s.!?]\s*$/.test(before);
   if (
+    !lowercase &&
     !startsSentence &&
     wordsOf(question).some((word) => STACK_QUESTION.has(word))
   )
@@ -233,14 +250,18 @@ function inTechnologyContext(
   const left = wordsOf(before).slice(-USAGE_WINDOW);
   const right = wordsOf(question.slice(end)).slice(0, USAGE_WINDOW);
   if (
-    PREPOSITION_BEFORE.has(left.at(-1) ?? '') ||
+    (lowercase ? GERMAN_PREPOSITION_BEFORE : PREPOSITION_BEFORE).has(
+      left.at(-1) ?? '',
+    ) ||
     left.some((word) => USAGE_BEFORE.has(word)) ||
     right.some((word) => CONTEXT_AFTER.has(word) || USAGE_AFTER.has(word))
   )
     return true;
   const joiner = LIST_JOINER.exec(before);
   return (
-    joiner !== null && sure.some((hit) => hit.end === start - joiner[0].length)
+    !lowercase &&
+    joiner !== null &&
+    sure.some((hit) => hit.end === start - joiner[0].length)
   );
 }
 
@@ -253,6 +274,25 @@ export function technologiesNamed(question: string): Technology[] {
       end: match.index + match[0].length,
     })),
   );
+  const extensions = hits.flatMap((hit) => {
+    const extension = EXTENSION.exec(question.slice(hit.end));
+    if (
+      !EXTENDABLE.has(hit.technology.name) ||
+      !extension ||
+      USAGE_AFTER.has(extension[1].toLowerCase()) ||
+      CONTEXT_AFTER.has(extension[1].toLowerCase()) ||
+      hits.some((other) => other.start === hit.start && other.end > hit.end)
+    )
+      return [];
+    return [
+      {
+        technology: tech(`${hit.technology.name}${extension[0]}`),
+        start: hit.start,
+        end: hit.end + extension[0].length,
+      },
+    ];
+  });
+  hits.push(...extensions);
   const contained = (hit: Hit) =>
     hits.some(
       (other) =>
@@ -262,6 +302,7 @@ export function technologiesNamed(question: string): Technology[] {
         other.end - other.start > hit.end - hit.start,
     );
   const outer = hits.filter((hit) => !contained(hit));
+  // A lowercase form of an ambiguous name needs its slot like a capitalised one.
   const named = outer
     .filter(({ technology }) => !technology.ambiguous)
     .sort((a, b) => a.start - b.start);

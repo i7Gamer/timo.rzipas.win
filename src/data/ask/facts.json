@@ -1549,13 +1549,13 @@
           "count": 3,
           "unit": ["user", "users", "nutzer", "benutzer"],
           "metric": "benchmark-users",
-          "conditions": { "cache": "warm" }
+          "conditions": { "cache": "warm", "environment": "benchmark" }
         },
         {
           "count": [31, 68],
           "unit": ["percent", "prozent", "faster", "schneller"],
           "metric": "speedup",
-          "conditions": { "cache": "warm" }
+          "conditions": { "cache": "warm", "environment": "benchmark" }
         }
       ],
       "sourceId": "spotify-compare-pr",

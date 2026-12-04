@@ -58,6 +58,16 @@ export const METRICS = {
     cues: /\b(?:fail\w*|broke\w*|fehlgeschlagen\w*|fehlschlag\w*|scheiter\w*|gescheitert\w*|fehler\w*)\b/,
     plain: false,
   },
+  // Outcomes and play modes beside the recorded ones: asked together with a
+  // recorded metric ("passed or skipped"), they leave the count partial
+  'tests-skipped': {
+    cues: /\b(?:skip\w*|uebersprung\w*|ausgelassen\w*)\b/,
+    plain: false,
+  },
+  'competitive-play': {
+    cues: /\b(?:against (?:one another|each other|another)|versus|vs|competitive\w*|gegeneinander|kompetitiv\w*|pvp)\b/,
+    plain: false,
+  },
 } as const satisfies Record<string, Metric>;
 
 export type MetricId = keyof typeof METRICS;

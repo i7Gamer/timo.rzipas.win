@@ -124,3 +124,57 @@ describe('namesUnrecordedTechnology', () => {
     expect(namesUnrecordedTechnology(question, recorded)).toBe(false);
   });
 });
+
+describe('round 20 lexicon edges', () => {
+  it.each([
+    ['Does Timo know Rust&Flask?', ['Rust', 'Flask']],
+    ['Does Timo know Rust & Flask?', ['Rust', 'Flask']],
+    ['Does Timo know Python&Go?', ['Python', 'Go']],
+    ['Does Timo know C&C++?', ['C', 'C++']],
+    ['Does Timo know C, C++ and C#?', ['C', 'C++', 'C#']],
+    ['Does Timo know C#?', ['C#']],
+    ['Does Timo know C++?', ['C++']],
+  ])('"%s" names %j', (question, expected) => {
+    expect(names(question)).toEqual(expected);
+  });
+
+  it.each([
+    'Has Timo used Flask-RESTful?',
+    'Hat Timo Flask-Admin benutzt?',
+    'Has Timo used Django-REST?',
+  ])('"%s" is an unrecorded extension, not its parent', (question) => {
+    expect(names(question)).toHaveLength(1);
+    expect(
+      namesUnrecordedTechnology(question, vocabulary('Python Flask Django')),
+    ).toBe(true);
+  });
+
+  it('still records a listed extension and a parent alone', () => {
+    expect(names('Has Timo used Flask-Login?')).toEqual(['Flask-Login']);
+    expect(
+      namesUnrecordedTechnology(
+        'Has Timo used Flask?',
+        vocabulary('Python Flask'),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    'Does Timo like rust on old cars?',
+    'Is there rust in the car?',
+    'Is rust a problem?',
+    'Hat Timo rust entfernt?',
+  ])('lowercase rust in "%s" is a plain word', (question) => {
+    expect(names(question)).toEqual([]);
+  });
+
+  it.each([
+    ['Does Timo write rust code?', ['Rust']],
+    ['Hat Timo mit rust gearbeitet?', ['Rust']],
+  ])(
+    'lowercase rust in a technology slot "%s" counts',
+    (question, expected) => {
+      expect(names(question)).toEqual(expected);
+    },
+  );
+});

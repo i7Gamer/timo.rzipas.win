@@ -283,15 +283,11 @@ async function runGateway(
             reply.setEncoding('utf8');
             let text = '';
             for await (const chunk of reply) text += chunk;
-            const reported =
-              reply.headers[model!.MODEL_CALLS_HEADER.toLowerCase()];
             const counts = gatewayCalls(reply.headers);
             resolve({
               status: reply.statusCode ?? 0,
               body: JSON.parse(text),
-              reportedCalls: /^[0-9]+$/.test(String(reported))
-                ? Number(reported)
-                : null,
+              reportedCalls: counts.combined,
               selectorCalls: counts.selector,
               rankerCalls: counts.ranker,
             });

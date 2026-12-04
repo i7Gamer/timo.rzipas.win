@@ -190,7 +190,63 @@ const CONDITION_NEGATIVES = [
     'spotify-compare-performance',
     'Wie viel schneller ist der Vergleichsansicht Benchmark bei kaltem Cache?',
   ],
+  // Paired, disabled and production conditions: only one part is recorded
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with a warm cache versus a cold cache?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark bei warmem und kaltem Cache?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with the cache disabled?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark bei deaktiviertem Cache?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark in production?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark im Produktivbetrieb?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed with the new client against the old server and with the old client against the new server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden mit dem neuen Client gegen den alten Server und mit dem alten Client gegen den neuen Server?',
+  ],
 ] as const;
+
+/** Compound counts of which only one metric is recorded. */
+const METRIC_COMPOUNDS = [
+  [
+    'tutto-online-compatibility',
+    'How many tests passed or were skipped on the Tutto server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tests wurden auf dem Tutto-Server bestanden oder übersprungen?',
+  ],
+  [
+    'hearthcoil-game',
+    'How many players can play Hearthcoil against one another?',
+  ],
+  [
+    'hearthcoil-game',
+    'Wie viele Spieler können Hearthcoil gegeneinander spielen?',
+  ],
+] as const;
+
+const isGerman = (question: string) =>
+  /^(?:wie|aus wie|mit wie)\b/i.test(question);
 
 /** The same facts asked under the conditions they record, or under none. */
 const CONDITION_CONTROLS = [
@@ -251,6 +307,7 @@ const METRIC_NEGATIVES = [
   ],
   ['tutto-online-compatibility', 'How many tests does the Tutto server run?'],
   ...CONDITION_NEGATIVES,
+  ...METRIC_COMPOUNDS,
   ['hearthcoil-game', 'How many online players can host Hearthcoil?'],
   [
     'hearthcoil-game',
@@ -325,6 +382,19 @@ const BOUND = [
     'Wie viele Integrationstests bestand der neue Client?',
   ],
   ...CONDITION_CONTROLS,
+  ['hearthcoil-game', 'How many players can play Hearthcoil co-op?'],
+  [
+    'hearthcoil-game',
+    'Wie viele Spieler können Hearthcoil zusammen auf der Couch spielen?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tests wurden auf dem Tutto-Server bestanden?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with a warm cache in the offline benchmark?',
+  ],
 ] as const;
 
 describe('a number binds to the thing counted', () => {
@@ -480,8 +550,8 @@ describe('every reviewed amount is well formed', () => {
       { client: 'new', server: 'old' },
     ]);
     expect(conditions('spotify-compare-performance')).toEqual([
-      { cache: 'warm' },
-      { cache: 'warm' },
+      { cache: 'warm', environment: 'benchmark' },
+      { cache: 'warm', environment: 'benchmark' },
     ]);
   });
 
@@ -708,31 +778,26 @@ describe('a number binds to the thing counted, through the gateway', () => {
     },
   );
 
-  it.each([
-    ['en', CONDITION_NEGATIVES[0]],
-    ['de', CONDITION_NEGATIVES[1]],
-    ['en', CONDITION_NEGATIVES[2]],
-    ['de', CONDITION_NEGATIVES[3]],
-  ] as const)(
-    '%s: a count recorded under other conditions keeps the fact as partial',
-    async (locale, [id, question]) => {
-      await open({ select: pickFact(id) });
-      const { body } = await ask({ locale, question, history: [] });
-      expect(body.status).toBe('partial');
-      expect(body.claims.map(({ id }) => id)).toContain(id);
-    },
-  );
+  it.each(
+    [...CONDITION_NEGATIVES, ...METRIC_COMPOUNDS].map(
+      ([id, question]) =>
+        [isGerman(question) ? 'de' : 'en', id, question] as const,
+    ),
+  )('%s: %s "%s" keeps the fact as partial', async (locale, id, question) => {
+    await open({ select: pickFact(id) });
+    const { body } = await ask({ locale, question, history: [] });
+    expect(body.status).toBe('partial');
+    expect(body.claims.map(({ id }) => id)).toContain(id);
+  });
 
-  it.each([
-    ['en', CONDITION_CONTROLS[0]],
-    ['de', CONDITION_CONTROLS[1]],
-    ['en', CONDITION_CONTROLS[2]],
-    ['de', CONDITION_CONTROLS[3]],
-    ['en', CONDITION_CONTROLS[4]],
-    ['de', CONDITION_CONTROLS[5]],
-  ] as const)(
-    '%s: a count asked under its recorded conditions is answered',
-    async (locale, [id, question]) => {
+  it.each(
+    CONDITION_CONTROLS.map(
+      ([id, question]) =>
+        [isGerman(question) ? 'de' : 'en', id, question] as const,
+    ),
+  )(
+    '%s: %s "%s" is answered under its recorded conditions',
+    async (locale, id, question) => {
       await open({ select: pickFact(id) });
       const { body } = await ask({ locale, question, history: [] });
       expect(body.status).toBe('answer');
@@ -1039,6 +1104,44 @@ describe('textBindsCount', () => {
       'Wie viel schneller ist es bei warmem Cache?',
       'Im warmen Benchmark war es 31 Prozent schneller.',
       true,
+    ],
+    [
+      'How much faster is it with a warm and a cold cache?',
+      'A warm benchmark was 31 percent faster.',
+      false,
+    ],
+    [
+      'Wie viel schneller ist es bei warmem und kaltem Cache?',
+      'Im warmen Benchmark war es 31 Prozent schneller.',
+      false,
+    ],
+    [
+      'How much faster is it with the cache disabled?',
+      'A warm benchmark was 31 percent faster.',
+      false,
+    ],
+    [
+      'How much faster is it in production?',
+      'A warm benchmark was 31 percent faster.',
+      false,
+    ],
+    ['How many tests passed or were skipped?', 'Seven tests passed.', false],
+    [
+      'Wie viele Tests wurden bestanden oder übersprungen?',
+      'Sieben Tests bestanden.',
+      false,
+    ],
+    ['How many tests were skipped?', 'Two tests were skipped.', true],
+    ['How many tests passed?', 'Seven tests passed.', true],
+    [
+      'How many players can play against one another?',
+      'Up to 4 players can play at once on the couch.',
+      false,
+    ],
+    [
+      'Wie viele Spieler können gegeneinander spielen?',
+      'Bis zu 4 Spieler spielen gleichzeitig auf der Couch.',
+      false,
     ],
   ])('"%s" in "%s" is bound: %s', (question, text, expected) => {
     expect(binds(question, text)).toBe(expected);

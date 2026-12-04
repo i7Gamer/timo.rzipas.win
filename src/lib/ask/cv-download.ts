@@ -110,8 +110,10 @@ const otherLanguage = [
     ),
   ),
 ].join('|');
+/** "German-language", "German language", "englischsprachigen": the compact adjective. */
+const COMPACT_SUFFIX = String.raw`(?:sprachig\w*|[\s-]language)?`;
 const languageMention = new RegExp(
-  String.raw`\b(?:(?<other>${otherLanguage})|(?<en>english|englisch${INFLECTION})|(?<de>german|deutsch${INFLECTION}))\b`,
+  String.raw`\b(?:(?<other>${otherLanguage})|(?<en>english|englisch${INFLECTION})|(?<de>german|deutsch${INFLECTION}))${COMPACT_SUFFIX}\b`,
   'g',
 );
 
@@ -135,6 +137,11 @@ const EDITION_MODIFIER = String.raw`(?:pdf|word|full|short|latest|current|new|up
 const slotAfter = new RegExp(
   String.raw`^\s+(?:${EDITION_MODIFIER}\s+)?${EDITION_NOUN}\b`,
 );
+/** A translation request names the file's language: "translate it into Japanese", "ins Japanische". */
+const TRANSLATION = /\b(?:translat\w*|uebersetz\w*)\b/;
+const translatedInto =
+  /\b(?:into|to|ins|in|auf|nach|zu)\s+(?:(?:a|an|eine[nrms]?)\s+)?$/;
+const translationOf = /^\s+(?:translations?|uebersetzung\w*)\b/;
 
 /**
  * The languages that fill an edition slot. A language that describes an
@@ -161,7 +168,12 @@ const editionSlots = (text: string, everything = false): LanguageMention[] => {
       if (everything) return true;
       const before = text.slice(0, group[0].start);
       const after = text.slice(group.at(-1)!.end);
-      return slotBefore.test(before) || slotAfter.test(after);
+      return (
+        slotBefore.test(before) ||
+        slotAfter.test(after) ||
+        (TRANSLATION.test(text) &&
+          (translatedInto.test(before) || translationOf.test(after)))
+      );
     })
     .flat();
 };

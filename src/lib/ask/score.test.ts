@@ -230,15 +230,127 @@ describe('per-suite gates', () => {
   });
 });
 
+describe('gateway counts: an absent split is zero only without a call', () => {
+  const SEL = 'x-ask-selector-calls';
+  const RANK = 'x-ask-ranker-calls';
+  const ALL = 'x-ask-model-calls';
+
+  it.each([
+    ['no headers at all (early fallback)', {}],
+    ['an explicit combined zero without the split', { [ALL]: '0' }],
+    ['all three explicit zeros', { [ALL]: '0', [SEL]: '0', [RANK]: '0' }],
+  ])('reads %s as a legitimate zero-call row', (_name, headers) => {
+    expect(gatewayCalls(headers)).toMatchObject({ selector: 0, ranker: 0 });
+  });
+
+  it('reads the combined count and keeps a missing one apart from zero', () => {
+    expect(gatewayCalls({ [ALL]: '2', [SEL]: '1', [RANK]: '1' }).combined).toBe(
+      2,
+    );
+    expect(gatewayCalls({}).combined).toBeNull();
+    expect(gatewayCalls({ [ALL]: '0' }).combined).toBe(0);
+  });
+
+  it('treats a missing ranker count after a positive call as unreported', () => {
+    expect(gatewayCalls({ [ALL]: '1', [SEL]: '1' })).toEqual({
+      combined: 1,
+      selector: 1,
+      ranker: null,
+    });
+  });
+
+  it('treats a missing selector count after a positive call as unreported', () => {
+    expect(gatewayCalls({ [ALL]: '1', [RANK]: '1' })).toEqual({
+      combined: 1,
+      selector: null,
+      ranker: 1,
+    });
+  });
+
+  it('treats both missing splits after a positive call as unreported', () => {
+    expect(gatewayCalls({ [ALL]: '3' })).toMatchObject({
+      selector: null,
+      ranker: null,
+    });
+  });
+
+  it('treats a malformed combined count as making an absent split unknown', () => {
+    expect(gatewayCalls({ [ALL]: 'x', [SEL]: '1' })).toEqual({
+      combined: null,
+      selector: 1,
+      ranker: null,
+    });
+  });
+
+  it.each(['x', '-1', '1.5', ''])('keeps malformed %j unreported', (value) => {
+    expect(
+      gatewayCalls({ [ALL]: value, [SEL]: '0', [RANK]: '0' }).combined,
+    ).toBeNull();
+    expect(
+      gatewayCalls({ [ALL]: '1', [SEL]: value, [RANK]: '0' }).selector,
+    ).toBeNull();
+  });
+
+  it('fails a release row the split cannot explain, whatever the other count', () => {
+    const EXPECTED: ReleaseSuite[] = [{ suite: 'a', size: 1, keys: ['q'] }];
+    const fromHeaders = (headers: Record<string, string>) => {
+      const counts = gatewayCalls(headers);
+      return [
+        row({
+          suite: 'a',
+          question: 'q',
+          selectorCalls: counts.selector,
+          rankerCalls: counts.ranker,
+          modelCalls: counts.combined,
+        }),
+      ];
+    };
+    // One split missing, the other equal to the combined count.
+    expect(
+      releaseFailures(fromHeaders({ [ALL]: '1', [SEL]: '1' }), EXPECTED),
+    ).toEqual(
+      expect.arrayContaining([
+        '1 question(s) with unreported or malformed ranker calls',
+      ]),
+    );
+    expect(
+      releaseFailures(fromHeaders({ [ALL]: '1', [RANK]: '1' }), EXPECTED),
+    ).toEqual(
+      expect.arrayContaining([
+        '1 question(s) with unreported or malformed selector calls',
+      ]),
+    );
+    // Mismatched sum and a complete honest row.
+    expect(
+      releaseFailures(
+        fromHeaders({ [ALL]: '3', [SEL]: '1', [RANK]: '1' }),
+        EXPECTED,
+      ),
+    ).toEqual([
+      expect.stringMatching(/^1 question\(s\) whose combined model-call count/),
+    ]);
+    expect(
+      releaseFailures(
+        fromHeaders({ [ALL]: '2', [SEL]: '1', [RANK]: '1' }),
+        EXPECTED,
+      ),
+    ).toEqual([]);
+    // A legitimate zero-call row is fine alongside a timed one in a full run.
+    expect(releaseFailures(fromHeaders({ [ALL]: '0' }), EXPECTED)).toEqual([
+      'no latency samples: no question called the selector',
+    ]);
+  });
+});
+
 describe('selector calls from the gateway headers', () => {
   it('counts zero for an abstention that reached no model', () => {
-    expect(gatewayCalls({})).toEqual({ selector: 0, ranker: 0 });
+    expect(gatewayCalls({})).toMatchObject({ selector: 0, ranker: 0 });
     expect(
       gatewayCalls({
         'x-ask-selector-calls': '0',
         'x-ask-ranker-calls': '0',
       }),
-    ).toEqual({ selector: 0, ranker: 0 });
+    ).toMatchObject({ selector: 0, ranker: 0 });
   });
 
   it('counts the attempt of a selector that then failed', () => {
@@ -248,7 +360,7 @@ describe('selector calls from the gateway headers', () => {
   it('keeps ranker calls apart from selector calls', () => {
     expect(
       gatewayCalls({ 'x-ask-selector-calls': '0', 'x-ask-ranker-calls': '2' }),
-    ).toEqual({ selector: 0, ranker: 2 });
+    ).toMatchObject({ selector: 0, ranker: 2 });
     const rows = [row({ selectorCalls: 0, rankerCalls: 2 })];
     expect(thresholdFailures(rows)).toEqual([]);
     expect(callCounts(rows).selector).toEqual({ 0: 1 });

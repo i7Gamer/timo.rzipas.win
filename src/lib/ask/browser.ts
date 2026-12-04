@@ -174,6 +174,31 @@ function sourcesOf(reply: HTMLElement): SourceGroup[] {
   });
 }
 
+/** Runs of any whitespace, newlines included. */
+const WHITESPACE_RUN = /\s+/g;
+
+/** The answer text shown around the source sections, one entry per block. */
+type Frame = { before: string[]; after: string[] };
+
+/** Splits the reply's own blocks around its source sections; none: no sections. */
+export function frameOf(reply: HTMLElement): Frame | undefined {
+  const nodes = Array.from(reply.childNodes);
+  const isSection = (node: Node) =>
+    node.nodeType === node.ELEMENT_NODE &&
+    (node as Element).matches('div.space-y-1');
+  const first = nodes.findIndex(isSection);
+  if (first < 0) return undefined;
+  const last = nodes.findLastIndex(isSection);
+  const blocks = (part: Node[]) =>
+    part
+      .map((node) => answerText(node).replace(WHITESPACE_RUN, ' ').trim())
+      .filter(Boolean);
+  return {
+    before: blocks(nodes.slice(0, first)),
+    after: blocks(nodes.slice(last + 1)),
+  };
+}
+
 /** The container of one cited source in an answer. */
 function sourceSection() {
   const section = document.createElement('div');
@@ -229,6 +254,7 @@ export function setupAskWork(panel: HTMLElement) {
   const transcript: (ChatTurn & {
     subjects: SiteSubject[];
     evidence: SourceGroup[];
+    frame?: Frame;
     /** Sources the answer cited, shown again when it is recalled. */
     citations: Citation[];
     localOnly: boolean;
@@ -476,6 +502,7 @@ export function setupAskWork(panel: HTMLElement) {
           : {}),
         subjects: replySubjects.get(reply) ?? [],
         evidence: sourcesOf(reply),
+        frame: frameOf(reply),
         citations: citationsOf(reply),
         localOnly: reply.hasAttribute('data-ask-local-only'),
         documents: replyDocuments.get(reply) ?? [],
@@ -691,6 +718,14 @@ export function setupAskWork(panel: HTMLElement) {
       turn.answerLang === siteLocale ? siteMessages : otherMessages
     ).evidence;
     const groups = [...turn.evidence];
+    // Grouped paragraphs are in the flat answer text too: a replay that lays
+    // the sections out again starts from the text around them instead.
+    const { frame } = turn;
+    const regroup = frame && groups.some(({ paragraphs }) => paragraphs.length);
+    if (frame && regroup) {
+      reply.replaceChildren();
+      for (const text of frame.before) addParagraph(reply, text);
+    }
     for (const cited of turn.citations) {
       const at = groups.findIndex(
         ({ href, label: title }) =>
@@ -711,6 +746,8 @@ export function setupAskWork(panel: HTMLElement) {
       }
       reply.append(section);
     }
+    if (frame && regroup)
+      for (const text of frame.after) addParagraph(reply, text);
     reply.lang = turn.answerLang;
     showDocuments(
       reply,

@@ -382,3 +382,66 @@ describe('replayed comparisons keep each paragraph with its own link', () => {
     },
   );
 });
+
+/** Everything a reader sees of a reply, and the sources it cites. */
+const shown = (reply: Element) => ({
+  text: reply.textContent,
+  citations: [
+    ...reply.querySelectorAll('[data-ask-citation], [data-ask-attribution]'),
+  ].map((link) => [link.getAttribute('href'), link.textContent]),
+});
+
+const LAST = {
+  en: 'What was your last answer?',
+  de: 'Was war deine letzte Antwort?',
+} as const;
+
+describe('replayed comparisons show each paragraph exactly once', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page the first answer is shown again unchanged, twice',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const original = await ask(COMPARE[page].first);
+        const expected = shown(original);
+        expect(expected.citations).toHaveLength(2);
+        expect(shown(await ask(COMPARE[page].recall))).toEqual(expected);
+        expect(shown(await ask(COMPARE[page].recall))).toEqual(expected);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page returning to the topic shows the answer unchanged, twice',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const expected = shown(await ask(COMPARE[page].first));
+        await ask(COMPARE[page].other);
+        expect(shown(await ask(COMPARE[page].back))).toEqual(expected);
+        expect(shown(await ask(COMPARE[page].back))).toEqual(expected);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page recalling the last answer, again and again, never grows it',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const expected = shown(await ask(COMPARE[page].first));
+        expect(shown(await ask(COMPARE[page].recall))).toEqual(expected);
+        expect(shown(await ask(LAST[page]))).toEqual(expected);
+        expect(shown(await ask(LAST[page]))).toEqual(expected);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+});

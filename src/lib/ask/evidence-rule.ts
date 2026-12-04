@@ -1,3 +1,4 @@
+import { namesUnboundProvider } from './provider-role.ts';
 import { namesUnrecordedTechnology } from './technology-lexicon.ts';
 import { facts, normalize, normalizeCoordinated, sources } from './catalog.ts';
 import type { Fact } from './catalog.ts';
@@ -270,6 +271,7 @@ export function coversRequest(
     namesUnrecordedTechnology(question, [
       ...supportedVocabulary(idsOfSameSources(ids)),
     ]) ||
+    namesUnboundProvider(question, ids) ||
     datesOnlyThePage(terms, ids) ||
     namesUnstatedAmount(terms, ids) ||
     (flagged && (unrecordedDetail(terms, ids) || !supportsRequest(terms, ids)))

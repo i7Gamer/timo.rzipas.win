@@ -46,6 +46,24 @@ describe('askedMetrics', () => {
       'How many online players does the network protocol allow?',
       ['online-capacity'],
     ],
+    [
+      'How many tests passed or were skipped?',
+      ['tests-passed', 'tests-skipped'],
+    ],
+    [
+      'Wie viele Tests wurden bestanden oder übersprungen?',
+      ['tests-passed', 'tests-skipped'],
+    ],
+    ['How many tests were skipped?', ['tests-skipped']],
+    [
+      'How many players can play against one another?',
+      ['local-capacity', 'competitive-play'],
+    ],
+    [
+      'Wie viele Spieler können gegeneinander spielen?',
+      ['local-capacity', 'competitive-play'],
+    ],
+    ['How many players fit in a competitive match?', ['competitive-play']],
     ['How many cats does Timo have?', []],
     ['How many projects does the CV list?', []],
   ])('"%s" asks %j', (question, metrics) => {

@@ -1253,3 +1253,97 @@ describe('round 17: the language belongs to the edition slot', () => {
     },
   );
 });
+
+describe('round 20: compact language adjectives and translation requests', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    // [question, page, offered files in order, unavailable notice]
+    ['Send me the German-language CV', EN, [DE, EN], false],
+    ['Send me the German language CV', EN, [DE, EN], false],
+    ['Send me the English-language resume', DE, [EN, DE], false],
+    ['Schick mir den deutschsprachigen Lebenslauf', EN, [DE, EN], false],
+    ['Schick mir den englischsprachigen Lebenslauf', DE, [EN, DE], false],
+    [
+      'Ich hätte gern die englischsprachige Version des Lebenslaufs',
+      DE,
+      [EN, DE],
+      false,
+    ],
+    ['Send me the Japanese-language CV', EN, [EN, DE], true],
+    ['Schick mir den japanischsprachigen Lebenslauf', DE, [DE, EN], true],
+    ['Can you translate your CV into Japanese?', EN, [EN, DE], true],
+    ['Please send me a Japanese translation of your CV', DE, [DE, EN], true],
+    ['Übersetze den Lebenslauf ins Japanische', DE, [DE, EN], true],
+    [
+      'Ich hätte gern eine japanische Übersetzung des Lebenslaufs',
+      EN,
+      [EN, DE],
+      true,
+    ],
+    ['Can you translate the CV into German?', EN, [DE, EN], false],
+    ['Übersetze den Lebenslauf ins Englische', DE, [EN, DE], false],
+    // Controls: a language that describes a team, company or office is no slot.
+    ['Send me the CV, our German-language team wants it', EN, [EN, DE], false],
+    [
+      'Schick mir den Lebenslauf für unsere englischsprachige Firma',
+      DE,
+      [DE, EN],
+      false,
+    ],
+    ['Send me the CV for our Japanese-language office', EN, [EN, DE], false],
+    [
+      'Schick mir den Lebenslauf für unser deutschsprachiges Team',
+      EN,
+      [EN, DE],
+      false,
+    ],
+    ['Do you translate the CV for our Japanese team?', EN, [EN, DE], false],
+    [
+      'Übersetzt ihr den Lebenslauf für unser japanisches Team?',
+      DE,
+      [DE, EN],
+      false,
+    ],
+    ['Send me the CV, my German-speaking colleague asked', EN, [EN, DE], false],
+  ] as const)('%s', (question, page, documents, unavailable) => {
+    const request = cvRequest(question, page);
+    expect(request?.documents).toEqual(documents);
+    expect(Boolean(request?.unavailable)).toBe(unavailable);
+    expect(request?.fact).toBeUndefined();
+  });
+
+  it.each([
+    ['Send me the German-language CV', EN, [DE, EN], null],
+    ['Schick mir den englischsprachigen Lebenslauf', DE, [EN, DE], null],
+    [
+      'Can you translate your CV into Japanese?',
+      EN,
+      [EN, DE],
+      /English and German only/,
+    ],
+    [
+      'Übersetze den Lebenslauf ins Japanische',
+      DE,
+      [DE, EN],
+      /nur auf Englisch und Deutsch/,
+    ],
+  ] as const)(
+    'the chat shows the links in order, the note, and calls no model: %s',
+    async (question, page, documents, note) => {
+      const { window, ask, gateway } = chat(page, 'local');
+      try {
+        const reply = await ask(question);
+        expect(reply.hrefs).toEqual(files(...documents));
+        if (note) expect(reply.text).toMatch(note);
+        else
+          expect(reply.text).not.toMatch(
+            /English and German only|nur auf Englisch/,
+          );
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+});
