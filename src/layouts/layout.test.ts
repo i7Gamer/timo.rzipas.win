@@ -10,6 +10,9 @@ function read(file: string): string {
   return readFileSync(join(SRC_DIR, file), 'utf8');
 }
 
+/** flex-wrap without a variant, i.e. wrapping at every width. */
+const UNCONDITIONAL_WRAP = /(?<![\w:-])flex-wrap\b/;
+
 /** Every max-width utility a file asks for, in source order. */
 function maxWidthUtilities(file: string): string[] {
   return [...read(file).matchAll(/\bmax-w-[a-z0-9[\]-]+/g)].map(([hit]) => hit);
@@ -85,9 +88,19 @@ describe('header', () => {
 
     // These three utilities previously forced a second row below sm,
     // increasing the sticky header height even when the links fit.
-    expect(rowTag).not.toMatch(/\bflex-wrap\b/);
+    expect(rowTag).not.toMatch(UNCONDITIONAL_WRAP);
     expect(navTag).not.toMatch(/\border-last\b/);
     expect(navTag).not.toMatch(/\bw-full\b/);
+  });
+
+  it('wraps the row and the links only below xs, at a large text size', () => {
+    const header = read('components/Header.astro');
+    const rowTag = /<div\b[^>]*>/.exec(header)?.[0];
+    const navTag = /<nav\b[^>]*>/.exec(header)?.[0];
+    for (const tag of [rowTag, navTag]) {
+      expect(tag).toContain('max-xs:flex-wrap');
+      expect(tag).not.toMatch(UNCONDITIONAL_WRAP);
+    }
   });
 
   it('switches between the menu and the inline links at the same width', () => {
