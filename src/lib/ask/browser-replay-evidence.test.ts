@@ -6,6 +6,8 @@ import { setupAskWork } from './browser';
 const EVIDENCE_LABEL = { en: 'Supporting excerpts', de: 'Belege' } as const;
 const SPOTIFY_HREF = '/projects/spotify-stats-tracker/';
 const MYSPEED_HREF = '/projects/myspeed/';
+const HOMELAB_HREF = '/homelab/';
+const HEARTHCOIL_HREF = '/projects/hearthcoil/';
 const GATEWAY_DOWN = 503;
 const PAGES = {
   en: [
@@ -25,6 +27,27 @@ const PAGES = {
       overview: ['MySpeed is a speed test tracker Timo forked.'],
       sections: [],
     },
+    {
+      href: HOMELAB_HREF,
+      title: 'Homelab',
+      overview: ['Timo runs a homelab.'],
+      sections: [
+        {
+          heading: 'Local LLM',
+          paragraphs: ['A local model runs on the GPU box.'],
+        },
+        {
+          heading: 'Open WebUI',
+          paragraphs: ['Open WebUI fronts the local models.'],
+        },
+      ],
+    },
+    {
+      href: HEARTHCOIL_HREF,
+      title: 'Hearthcoil',
+      overview: ['Hearthcoil is a couch co-op game.'],
+      sections: [],
+    },
   ],
   de: [
     {
@@ -41,6 +64,27 @@ const PAGES = {
       href: MYSPEED_HREF,
       title: 'MySpeed',
       overview: ['MySpeed ist ein Speedtest-Tracker, den Timo geforkt hat.'],
+      sections: [],
+    },
+    {
+      href: HOMELAB_HREF,
+      title: 'Homelab',
+      overview: ['Timo betreibt ein Homelab.'],
+      sections: [
+        {
+          heading: 'Lokales Sprachmodell',
+          paragraphs: ['Ein lokales Modell läuft auf dem GPU-Rechner.'],
+        },
+        {
+          heading: 'Open WebUI',
+          paragraphs: ['Open WebUI stellt die lokalen Modelle bereit.'],
+        },
+      ],
+    },
+    {
+      href: HEARTHCOIL_HREF,
+      title: 'Hearthcoil',
+      overview: ['Hearthcoil ist ein Couch-Koop-Spiel.'],
       sections: [],
     },
   ],
@@ -182,4 +226,84 @@ describe('replayed answers keep their supporting excerpts', () => {
       await window.happyDOM.close();
     }
   });
+});
+
+/** Which passages sit under which source link, in order. */
+const grouping = (reply: Element) =>
+  [...reply.querySelectorAll('[data-ask-evidence]')].map((block) => ({
+    source: block.previousElementSibling?.getAttribute('href'),
+    passages: [...block.querySelectorAll('p')].map((part) => part.textContent),
+    lang: block.closest('[lang]')?.getAttribute('lang'),
+  }));
+
+const AI = {
+  en: {
+    first: 'How does Timo use AI?',
+    other: 'Tell me about MySpeed',
+    back: 'Back to Homelab',
+    recall: 'What was your first answer?',
+  },
+  de: {
+    first: 'Wie nutzt Timo KI?',
+    other: 'Was ist MySpeed?',
+    back: 'Zurück zu Homelab',
+    recall: 'Was war deine erste Antwort?',
+  },
+} as const;
+
+describe('replayed answers keep which passages belong to which source', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['en', 'de'] as const)(
+    'control: the original %s AI answer has one group per source',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const original = await ask(AI[page].first);
+        const groups = grouping(original);
+        expect(groups.map(({ source }) => source)).toEqual([
+          HOMELAB_HREF,
+          HEARTHCOIL_HREF,
+        ]);
+        expect(groups[0].passages).toHaveLength(2);
+        expect(groups[1].passages).toHaveLength(1);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page first-answer recall and its replay keep the grouping',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const original = await ask(AI[page].first);
+        const recalled = await ask(AI[page].recall);
+        expect(grouping(recalled)).toEqual(grouping(original));
+        expect(excerpts(recalled).markup).toEqual(excerpts(original).markup);
+        const again = await ask(AI[page].recall);
+        expect(grouping(again)).toEqual(grouping(original));
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page topic recall keeps the grouping, twice',
+    async (page) => {
+      const { window, ask } = await chat(page);
+      try {
+        const original = await ask(AI[page].first);
+        await ask(AI[page].other);
+        const restored = await ask(AI[page].back);
+        expect(grouping(restored)).toEqual(grouping(original));
+        const again = await ask(AI[page].back);
+        expect(grouping(again)).toEqual(grouping(original));
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
 });

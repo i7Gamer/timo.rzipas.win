@@ -16,6 +16,11 @@
 // built-in suites). --questions <file> appends a reviewed question set,
 // --report <file> writes the rows as JSON, --rank-port <port> picks the ranker,
 // --baseline ignores approved-answers.json.
+//
+// Release: --release runs exactly the pinned suites (dev-questions, held-out,
+// original, paraphrases; see release-suites.ts) through the gateway in one run
+// and is the only run that can print "RELEASE thresholds passed". It takes no
+// other suite, mode or --questions flag. Every other run is a diagnostic.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
@@ -58,6 +63,11 @@ import {
 } from './approved-expectations.ts';
 import { missReason, missReasonCounts } from './miss-reason.ts';
 import {
+  DEV_QUESTIONS_FILE,
+  RELEASE_SUITES,
+  releaseSuiteProblems,
+} from './release-suites.ts';
+import {
   historyTurns,
   parseQuestionSet,
   type HistoryEntry,
@@ -98,9 +108,29 @@ if (mode === 'gateway' && !graniteLocal && !rankerUrl)
   throw new Error(
     'Set ASK_GRANITE=local to exercise the native gateway and Granite fallback',
   );
+const release = has('--release');
+const RELEASE_EXCLUDES = [
+  '--index',
+  '--lexical',
+  '--original',
+  '--paraphrases',
+  '--routing',
+  '--misses',
+  '--answers',
+  '--baseline',
+  '--questions',
+];
+if (release) {
+  const clash = RELEASE_EXCLUDES.filter(has);
+  if (clash.length)
+    throw new Error(`--release cannot be combined with ${clash.join(' ')}`);
+  const problems = releaseSuiteProblems(RELEASE_SUITES);
+  if (problems.length)
+    throw new Error('release suites are inconsistent: ' + problems.join('; '));
+}
 const baseline = has('--baseline');
 const reportPath = valueOf('--report');
-const questionsFile = valueOf('--questions');
+const questionsFile = release ? DEV_QUESTIONS_FILE : valueOf('--questions');
 const rankPortValue = valueOf('--rank-port');
 const rankPort =
   rankPortValue === undefined ? undefined : Number(rankPortValue);
@@ -294,7 +324,7 @@ for (const fixture of fixtures) {
   let httpStatus: number | null = null;
   let selectorEvidenceIds: string[] = [];
   let selectorCalls: number | null = 0;
-  let rankerCalls = 0;
+  let rankerCalls: number | null = 0;
   const ollamaCalls: OllamaCall[] = [];
   setOllamaCallListener((call) => ollamaCalls.push(call));
   const start = performance.now();
@@ -303,7 +333,7 @@ for (const fixture of fixtures) {
     const response = await runGateway(question, locale, history);
     httpStatus = response.status;
     ms = response.ms;
-    rankerCalls = response.rankerCalls ?? 0;
+    rankerCalls = response.rankerCalls;
     selectorCalls = response.selectorCalls;
     selectorEvidenceIds = response.selectorEvidenceIds;
     actual =
@@ -386,7 +416,9 @@ for (const fixture of fixtures) {
   });
 }
 
-const report = scoreReport(rows);
+const report = scoreReport(rows, {
+  release: release ? RELEASE_SUITES : undefined,
+});
 const missReasons = missReasonCounts(rows.map(({ missReason }) => missReason));
 console.log(
   mode,
@@ -422,6 +454,8 @@ if (reportPath)
     JSON.stringify(
       {
         mode,
+        release,
+        certified: report.certified,
         corpusVersion,
         failures: report.failures,
         table: scoreTable(rows),

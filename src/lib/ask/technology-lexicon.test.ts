@@ -29,6 +29,17 @@ describe('technologiesNamed', () => {
     ['Hat Timo mit Swift gearbeitet?', ['Swift']],
     ['Did Timo write Rust code?', ['Rust']],
     ['Did Timo write Go code?', ['Go']],
+    ['Was Rust used for SpotifyTracker?', ['Rust']],
+    ['Was Rust written for SpotifyTracker?', ['Rust']],
+    ['Is Rust used anywhere on the site?', ['Rust']],
+    ['Was SpotifyTracker built in Go?', ['Go']],
+    ['Hat Timo für SpotifyTracker Rust verwendet?', ['Rust']],
+    ['Hat Timo für SpotifyTracker Go benutzt?', ['Go']],
+    ['Wurde Swift für die App eingesetzt?', ['Swift']],
+    ['Wurde Rust für SpotifyTracker verwendet?', ['Rust']],
+    ['Ist SpotifyTracker in Rust geschrieben?', ['Rust']],
+    ['Ist SpotifyTracker Rust-basiert?', ['Rust']],
+    ['Hat Timo SpotifyTracker in Go programmiert?', ['Go']],
   ])('finds the technologies of %j', (question, expected) => {
     expect(names(question)).toEqual(expected);
   });
@@ -45,6 +56,12 @@ describe('technologiesNamed', () => {
     'Did he swiftly answer?',
     'Hat Timo viel Rost gesehen?',
     'What does the R in R&D stand for?',
+    'Did the Rust on the bike spread?',
+    'Will he go to the conference?',
+    'Wir gehen zur Spring-Messe.',
+    'Hat Timo den Express am Bahnhof genommen?',
+    'Did Timo get the Swift reply from the office?',
+    'Wo wurde das Foto vom Rust-Ring gemacht?',
   ])('finds no technology in %j', (question) => {
     expect(names(question)).toEqual([]);
   });

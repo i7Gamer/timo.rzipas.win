@@ -18,6 +18,11 @@ export const METRICS = {
     cues: /\b(?:can(?: \w+){0,2} play|could(?: \w+){0,2} play|together|at once|simultaneous\w*|same time|couch|co ?op|gleichzeitig\w*|zusammen|lokal\w*|(?:koennen?|kann|koennte\w*)(?: \w+){0,3} spielen|spielen (?:koennen|kann))\b/,
     plain: false,
   },
+  // A relation of its own: the couch capacity never answers an online question
+  'online-capacity': {
+    cues: /\b(?:online|internet|network\w*|netzwerk\w*|remote)\b/,
+    plain: false,
+  },
   'tests-passed': {
     cues: /\b(?:pass\w*|green|succeed\w*|bestand\w*|bestehen|erfolgreich\w*)\b/,
     plain: false,
@@ -58,9 +63,38 @@ export const METRICS = {
 export type MetricId = keyof typeof METRICS;
 export const METRIC_IDS = Object.keys(METRICS) as MetricId[];
 
+/** Words that negate the outcome or relation that follows them. */
+const NEGATION = String.raw`(?:\w+n t|not|never|no longer|nicht|kein\w*|nie|niemals)`;
+/** Words between a negation and the outcome it negates ("did not really pass"). */
+const NEGATION_WINDOW = 3;
+const POSITIVE = String.raw`(?:pass\w*|succeed\w*|green|bestand\w*|bestehen|erfolgreich\w*)`;
+const NEGATIVE = String.raw`(?:fail\w*|fehlgeschlagen\w*|fehlschlag\w*|scheiter\w*|gescheitert\w*)`;
+const NEGATED_OUTCOME = new RegExp(
+  String.raw`\b${NEGATION}(?: \w+){0,${NEGATION_WINDOW}} (?:(${POSITIVE})|${NEGATIVE})\b`,
+  'g',
+);
+/** Cues that name couch, same-screen play whatever else the question says. */
+const LOCAL_EXPLICIT =
+  /\b(?:couch|local\w*|lokal\w*|same screen|one screen|split screen|same device|selben (?:geraet|bildschirm)|co ?op)\b/;
+
+/**
+ * "did not pass" states the opposite outcome: the negated cue becomes its
+ * counterpart, so a negation never leaves the positive cue standing.
+ */
+function resolveNegation(text: string) {
+  return text.replace(NEGATED_OUTCOME, (_match, positive?: string) =>
+    positive ? ' failed ' : ' passed ',
+  );
+}
+
 /** The metrics whose cue words appear in `text` (normalized). */
 function cued(text: string) {
-  return METRIC_IDS.filter((id) => METRICS[id].cues.test(text));
+  const resolved = resolveNegation(text);
+  const found = METRIC_IDS.filter((id) => METRICS[id].cues.test(resolved));
+  // An explicit "online" is no couch play, and "together" alone does not say so
+  return found.includes('online-capacity') && !LOCAL_EXPLICIT.test(resolved)
+    ? found.filter((id) => id !== 'local-capacity')
+    : found;
 }
 
 /** The metrics a normalized question asks for; none for a plain question. */
@@ -83,3 +117,6 @@ export function answersMetric(
   if (!recorded) return false;
   return asked.length ? asked.includes(recorded) : METRICS[recorded].plain;
 }
+
+/** Whether a question that names no relation already asks for this metric. */
+export const isPlain = (metric: MetricId) => METRICS[metric].plain;

@@ -109,15 +109,35 @@ export const TECHNOLOGIES: readonly Technology[] = [
   tech('Webpack'),
 ];
 
-/** The words in front of a name that mark it as a technology ("use Go", "mit Go"). */
-const CONTEXT_BEFORE = new Set(
+/** The words directly in front of a name that mark it as a technology ("use Go", "mit Go"). */
+const PREPOSITION_BEFORE = new Set(
+  'with in using like mit von auf kennt beherrscht erfahrung kenntnisse vertraut'.split(
+    ' ',
+  ),
+);
+/** Usage verbs that put a technology after them within the window ("use the Go", "wrote Rust"). */
+const USAGE_BEFORE = new Set(
   (
-    'with in using use used uses write wrote writes written code coded program ' +
-    'programmed know knows knew learn learned experience skills skill knowledge ' +
-    'fluent proficient familiar like mit von auf nutzt nutzen benutzt verwendet ' +
-    'kennt beherrscht kann erfahrung kenntnisse vertraut programmiert geschrieben'
+    'use used uses write wrote writes written code coded program programmed ' +
+    'know knows knew learn learned experience skills skill knowledge fluent ' +
+    'proficient familiar nutzt nutzen benutzt verwendet kann programmiert ' +
+    'geschrieben'
   ).split(' '),
 );
+/**
+ * Usage words that follow a name within the window, passive or verb-final:
+ * "Was Rust used for X", "für X Rust verwendet", "X in Rust geschrieben",
+ * and the stem of "Rust-basiert" / "Rust-based".
+ */
+const USAGE_AFTER = new Set(
+  (
+    'used using written built coded programmed implemented developed based ' +
+    'powered verwendet benutzt genutzt eingesetzt geschrieben programmiert ' +
+    'gebaut entwickelt umgesetzt basiert basierend'
+  ).split(' '),
+);
+/** How many words on either side of a name can carry its usage context. */
+const USAGE_WINDOW = 4;
 /** The words after a name that mark it as a technology ("Go code", "Rust-Projekte"). */
 const CONTEXT_AFTER = new Set(
   (
@@ -130,8 +150,10 @@ const CONTEXT_AFTER = new Set(
 /** Joiners that continue a list of technologies ("Python, Go and Rust"). */
 const LIST_JOINER = /\s*(?:,|&|\/|\+|\band\b|\bund\b|\bor\b|\boder\b)\s*$/i;
 const LETTER = String.raw`\p{L}\p{N}`;
-const LAST_WORD = new RegExp(String.raw`([${LETTER}]+)[^${LETTER}]*$`, 'u');
-const NEXT_WORD = new RegExp(String.raw`^[^${LETTER}]{0,2}([${LETTER}]+)`, 'u');
+const WORD = new RegExp(String.raw`[${LETTER}]+`, 'gu');
+/** Lowercase words of a text, in order. */
+const wordsOf = (text: string) =>
+  (text.match(WORD) ?? []).map((word) => word.toLowerCase());
 
 interface Hit {
   technology: Technology;
@@ -171,12 +193,12 @@ function inTechnologyContext(
   sure: readonly Hit[],
 ) {
   const before = question.slice(0, start);
-  if (CONTEXT_BEFORE.has(LAST_WORD.exec(before)?.[1].toLowerCase() ?? ''))
-    return true;
+  const left = wordsOf(before).slice(-USAGE_WINDOW);
+  const right = wordsOf(question.slice(end)).slice(0, USAGE_WINDOW);
   if (
-    CONTEXT_AFTER.has(
-      NEXT_WORD.exec(question.slice(end))?.[1]?.toLowerCase() ?? '',
-    )
+    PREPOSITION_BEFORE.has(left.at(-1) ?? '') ||
+    left.some((word) => USAGE_BEFORE.has(word)) ||
+    right.some((word) => CONTEXT_AFTER.has(word) || USAGE_AFTER.has(word))
   )
     return true;
   const joiner = LIST_JOINER.exec(before);

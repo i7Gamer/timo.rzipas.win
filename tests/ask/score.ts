@@ -21,14 +21,24 @@ const NAMED_QUESTIONS = 3;
 
 export interface ScoreRow {
   suite: string;
+  /** The fixture id; rows of sets without ids are keyed by their question. */
+  id?: string;
   locale: string;
   question: string;
   match: boolean;
   ms: number;
   /** Selector (model) calls for the question; null when not reported. */
   selectorCalls: number | null;
-  /** Ranker calls, counted apart from the selector's. */
-  rankerCalls: number;
+  /** Ranker calls, counted apart from the selector's; null when not reported. */
+  rankerCalls: number | null;
+}
+
+/** A suite a release has to run, with the question keys it must contain. */
+export interface ReleaseSuite {
+  suite: string;
+  size: number;
+  /** Each question's id, or its text where the set has no ids. */
+  keys: readonly string[];
 }
 
 /** Nearest-rank percentile; null without values. */
@@ -91,7 +101,10 @@ export function callCounts(rows: readonly ScoreRow[]) {
   return {
     selector,
     unreported,
-    rankerCalls: rows.reduce((sum, { rankerCalls }) => sum + rankerCalls, 0),
+    rankerCalls: rows.reduce(
+      (sum, { rankerCalls }) => sum + (rankerCalls ?? 0),
+      0,
+    ),
   };
 }
 
@@ -143,6 +156,11 @@ export function gatewayCalls(
   };
 }
 
+function verdict(ok: boolean, release: boolean) {
+  if (release) return ok ? 'RELEASE thresholds passed' : 'RELEASE FAILED';
+  return `DIAGNOSTIC run, not a release certification (thresholds ${ok ? 'met' : 'FAILED'})`;
+}
+
 const percent = (share: number) => `${Math.round(share * PERCENT)}%`;
 
 /** Every threshold the run misses; empty when it passes. */
@@ -185,9 +203,99 @@ export function thresholdFailures(
   return failures;
 }
 
-/** The printed summary and the exit code of a scored run. */
-export function scoreReport(rows: readonly ScoreRow[]) {
-  const failures = thresholdFailures(rows);
+const rowKey = ({ id, question }: ScoreRow) => id ?? question;
+const isCount = (value: number | null) =>
+  value !== null && Number.isInteger(value) && value >= 0;
+const isDuration = (ms: number) => Number.isFinite(ms) && ms >= 0;
+const listed = (keys: readonly string[]) =>
+  keys.slice(0, NAMED_QUESTIONS).join(' | ') +
+  (keys.length > NAMED_QUESTIONS ? ' | ...' : '');
+
+/** Per suite: the exact pinned question set must have run, once each. */
+function suiteCoverageFailures(
+  rows: readonly ScoreRow[],
+  expected: readonly ReleaseSuite[],
+) {
+  const failures: string[] = [];
+  const known = new Set(expected.map(({ suite }) => suite));
+  for (const suite of new Set(rows.map((next) => next.suite)))
+    if (!known.has(suite)) failures.push(`unexpected suite ${suite}`);
+  for (const { suite, size, keys } of expected) {
+    const group = rows.filter((next) => next.suite === suite);
+    if (!group.length) {
+      failures.push(`suite ${suite} is missing (expected ${size} questions)`);
+      continue;
+    }
+    if (group.length !== size)
+      failures.push(
+        `suite ${suite} has ${group.length} questions, expected ${size}`,
+      );
+    const seen = new Set<string>();
+    const repeated = new Set<string>();
+    for (const next of group) {
+      const key = rowKey(next);
+      if (seen.has(key)) repeated.add(key);
+      seen.add(key);
+    }
+    const wanted = new Set(keys);
+    const lacking = keys.filter((key) => !seen.has(key));
+    const unexpectedKeys = [...seen].filter((key) => !wanted.has(key));
+    if (repeated.size)
+      failures.push(`suite ${suite} repeats question ${listed([...repeated])}`);
+    if (lacking.length)
+      failures.push(`suite ${suite} lacks question ${listed(lacking)}`);
+    if (unexpectedKeys.length)
+      failures.push(
+        `suite ${suite} has unexpected question ${listed(unexpectedKeys)}`,
+      );
+  }
+  return failures;
+}
+
+/**
+ * What a certifying run adds to the thresholds: exactly the pinned suites with
+ * every question once, and complete measurements. A zero selector-call row is
+ * fine (local answers), but a run must have timed at least one selector call.
+ */
+export function releaseFailures(
+  rows: readonly ScoreRow[],
+  expected: readonly ReleaseSuite[],
+) {
+  const failures = suiteCoverageFailures(rows, expected);
+  const badSelector = rows.filter(
+    ({ selectorCalls }) => !isCount(selectorCalls),
+  );
+  const badRanker = rows.filter(({ rankerCalls }) => !isCount(rankerCalls));
+  const badTime = rows.filter(({ ms }) => !isDuration(ms));
+  if (badSelector.length)
+    failures.push(
+      `${badSelector.length} question(s) with unreported or malformed selector calls`,
+    );
+  if (badRanker.length)
+    failures.push(
+      `${badRanker.length} question(s) with unreported or malformed ranker calls`,
+    );
+  if (badTime.length)
+    failures.push(
+      `${badTime.length} question(s) with a missing or malformed duration`,
+    );
+  if (rows.length && !latencyStats(rows))
+    failures.push('no latency samples: no question called the selector');
+  return failures;
+}
+
+/**
+ * The printed summary and the exit code of a scored run. Only a release run
+ * (the pinned suites in full) can certify; any other run is a diagnostic.
+ */
+export function scoreReport(
+  rows: readonly ScoreRow[],
+  options: { release?: readonly ReleaseSuite[] } = {},
+) {
+  const failures = [
+    ...thresholdFailures(rows),
+    ...(options.release ? releaseFailures(rows, options.release) : []),
+  ];
   const stats = latencyStats(rows);
   const counts = callCounts(rows);
   const histogram = Object.entries(counts.selector)
@@ -204,8 +312,13 @@ export function scoreReport(rows: readonly ScoreRow[]) {
       (result) =>
         `suite ${result.suite}: ${result.passed}/${result.total} (need ${result.needed}) ${result.ok ? 'passed' : 'FAILED'}`,
     ),
-    failures.length ? 'thresholds FAILED' : 'thresholds passed',
+    verdict(failures.length === 0, Boolean(options.release)),
     ...failures.map((failure) => ' - ' + failure),
   ];
-  return { failures, lines, exitCode: failures.length ? 1 : 0 };
+  return {
+    failures,
+    lines,
+    exitCode: failures.length ? 1 : 0,
+    certified: Boolean(options.release) && failures.length === 0,
+  };
 }

@@ -7,11 +7,13 @@ import {
   latencyStats,
   gatewayCalls,
   percentile,
+  releaseFailures,
   scoreReport,
   scoreTable,
   suiteResults,
   SCORE_LIMITS,
   thresholdFailures,
+  type ReleaseSuite,
   type ScoreRow,
 } from '../../../tests/ask/score.ts';
 
@@ -266,4 +268,178 @@ describe('selector calls from the gateway headers', () => {
       expect(gatewayCalls({ 'x-ask-ranker-calls': value }).ranker).toBeNull();
     },
   );
+});
+
+describe('release mode', () => {
+  const EXPECTED: ReleaseSuite[] = [
+    { suite: 'dev', size: 3, keys: ['d1', 'd2', 'd3'] },
+    { suite: 'old', size: 2, keys: ['q one', 'q two'] },
+  ];
+  const dev = (ids: string[], over: Partial<ScoreRow> = {}) =>
+    ids.map((id) => row({ suite: 'dev', id, question: id + '?', ...over }));
+  const old = (questions: string[], over: Partial<ScoreRow> = {}) =>
+    questions.map((question) => row({ suite: 'old', question, ...over }));
+  const OLD = ['q one', 'q two'];
+  const complete = () => [...dev(['d1', 'd2', 'd3']), ...old(OLD)];
+
+  it('passes one honest complete run and certifies it', () => {
+    expect(releaseFailures(complete(), EXPECTED)).toEqual([]);
+    const report = scoreReport(complete(), { release: EXPECTED });
+    expect(report.exitCode).toBe(0);
+    expect(report.certified).toBe(true);
+    expect(report.lines.at(-1)).toBe('RELEASE thresholds passed');
+  });
+
+  it('fails a missing dev set although the old set passes', () => {
+    const rows = old(OLD);
+    expect(thresholdFailures(rows)).toEqual([]);
+    expect(releaseFailures(rows, EXPECTED)).toContain(
+      'suite dev is missing (expected 3 questions)',
+    );
+    const report = scoreReport(rows, { release: EXPECTED });
+    expect(report.exitCode).toBe(1);
+    expect(report.certified).toBe(false);
+    expect(report.lines.join('\n')).not.toMatch(/thresholds passed/);
+  });
+
+  it('fails a run without any question', () => {
+    expect(releaseFailures([], EXPECTED)).toEqual(
+      expect.arrayContaining([
+        'suite dev is missing (expected 3 questions)',
+        'suite old is missing (expected 2 questions)',
+      ]),
+    );
+  });
+
+  it('fails a trimmed dev set that passes 1/1', () => {
+    const rows = [...dev(['d1']), ...old(OLD)];
+    expect(thresholdFailures(rows)).toEqual([]);
+    const failures = releaseFailures(rows, EXPECTED);
+    expect(failures).toContain('suite dev has 1 questions, expected 3');
+    expect(failures).toContain('suite dev lacks question d2 | d3');
+    expect(scoreReport(rows, { release: EXPECTED }).exitCode).toBe(1);
+  });
+
+  it('fails an extra question in a suite and an unexpected suite', () => {
+    const rows = [
+      ...complete(),
+      ...dev(['d4']),
+      row({ suite: 'routing', question: 'r' }),
+    ];
+    const failures = releaseFailures(rows, EXPECTED);
+    expect(failures).toContain('suite dev has 4 questions, expected 3');
+    expect(failures).toContain('suite dev has unexpected question d4');
+    expect(failures).toContain('unexpected suite routing');
+  });
+
+  it('fails a duplicate id even when the count still fits', () => {
+    const failures = releaseFailures(
+      [...dev(['d1', 'd2', 'd2']), ...old(OLD)],
+      EXPECTED,
+    );
+    expect(failures).toContain('suite dev repeats question d2');
+    expect(failures).toContain('suite dev lacks question d3');
+  });
+
+  it('keys a row without an id by its question text', () => {
+    const failures = releaseFailures(
+      [...dev(['d1', 'd2', 'd3']), ...old(['q one', 'q one'])],
+      EXPECTED,
+    );
+    expect(failures).toContain('suite old repeats question q one');
+    expect(failures).toContain('suite old lacks question q two');
+  });
+
+  it('fails unreported selector calls and names the count', () => {
+    const rows = [
+      ...dev(['d1', 'd2'], { selectorCalls: null }),
+      ...dev(['d3']),
+      ...old(OLD),
+    ];
+    expect(releaseFailures(rows, EXPECTED)).toContain(
+      '2 question(s) with unreported or malformed selector calls',
+    );
+  });
+
+  it.each([-1, 1.5, Number.NaN])('fails malformed telemetry %j', (value) => {
+    expect(
+      releaseFailures(
+        [...dev(['d1', 'd2', 'd3'], { selectorCalls: value }), ...old(OLD)],
+        EXPECTED,
+      ),
+    ).toContain('3 question(s) with unreported or malformed selector calls');
+    expect(
+      releaseFailures(
+        [...dev(['d1', 'd2', 'd3'], { rankerCalls: value }), ...old(OLD)],
+        EXPECTED,
+      ),
+    ).toContain('3 question(s) with unreported or malformed ranker calls');
+  });
+
+  it('fails unreported ranker calls', () => {
+    expect(
+      releaseFailures(
+        [...dev(['d1', 'd2', 'd3'], { rankerCalls: null }), ...old(OLD)],
+        EXPECTED,
+      ),
+    ).toContain('3 question(s) with unreported or malformed ranker calls');
+  });
+
+  it.each([-5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'fails a malformed duration %j',
+    (ms) => {
+      const rows = [...dev(['d1', 'd2'], { ms }), ...dev(['d3']), ...old(OLD)];
+      expect(releaseFailures(rows, EXPECTED)).toContain(
+        '2 question(s) with a missing or malformed duration',
+      );
+    },
+  );
+
+  it('fails when no question called the selector, so no latency exists', () => {
+    const rows = [
+      ...dev(['d1', 'd2', 'd3'], { selectorCalls: 0 }),
+      ...old(OLD, { selectorCalls: 0 }),
+    ];
+    expect(releaseFailures(rows, EXPECTED)).toEqual([
+      'no latency samples: no question called the selector',
+    ]);
+  });
+
+  it('passes a legitimate zero-selector-call row beside timed ones', () => {
+    const rows = [
+      row({ suite: 'dev', id: 'd1', selectorCalls: 0, rankerCalls: 0 }),
+      ...dev(['d2', 'd3']),
+      ...old(OLD),
+    ];
+    expect(releaseFailures(rows, EXPECTED)).toEqual([]);
+    expect(scoreReport(rows, { release: EXPECTED }).exitCode).toBe(0);
+  });
+
+  it('still applies the pass-rate threshold', () => {
+    const rows = [...dev(['d1', 'd2', 'd3'], { match: false }), ...old(OLD)];
+    const report = scoreReport(rows, { release: EXPECTED });
+    expect(report.exitCode).toBe(1);
+    expect(report.certified).toBe(false);
+    expect(report.lines).toContain('RELEASE FAILED');
+  });
+});
+
+describe('diagnostic runs', () => {
+  it('never print "thresholds passed" and say they do not certify', () => {
+    const report = scoreReport(many(10));
+    expect(report.exitCode).toBe(0);
+    expect(report.certified).toBe(false);
+    expect(report.lines.join('\n')).not.toMatch(/thresholds passed/);
+    expect(report.lines.at(-1)).toBe(
+      'DIAGNOSTIC run, not a release certification (thresholds met)',
+    );
+  });
+
+  it('label a failing subset as diagnostic too', () => {
+    const report = scoreReport(many(10, { match: false }));
+    expect(report.exitCode).toBe(1);
+    expect(report.lines).toContain(
+      'DIAGNOSTIC run, not a release certification (thresholds FAILED)',
+    );
+  });
 });

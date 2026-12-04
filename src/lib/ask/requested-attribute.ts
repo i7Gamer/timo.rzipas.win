@@ -1,5 +1,10 @@
 import { facts, normalize, sources, type Fact } from './catalog.ts';
-import { answersMetric, askedMetrics, textMetrics } from './metrics.ts';
+import {
+  answersMetric,
+  askedMetrics,
+  isPlain,
+  textMetrics,
+} from './metrics.ts';
 
 /**
  * Positive support for what a question requests, for reviewed routes that
@@ -594,7 +599,13 @@ export function textBindsCount(terms: string, text: string) {
     // A cue after the noun belongs to this count; one before it only if none follows.
     const after = stated(index + 1, end);
     const near = after.length ? after : stated(start, index);
-    if (asked.every((metric) => near.includes(metric))) counts.add(value);
+    // Neither may the count carry a relation the question did not ask for
+    // ("at once on the couch" for a total, "online" for a couch count).
+    const asksIt = asked.every((metric) => near.includes(metric));
+    const adds = near.every(
+      (metric) => asked.includes(metric) || isPlain(metric),
+    );
+    if (asksIt && adds) counts.add(value);
   });
   return counts.size === 1;
 }

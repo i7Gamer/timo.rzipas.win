@@ -226,8 +226,15 @@ takes over 6 s or a question makes more than one selector call (ranker calls
 are counted separately). Thresholds: `SCORE_LIMITS` in `tests/ask/score.ts`.
 Flags: `--index` (retrieval only), `--lexical` (no ranker), `--original`,
 `--paraphrases`, `--routing`, `--answers`, `--misses`, `--questions <file>`,
-`--baseline`, `--rank-port <port>`, `--report <file>`. Run the dev and old sets
-by switching the model env (`ASK_MODEL_RUNTIME`, `ASK_LLAMA_*`) between runs.
+`--baseline`, `--rank-port <port>`, `--report <file>`, `--release`. Only
+`--release` certifies: it runs the pinned suites (dev-questions 120, held-out 48,
+original 32, paraphrases 8; `tests/ask/release-suites.ts`) in one gateway run
+and fails on a missing, extra or trimmed suite, a missing or repeated question,
+unreported or malformed selector/ranker counts or durations, or no latency
+sample. A row with zero selector calls (a local or CV answer) is fine. It takes
+no other suite, mode or `--questions` flag, and prints `RELEASE thresholds
+passed` on success. Every other run prints `DIAGNOSTIC run, not a release
+certification` and never `thresholds passed`.
 
 To score through the containerised ranker (it publishes no port), run the
 evaluator inside the stack's network with `ASK_RANKER_URL=http://ask-ranker:4515`
@@ -246,7 +253,7 @@ Manual release checklist (Ask stays off until every step passes):
 1. Build the images with `--build-arg GIT_REVISION=$(git rev-parse HEAD)` and tag them with that SHA.
 2. Start the stack; `/api/ask/health` shows the expected SHA, corpus version and model alias.
    With the ranker service, the log reads `Ask ranker service serves the current facts`; anything else means lexical-only.
-3. Run the evaluator on the dev and old sets; both exit 0. Every suite in a run passes on its own: at least 90% of its questions (dev: 108 of 120), never pooled with another suite, so 100/120 dev plus 88/88 old fails. The report lists each suite as passed or FAILED (`suites` in the `--report` JSON); one failing suite fails the run.
+3. Run `node tests/ask/evaluate.ts --release --rank-port <port> --report <file>` (one run covers the dev and old sets); it exits 0 and prints `RELEASE thresholds passed`. A diagnostic run does not count. Every suite in a run passes on its own: at least 90% of its questions (dev: 108 of 120), never pooled with another suite, so 100/120 dev plus 88/88 old fails. The report lists each suite as passed or FAILED (`suites` in the `--report` JSON); one failing suite fails the run.
 4. Warm p95 is under 2 s and no model call takes over 6 s (the evaluator prints both). At most one selector call per question, counted from the gateway's own `X-Ask-Selector-Calls` header: every dispatch attempt counts, including a failed one, and an abstention that reached no model counts 0. Ranker calls (`X-Ask-Ranker-Calls`) are counted apart and never against the limit; the evaluator's own wrapper calls are not counted.
 5. Open the EN and DE pages in local mode; ask one question each.
 6. Run `node services/ask/smoke.ts <gateway url>` for the online answers.

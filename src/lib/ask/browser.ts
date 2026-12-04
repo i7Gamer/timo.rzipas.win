@@ -151,9 +151,29 @@ function citationsOf(reply: HTMLElement): Citation[] {
   );
 }
 
-/** Adds remembered citations below recalled answer text. */
-function showCitations(reply: HTMLElement, citations: readonly Citation[]) {
-  for (const { href, label } of citations) reply.append(citation(href, label));
+/** The supporting excerpts of one cited source, in order. */
+type EvidenceGroup = Citation & { passages: string[] };
+
+/** The excerpts of a reply, kept per source so a recall can regroup them. */
+function evidenceOf(reply: HTMLElement): EvidenceGroup[] {
+  return Array.from(reply.querySelectorAll('[data-ask-evidence]'), (block) => {
+    const source = block.previousElementSibling;
+    return {
+      href: source?.getAttribute('href') ?? '',
+      label: source?.textContent ?? '',
+      passages: Array.from(
+        block.querySelectorAll('p'),
+        (part) => part.textContent ?? '',
+      ),
+    };
+  });
+}
+
+/** The container of one cited source in an answer. */
+function sourceSection() {
+  const section = document.createElement('div');
+  section.className = 'space-y-1';
+  return section;
 }
 
 function answerText(node: Node): string {
@@ -203,7 +223,7 @@ export function setupAskWork(panel: HTMLElement) {
   let messages = siteMessages;
   const transcript: (ChatTurn & {
     subjects: SiteSubject[];
-    evidence: string[];
+    evidence: EvidenceGroup[];
     /** Sources the answer cited, shown again when it is recalled. */
     citations: Citation[];
     localOnly: boolean;
@@ -450,10 +470,7 @@ export function setupAskWork(panel: HTMLElement) {
           ? { claimIds: replyClaims.get(reply) }
           : {}),
         subjects: replySubjects.get(reply) ?? [],
-        evidence: Array.from(
-          reply.querySelectorAll('[data-ask-evidence] p'),
-          (part) => part.textContent ?? '',
-        ),
+        evidence: evidenceOf(reply),
         citations: citationsOf(reply),
         localOnly: reply.hasAttribute('data-ask-local-only'),
         documents: replyDocuments.get(reply) ?? [],
@@ -589,8 +606,7 @@ export function setupAskWork(panel: HTMLElement) {
         related || lead ? 'text-muted' : undefined,
       );
     for (const { href, title, excerpts } of sources) {
-      const section = document.createElement('div');
-      section.className = 'space-y-1';
+      const section = sourceSection();
       const supporting = excerpts.filter((text) => text !== lead);
       const evidence =
         lead && supporting.length ? evidenceBlock(messages.evidence) : null;
@@ -666,14 +682,25 @@ export function setupAskWork(panel: HTMLElement) {
   };
   /** Presents an earlier answer again: text language, sources, files, facts. */
   const replayPresented = (reply: HTMLElement, turn: PresentedTurn) => {
-    showCitations(reply, turn.citations);
-    if (turn.evidence.length) {
-      const evidence = evidenceBlock(
-        (turn.answerLang === siteLocale ? siteMessages : otherMessages)
-          .evidence,
+    const label = (
+      turn.answerLang === siteLocale ? siteMessages : otherMessages
+    ).evidence;
+    const groups = [...turn.evidence];
+    for (const cited of turn.citations) {
+      const at = groups.findIndex(
+        ({ href, label: title }) =>
+          href === cited.href && title === cited.label,
       );
-      for (const text of turn.evidence) addParagraph(evidence, text);
-      reply.append(evidence);
+      if (at < 0) {
+        reply.append(citation(cited.href, cited.label));
+        continue;
+      }
+      const [{ passages }] = groups.splice(at, 1);
+      const evidence = evidenceBlock(label);
+      for (const text of passages) addParagraph(evidence, text);
+      const section = sourceSection();
+      section.append(citation(cited.href, cited.label), evidence);
+      reply.append(section);
     }
     reply.lang = turn.answerLang;
     showDocuments(

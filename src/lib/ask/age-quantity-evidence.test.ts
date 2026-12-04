@@ -173,6 +173,23 @@ describe('a quantity the evidence does not state', () => {
 
 /** The counted noun matches, the metric (relation, outcome, qualifier) does not. */
 const METRIC_NEGATIVES = [
+  [
+    'tutto-online-compatibility',
+    'How many tests did not pass on the Tutto server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many tests didn’t pass on the Tutto server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tests hat der Tutto-Server nicht bestanden?',
+  ],
+  ['hearthcoil-game', 'How many online players can play Hearthcoil together?'],
+  [
+    'hearthcoil-game',
+    'Wie viele Spieler können Hearthcoil online zusammen spielen?',
+  ],
   ['hearthcoil-game', 'How many active players does Hearthcoil have?'],
   ['hearthcoil-game', 'Wie viele aktive Spieler hat Hearthcoil?'],
   ['hearthcoil-game', 'Wie viele Spieler haben Hearthcoil gekauft?'],
@@ -761,6 +778,11 @@ describe('browser index mode binds a number to the thing counted', () => {
     ['Wie viele aktive Spieler hat Hearthcoil?', 'de'],
     ['How many players bought Hearthcoil?', 'en'],
     ['Wie viele Spieler haben Hearthcoil gekauft?', 'de'],
+    ['How many players does Hearthcoil have?', 'en'],
+    ['Wie viele Spieler hat Hearthcoil?', 'de'],
+    ['How many online players can play Hearthcoil together?', 'en'],
+    ['Wie viele Tests hat der Tutto-Server nicht bestanden?', 'de'],
+    ['How many tests did not pass on the Tutto server?', 'en'],
     ['How many tests failed on the Tutto server?', 'en'],
     ['Wie viele Tests sind auf dem Tutto-Server fehlgeschlagen?', 'de'],
   ] as const)(
@@ -797,6 +819,55 @@ describe('browser index mode binds a number to the thing counted', () => {
 describe('textBindsCount', () => {
   const binds = (question: string, text: string) =>
     textBindsCount(normalize(question), text);
+
+  it.each([
+    ['How many tests did not pass?', 'Seven tests passed.', false],
+    ['How many tests did not pass?', 'Seven tests did not pass.', true],
+    [
+      'How many tests did not pass?',
+      '7 tests passed and 2 tests failed.',
+      true,
+    ],
+    ['How many tests passed?', '7 tests did not pass.', false],
+    ['How many tests did not fail?', '7 tests passed.', true],
+    [
+      'Wie viele Tests wurden nicht bestanden?',
+      'Alle 7 Tests bestanden.',
+      false,
+    ],
+    [
+      'Wie viele Tests wurden nicht bestanden?',
+      '2 Tests wurden nicht bestanden.',
+      true,
+    ],
+    [
+      'How many online players?',
+      'Up to 4 players can play at once on the couch.',
+      false,
+    ],
+    [
+      'How many players does it have?',
+      'Up to 4 players can play at once on the couch.',
+      false,
+    ],
+    [
+      'Wie viele Spieler hat es?',
+      'Bis zu 4 Spieler spielen gleichzeitig auf der Couch.',
+      false,
+    ],
+    [
+      'How many players can play on the couch?',
+      'Up to 4 players can play at once on the couch.',
+      true,
+    ],
+    [
+      'How many players can play online?',
+      'Up to 4 players can play online.',
+      true,
+    ],
+  ])('"%s" in "%s" is bound: %s', (question, text, expected) => {
+    expect(binds(question, text)).toBe(expected);
+  });
 
   it.each([
     ['How many angles?', 'Filmed from two angles.'],
