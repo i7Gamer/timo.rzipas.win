@@ -243,7 +243,7 @@ export function namesLookalikeOnly(
 const scopeParticiple =
   'built|written|developed|coded|programmed|implemented|based';
 /** German participles that follow their scope: "mit Rust gebaut", "in Rust geschriebene". */
-const trailingParticiple = String.raw`gebaut\w*|geschrieben\w*|entwickelt\w*|programmiert\w*|umgesetzt\w*|basier\w*`;
+const trailingParticiple = String.raw`gebaut\w*|gearbeitet\w*|gecodet\w*|genutzt\w*|geschrieben\w*|entwickelt\w*|programmiert\w*|umgesetzt\w*|basier\w*`;
 const scopeAfterParticiple = new RegExp(
   String.raw`\b(?:${scopeParticiple}) (?:(?:with|in|on|using|around) )?(\w+)`,
   'g',
@@ -257,6 +257,29 @@ const scopeAfterFor =
   /\b(?:for|fuer) (?:(?:the|a|an|die|den|der|das|eine?|einen?|alle) )?(\w+)/g;
 const asksExistence =
   /\b(?:is|are|was|were|do|does|did|can|could|have|has|there|support\w*|offer\w*|provide\w*|ist|sind|gibt|hat|haben|kann|koennen|bietet|unterstuetz\w*|existier\w*)\b/;
+/**
+ * Skill wording that names its subject ("experience with Rust", "worked with
+ * Rust", "write Rust", "Erfahrung mit Rust"): the named technology is a
+ * qualifier that only a fact stating it can cover.
+ */
+const scopeAfterSkill = new RegExp(
+  String.raw`\b(?:(?:experience|background|skills?|knowledge|expertise|worked|work|working|used|using|use) (?:with|in|of|using) |(?:wrote|write|writes|coded?|programmed?) (?:in|with) |(?:erfahrung|erfahrungen|kenntnisse|hintergrund|expertise) (?:mit|in|von) )(\w+)`,
+  'g',
+);
+/**
+ * "write Rust", "code Rust at Stadler": the object of a writing verb names a
+ * technology only when a preposition or the end of the question follows it, so
+ * "write every single chapter" names none.
+ */
+const scopeAfterWrite =
+  /\b(?:wrote|write|writes|coded?|programmed?) (\w+)(?= (?:code|at|for|in|on|bei|fuer)\b|$)/g;
+/**
+ * Audience and use-context words ("in the classroom", "for teachers", "im
+ * Unterricht"): they scope a request wherever they stand, with or without a
+ * preposition, so a fact about the subject alone never covers them.
+ */
+const audienceWord =
+  /\b(?:classrooms?|class|students?|pupils?|teachers?|educators?|unterricht\w*|schueler\w*|schulklasse\w*|klassenzimmer\w*|lehrer\w*|lehrkraefte|lehrkraft)\b/g;
 /** Words after a scope marker that open an example, not a scope. */
 const exampleWords = new Set('example instance beispiel'.split(' '));
 
@@ -274,7 +297,10 @@ export function namesUnrecordedScope(
     ...terms.matchAll(scopeAfterParticiple),
     ...terms.matchAll(scopeBeforeParticiple),
     ...(asksExistence.test(terms) ? terms.matchAll(scopeAfterFor) : []),
-  ].map(([, scope]) => scope);
+    ...terms.matchAll(scopeAfterSkill),
+    ...terms.matchAll(scopeAfterWrite),
+    ...terms.matchAll(audienceWord),
+  ].map((match) => match[1] ?? match[0]);
   return scopes.some(
     (scope) =>
       !eventFunctionWords.has(scope) &&

@@ -25,7 +25,7 @@ const UNAVAILABLE_LANGUAGES = [
   'swedish|schwedisch\\w*',
   'polish|polnisch\\w*',
   'russian|russisch\\w*',
-  'chinese|chinesisch\\w*',
+  'chinese|mandarin|cantonese|chinesisch\\w*|mandarin\\w*|kantonesisch\\w*',
   'japanese|japanisch\\w*',
   'turkish|tuerkisch\\w*',
   'arabic|arabisch\\w*',
@@ -67,9 +67,20 @@ const unavailableLanguage = new RegExp(
   String.raw`\b(?:${UNAVAILABLE_LANGUAGES})\b`,
 );
 const unavailableEverywhere = new RegExp(unavailableLanguage.source, 'g');
+/** "which languages can I download it in": a question about the files, not the CV's content. */
+const editionNoun =
+  /\b(?:languages?|sprachen|editions?|versions?|ausgaben?|fassungen?|varianten?)\b/;
+const fileAvailability =
+  /\b(?:download\w*|herunterlad\w*|herunter|available|verfuegbar\w*|offer\w*|anbiet\w*|angebot\w*|gibt es|exist\w*|erhaeltlich|get|receive|bekomme\w*)\b/;
+const contentWording =
+  /\b(?:listed|aufgefuehrt|says|steht|stehen|mention\w*|speaks?|spricht|skills?|level|niveau|kenntnisse|fluent|fliessend)\b/;
+const asksFileAvailability = (text: string) =>
+  editionNoun.test(text) &&
+  fileAvailability.test(text) &&
+  !contentWording.test(text);
 /** A word an edition fragment ("in German", "but not the English one") may consist of. */
 const FRAGMENT_FILLER_WORD =
-  /^(?:in|auf|the|die|den|das|der|and|und|one|version|please|bitte|but|not|nor|only|aber|nicht|weder|noch|nur|pdf|english|englisch\w*|german|deutsch\w*)$/;
+  /^(?:in|auf|the|die|den|das|der|and|und|one|version|please|bitte|but|not|nor|only|aber|nicht|weder|noch|nur|pdf|english|englisch\w*|german|deutsch\w*|thanks|thank|you|danke|gern|gerne|ones|file|datei|edition|ausgabe|fassung|variante|okay|ok|then|dann|mal|lieber|rather)$/;
 /** True when every word of the text is edition-fragment filler. */
 const onlyFragmentFiller = (text: string) =>
   text
@@ -155,7 +166,8 @@ export function cvRequest(
     const text = normalize(clause);
     const mentionsCv = cv.test(text);
     const isFact: boolean = mentionsCv
-      ? asksContent(text.replace(editionOfAll, ' '))
+      ? asksContent(text.replace(editionOfAll, ' ')) &&
+        !asksFileAvailability(text)
       : !(
           previousWasFile &&
           (english.test(text) || german.test(text)) &&
@@ -191,5 +203,28 @@ export function cvRequest(
       ? { unavailable: true as const }
       : {}),
     ...(fact ? { fact } : {}),
+  };
+}
+
+/**
+ * A short edition follow-up right after the files were offered ("The German
+ * one, please", "In Danish, please"): every word is edition filler or a
+ * language, and at least one language is named. Without the preceding offer
+ * (the caller's knowledge) such a line is not a CV request at all.
+ */
+export function editionFollowUp(
+  question: string,
+  pageLocale: Locale,
+): CvRequest | null {
+  const text = normalize(question).replace(/[^\p{L}\s]/gu, ' ');
+  const rest = text.replace(unavailableEverywhere, ' ');
+  const named = namedEditions(text);
+  const unavailable = unavailableLanguage.test(text);
+  if (!named.length && !unavailable) return null;
+  if (!onlyFragmentFiller(rest)) return null;
+  const first = named.length ? named : [pageLocale];
+  return {
+    documents: [...first, ...ALL_FILES.filter((file) => !first.includes(file))],
+    ...(unavailable ? { unavailable: true as const } : {}),
   };
 }

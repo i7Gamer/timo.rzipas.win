@@ -84,6 +84,52 @@ class RequestTests(unittest.TestCase):
             thread.join(timeout=3)
 
 
+class FailingRanker:
+    def __init__(self, error=None, scores=None):
+        self.error, self.scores = error, scores
+
+    def score(self, question, locale, ids):
+        if self.error:
+            raise self.error
+        return self.scores
+
+
+class StatusTests(unittest.TestCase):
+    def post(self, ranker, body):
+        worker.Handler.ranker = ranker
+        server = HTTPServer((worker.HOST, 0), worker.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        request = urllib.request.Request(
+            f"http://{worker.HOST}:{server.server_port}/rank",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=3) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    VALID = {"question": "q", "locale": "en", "ids": ["spotify-rewrite"]}
+
+    def test_a_bad_request_is_the_callers_fault(self):
+        self.assertEqual(self.post(FakeRanker({}), {**self.VALID, "locale": "fr"}), 400)
+
+    def test_a_model_failure_is_unavailable_even_when_it_raises_value_error(self):
+        # onnxruntime or the embedding check failing says nothing about the request.
+        for error in (RuntimeError("session failed"), ValueError("invalid model embedding")):
+            with self.subTest(error=error):
+                self.assertEqual(self.post(FailingRanker(error), self.VALID), 503)
+
+    def test_invalid_scores_are_unavailable(self):
+        self.assertEqual(self.post(FailingRanker(scores=[float("nan")]), self.VALID), 503)
+        self.assertEqual(self.post(FailingRanker(scores=[]), self.VALID), 503)
+
+
 class HealthTests(unittest.TestCase):
     def serve(self):
         worker.Handler.ranker = FakeRanker({})

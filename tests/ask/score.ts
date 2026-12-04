@@ -95,6 +95,54 @@ export function callCounts(rows: readonly ScoreRow[]) {
   };
 }
 
+/** Passed questions per suite against that suite's own required count. */
+export function suiteResults(
+  rows: readonly ScoreRow[],
+  limits: Pick<typeof SCORE_LIMITS, 'minPassRate'> = SCORE_LIMITS,
+) {
+  const suites = new Map<string, ScoreRow[]>();
+  for (const next of rows)
+    suites.set(next.suite, [...(suites.get(next.suite) ?? []), next]);
+  const percentLimit = Math.round(limits.minPassRate * PERCENT);
+  return [...suites.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([suite, group]) => {
+      const passed = group.filter(({ match }) => match).length;
+      const needed = Math.ceil((group.length * percentLimit) / PERCENT);
+      return {
+        suite,
+        total: group.length,
+        passed,
+        needed,
+        ok: passed >= needed,
+      };
+    });
+}
+
+/** A count header's value: absent means no call was made; junk is unknown. */
+function headerCount(value: string | string[] | undefined) {
+  if (value === undefined) return 0;
+  const text = Array.isArray(value) ? value[0] : value;
+  return /^[0-9]+$/.test(text ?? '') ? Number(text) : null;
+}
+
+export const SELECTOR_CALLS_FIELD = 'x-ask-selector-calls';
+export const RANKER_CALLS_FIELD = 'x-ask-ranker-calls';
+
+/**
+ * The gateway's own count of selector dispatch attempts (failed ones too) and
+ * ranker calls, from its response headers. The gateway sets them only when a
+ * call is made, so an absent header is zero; a malformed one is unreported.
+ */
+export function gatewayCalls(
+  headers: Record<string, string | string[] | undefined>,
+) {
+  return {
+    selector: headerCount(headers[SELECTOR_CALLS_FIELD]),
+    ranker: headerCount(headers[RANKER_CALLS_FIELD]),
+  };
+}
+
 const percent = (share: number) => `${Math.round(share * PERCENT)}%`;
 
 /** Every threshold the run misses; empty when it passes. */
@@ -104,12 +152,13 @@ export function thresholdFailures(
 ) {
   if (!rows.length) return ['no question ran'];
   const failures: string[] = [];
-  const passed = rows.filter(({ match }) => match).length;
-  const rate = passed / rows.length;
-  if (rate < limits.minPassRate)
-    failures.push(
-      `pass rate ${percent(rate)} (${passed}/${rows.length}) is under the ${percent(limits.minPassRate)} limit`,
-    );
+  // Every suite in the run is required and passes on its own: a pooled rate
+  // would let a strong suite hide a failing one.
+  for (const result of suiteResults(rows, limits))
+    if (!result.ok)
+      failures.push(
+        `suite ${result.suite}: pass rate ${percent(result.passed / result.total)} (${result.passed}/${result.total}) is under the ${percent(limits.minPassRate)} limit (need ${result.needed})`,
+      );
   const stats = latencyStats(rows);
   if (stats && stats.p95 > limits.warmP95Ms)
     failures.push(
@@ -151,6 +200,10 @@ export function scoreReport(rows: readonly ScoreRow[]) {
     `selector calls per question (calls: questions): ${histogram || 'none'}` +
       (counts.unreported ? `; ${counts.unreported} unreported` : ''),
     `ranker calls: ${counts.rankerCalls}`,
+    ...suiteResults(rows).map(
+      (result) =>
+        `suite ${result.suite}: ${result.passed}/${result.total} (need ${result.needed}) ${result.ok ? 'passed' : 'FAILED'}`,
+    ),
     failures.length ? 'thresholds FAILED' : 'thresholds passed',
     ...failures.map((failure) => ' - ' + failure),
   ];

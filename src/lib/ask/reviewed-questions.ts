@@ -91,9 +91,14 @@ const languageQuestions = [
   `(?:what|which) ${LANGUAGE}language is ${PROJECT} (?:written in|built (?:with|in))`,
   `in (?:what|which) ${LANGUAGE}language is ${PROJECT} (?:written|built)`,
   `what is the ${LANGUAGE}language of ${PROJECT}`,
+  `(?:what|which) language is ${PROJECT} backend (?:written in|built (?:with|in))`,
+  `in (?:what|which) language is ${PROJECT} backend (?:written|built)`,
+  `(?:what|which) language is the backend of ${PROJECT} (?:written in|built (?:with|in))`,
   `welche ${GERMAN_LANGUAGE} (?:verwendet|nutzt|benutzt) ${PROJECT}`,
   `in welcher ${GERMAN_LANGUAGE} ist ${PROJECT} (?:geschrieben|gebaut|entwickelt)`,
   `mit welcher ${GERMAN_LANGUAGE} wurde ${PROJECT} (?:gebaut|geschrieben|entwickelt)`,
+  `in welcher sprache ist das backend (?:von|des) ${PROJECT} (?:geschrieben|gebaut|entwickelt)`,
+  `welche sprache (?:verwendet|nutzt|benutzt) das backend (?:von|des) ${PROJECT}`,
 ].map((form) => new RegExp(`^${form}$`));
 const monthlyBilling = /\b(?:monthly (?:billing|invoicing)|monatsabrechnung)\b/;
 const forecast = /\b(?:predict\w*|forecast\w*|vorhersag\w*|prognostiz\w*)\b/;
@@ -1233,14 +1238,19 @@ function reviewedSpotifyRewriteAndStack(
 
 /** The reviewed stack fact for "which language does <project> use?", if recorded. */
 function languageFact(terms: string): ReviewedAnswer | undefined {
-  const project = languageQuestions
-    .map((form) => form.exec(terms)?.groups?.project)
-    .find(Boolean);
-  if (!project) return undefined;
-  const known = STACK_FACTS.find(({ name }) =>
-    new RegExp(`^(?:${name.source})$`).test(project),
-  );
-  return known && { ids: [known.id] };
+  // Several forms may match one question with different project spans
+  // ("the spotifytracker backend" vs "spotifytracker"); the first span that
+  // names a project with a recorded stack decides.
+  for (const form of languageQuestions) {
+    const project = form.exec(terms)?.groups?.project;
+    const known =
+      project &&
+      STACK_FACTS.find(({ name }) =>
+        new RegExp(`^(?:${name.source})$`).test(project),
+      );
+    if (known) return { ids: [known.id] };
+  }
+  return undefined;
 }
 
 function approvedClause(terms: string): ReviewedAnswer | undefined {

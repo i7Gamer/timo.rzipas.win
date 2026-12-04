@@ -52,6 +52,55 @@ const UNAVAILABLE: readonly (readonly [string, Locale, Locale[]])[] = [
   ['Ich brauche den ungarischen Lebenslauf', DE, [DE, EN]],
   ['Send me the Greek CV, please', DE, [DE, EN]],
   ['Is there a Ukrainian CV?', EN, [EN, DE]],
+  // Chinese varieties.
+  ['Send me the CV in Mandarin', EN, [EN, DE]],
+  ['Send me the Mandarin Chinese CV', DE, [DE, EN]],
+  ['Do you have a Cantonese resume?', EN, [EN, DE]],
+  ['Schick mir den Lebenslauf auf Chinesisch', DE, [DE, EN]],
+  ['Gibt es den Lebenslauf auf Mandarin?', EN, [EN, DE]],
+  ['Ich brauche den kantonesischen Lebenslauf', DE, [DE, EN]],
+];
+
+// Questions about which files exist are a file request, not a CV fact.
+const AVAILABILITY: readonly (readonly [string, Locale, Locale[]])[] = [
+  ['Which languages can I download your CV in?', EN, [EN, DE]],
+  ['What languages is the CV available in?', DE, [DE, EN]],
+  ['In which languages do you offer the resume?', EN, [EN, DE]],
+  ['Which editions of the CV exist?', EN, [EN, DE]],
+  ['In welchen Sprachen kann ich den Lebenslauf herunterladen?', DE, [DE, EN]],
+  ['In welchen Sprachen gibt es den Lebenslauf?', EN, [EN, DE]],
+  ['Welche Sprachen sind für den Lebenslauf verfügbar?', DE, [DE, EN]],
+];
+
+// [question, page locale, offered files in order, unavailable edition named]
+const EDITION_FOLLOW_UPS: readonly (readonly [
+  string,
+  Locale,
+  Locale[],
+  boolean,
+])[] = [
+  ['The German one, please', EN, [DE, EN], false],
+  ['The English one', DE, [EN, DE], false],
+  ['German please', EN, [DE, EN], false],
+  ['In German, please.', EN, [DE, EN], false],
+  ['Die deutsche bitte', DE, [DE, EN], false],
+  ['Die englische Version, bitte', DE, [EN, DE], false],
+  ['Auf Englisch bitte', DE, [EN, DE], false],
+  ['In Danish, please', EN, [EN, DE], true],
+  ['In Mandarin, please', DE, [DE, EN], true],
+  ['The Swiss German one please', EN, [EN, DE], true],
+  ['Die französische bitte', DE, [DE, EN], true],
+  ['Auf Chinesisch bitte', EN, [EN, DE], true],
+];
+
+// Not an edition request even right after an offer.
+const NOT_EDITION_FOLLOW_UPS = [
+  'Answer in German',
+  'Antworte bitte auf Englisch',
+  'Does Timo speak German?',
+  'The German one, please, and what does Timo do?',
+  'Which one is newer?',
+  'Please',
 ];
 
 // The CV is only the place the content is: no file-edition caveat.
@@ -115,6 +164,16 @@ describe('cvRequest offers both files for every CV mention', () => {
     },
   );
 
+  it.each(AVAILABILITY)(
+    'which files exist is a file request: %s (%s)',
+    (question, page, documents) => {
+      const request = cvRequest(question, page);
+      expect(request?.documents).toEqual(documents);
+      expect(request?.fact).toBeUndefined();
+      expect(request?.unavailable).toBeUndefined();
+    },
+  );
+
   it.each(MIXED)('mixed: %s (%s)', (question, page, documents, pattern) => {
     const request = cvRequest(question, page);
     expect(request?.documents).toEqual(documents);
@@ -124,6 +183,40 @@ describe('cvRequest offers both files for every CV mention', () => {
   it.each(REPLY_ONLY)('no CV mention, no file: %s', (question) => {
     expect(cvRequest(question, EN)).toBeNull();
     expect(planQuestion(question, EN).documents).toBeUndefined();
+  });
+});
+
+describe('an edition follow-up after an offer of the files', () => {
+  it.each(EDITION_FOLLOW_UPS)(
+    'is a file request: %s (%s)',
+    (question, page, documents, unavailable) => {
+      const plan = planQuestion(question, page, true);
+      expect(plan).toMatchObject({ action: 'document', documents });
+      expect(plan.unavailable).toBe(unavailable ? true : undefined);
+      expect(plan.factQuestion).toBeUndefined();
+    },
+  );
+
+  it.each(EDITION_FOLLOW_UPS)(
+    'is no CV request without an offer: %s (%s)',
+    (question, page) => {
+      expect(planQuestion(question, page).documents).toBeUndefined();
+      expect(planQuestion(question, page, false).documents).toBeUndefined();
+    },
+  );
+
+  it.each(NOT_EDITION_FOLLOW_UPS)(
+    'is not an edition request: %s',
+    (question) => {
+      expect(planQuestion(question, EN, true).documents).toBeUndefined();
+    },
+  );
+
+  it('a turn that names the CV itself does not need the offer', () => {
+    expect(planQuestion('Send me the CV', EN, true).documents).toEqual([
+      EN,
+      DE,
+    ]);
   });
 });
 
@@ -277,6 +370,71 @@ describe('the chat renders the offer', () => {
       const forwarded = (JSON.parse(sent[0]) as { question: string }).question;
       expect(questionClauses(forwarded)).toHaveLength(1);
       expect(forwarded).not.toMatch(/cv|german/i);
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+
+  it.each([
+    ['index', 'Which languages can I download your CV in?', EN],
+    ['local', 'In welchen Sprachen kann ich den Lebenslauf herunterladen?', DE],
+  ] as const)(
+    '%s: during an outage, "%s" shows both links, no gateway call, no Offline',
+    async (mode, question, page) => {
+      const { window, ask, gateway } = chat(page, mode);
+      try {
+        const reply = await ask(question);
+        expect(reply.hrefs).toEqual(files(page, page === EN ? DE : EN));
+        expect(reply.text).not.toContain('Offline.');
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each([
+    ['index', 'Send me the CV', 'The German one, please', EN, [DE, EN], false],
+    ['local', 'Send me the CV', 'The German one, please', EN, [DE, EN], false],
+    ['local', 'Send me the CV', 'In Danish, please', EN, [EN, DE], true],
+    ['index', 'Lebenslauf bitte', 'Auf Mandarin bitte', DE, [DE, EN], true],
+    ['local', 'Lebenslauf bitte', 'Die englische bitte', DE, [EN, DE], false],
+  ] as const)(
+    '%s: after the offer, "%s" then "%s" needs no gateway',
+    async (mode, first, followUp, page, documents, caveat) => {
+      const { window, ask, gateway } = chat(page, mode);
+      try {
+        await ask(first);
+        const reply = await ask(followUp);
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(reply.text).not.toContain('Offline.');
+        expect(reply.text).toMatch(
+          caveat
+            ? /English and German only|nur auf Englisch und Deutsch/
+            : /^(?!.*(German only|nur auf))/s,
+        );
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it('"The German one" with no offer before it is not a CV request', async () => {
+    const { window, ask } = chat(EN, 'local');
+    try {
+      expect((await ask('The German one, please')).hrefs).toEqual([]);
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+
+  it('only the turn right before counts as the offer', async () => {
+    const { window, ask } = chat(EN, 'index');
+    try {
+      await ask('Send me the CV');
+      await ask('Does Timo speak German?');
+      expect((await ask('The German one, please')).hrefs).toEqual([]);
     } finally {
       await window.happyDOM.close();
     }

@@ -54,7 +54,7 @@ export function lastSubstantiveTurn<T extends ChatTurn>(history: readonly T[]) {
 const existential =
   /\b(?:is there|are there|was there|were there|gibt es|gab es)\b/g;
 const backReference =
-  /^(?:and|und|what about|how about|wie sieht es mit)\b|\b(?:that|there|it|its|they|them|their|those|dort|dabei|damals|dafuer|dazu|damit|daran|darauf|davon|es|dessen|deren|(?:war|ist|wird|wurde|hat|macht) das)\b|\bdas$/;
+  /^(?:and|und|what about|how about|wie sieht es mit)\b|\b(?:that|there|it|its|they|them|their|those|dort|dabei|damals|dafuer|dazu|damit|daran|darauf|davon|es|dessen|deren|(?:war|ist|wird|wurde|hat|macht) das)\b|\b(?:er|man|timo) sie\b|\bdas$/;
 
 /** Whether normalized terms lean on the previous answer: “And …”, “that”, “dort”. */
 export function refersBack(terms: string) {

@@ -43,6 +43,8 @@ const VIEWPORT_HEIGHT_PX = 800;
 const DEFAULT_FONT_PX = 16;
 const DEFAULT_FIXED_FONT_PX = 13;
 const TEXT_SCALES = [1, 2] as const;
+/** Starting or closing Chromium on Windows can outlast the default 10 s hook limit under load. */
+const BROWSER_HOOK_TIMEOUT_MS = 30_000;
 const SETTLE_MS = 5_000;
 const TEST_TIMEOUT_MS = 45_000;
 const LABEL_CHARS = 60;
@@ -68,11 +70,11 @@ beforeAll(async () => {
   browser = await chromium.launch({
     executablePath: process.env.ASK_CHROMIUM_PATH || undefined,
   });
-});
+}, BROWSER_HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await browser?.close();
   await stopServer?.();
-});
+}, BROWSER_HOOK_TIMEOUT_MS);
 
 async function openContext(
   locale: Locale,

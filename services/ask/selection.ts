@@ -53,6 +53,7 @@ import {
   coversRequest,
   namesOnlyLookalike,
   retainEvidence,
+  staysOnSubject,
 } from '../../src/lib/ask/evidence-rule.ts';
 import {
   projectCandidates,
@@ -1166,6 +1167,19 @@ export async function askModel(
   if (!decision) return null;
   const { status } = decision;
   let { matches } = decision;
+  // A back-reference ("it", "sie") leans on the subject the previous turn
+  // presented: a selected fact of another subject never answers it.
+  const turn = resolveTurn(history ?? [], question, focusIds);
+  if (turn.kind === 'same' && turn.claimIds.length && matches.length) {
+    const carried = facts.filter(({ id }) => turn.claimIds.includes(id));
+    const onSubject = matches.filter(
+      (fact) =>
+        isTopicCandidate(fact) || staysOnSubject(question, fact, carried),
+    );
+    if (!onSubject.length)
+      return documentAnswer([], 'unknown', 'local', locale, corpusVersion);
+    matches = onSubject;
+  }
   if (status === 'clarify' && focus)
     return {
       ...documentAnswer([], 'unknown', 'local', locale, corpusVersion),

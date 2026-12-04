@@ -1,6 +1,6 @@
 import type { Locale } from '../../i18n';
 import { questionLocale } from './conversation.ts';
-import { cvRequest } from './cv-download.ts';
+import { cvRequest, editionFollowUp } from './cv-download.ts';
 import { canonicalSubjects } from './subjects.ts';
 import { normalize } from './catalog.ts';
 
@@ -26,8 +26,18 @@ export type QuestionPlan = {
   subjects: string[];
 };
 
-export function planQuestion(question: string, fallback: Locale): QuestionPlan {
-  const request = cvRequest(question, fallback);
+/**
+ * @param offeredFiles the turn right before offered the CV files, so a short
+ *   edition follow-up ("The German one") is a request for them.
+ */
+export function planQuestion(
+  question: string,
+  fallback: Locale,
+  offeredFiles = false,
+): QuestionPlan {
+  const request =
+    cvRequest(question, fallback) ??
+    (offeredFiles ? editionFollowUp(question, fallback) : null);
   return {
     action: request && !request.fact ? 'document' : 'fact',
     replyLocale: questionLocale(question, fallback),

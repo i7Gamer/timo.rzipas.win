@@ -46,20 +46,24 @@ CORPUS_VERSION, ANSWERS = load_catalogue()
 FACT_IDS = tuple(ANSWERS)
 
 
+class InvalidRequest(ValueError):
+    """The caller's request is wrong (HTTP 400); anything else is the worker's fault (503)."""
+
+
 def validate_request(value):
     if not isinstance(value, dict) or set(value) != {"question", "locale", "ids"}:
-        raise ValueError("invalid request shape")
+        raise InvalidRequest("invalid request shape")
     question, locale, ids = value["question"], value["locale"], value["ids"]
     if not isinstance(question, str) or not question.strip() or len(question) > MAX_QUESTION:
-        raise ValueError("invalid question")
+        raise InvalidRequest("invalid question")
     if locale not in ("en", "de"):
-        raise ValueError("invalid locale")
+        raise InvalidRequest("invalid locale")
     if not isinstance(ids, list) or not 1 <= len(ids) <= len(ANSWERS):
-        raise ValueError("invalid candidate list")
+        raise InvalidRequest("invalid candidate list")
     if any(not isinstance(item, str) or item not in ANSWERS for item in ids):
-        raise ValueError("unknown candidate")
+        raise InvalidRequest("unknown candidate")
     if len(set(ids)) != len(ids):
-        raise ValueError("duplicate candidate")
+        raise InvalidRequest("duplicate candidate")
     return {"question": question, "locale": locale, "ids": ids}
 
 
@@ -68,7 +72,7 @@ def rank(value, ranker):
     ids = request["ids"]
     scores = ranker.score(request["question"], request["locale"], ids)
     if len(scores) != len(ids) or any(not math.isfinite(float(score)) for score in scores):
-        raise ValueError("invalid scores")
+        raise RuntimeError("invalid scores")
     ordered = sorted(zip(ids, scores), key=lambda item: -float(item[1]))
     return {"corpusVersion": CORPUS_VERSION, "ids": [item for item, _ in ordered[:MAX_RESULTS]]}
 
@@ -162,10 +166,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply(415, {"error": 415})
                 return
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-            status, payload = 200, rank(body, self.ranker)
         except ValueError:
+            # Bad size, undecodable or malformed JSON: the caller's fault.
+            self._reply(400, {"error": 400})
+            return
+        try:
+            status, payload = 200, rank(body, self.ranker)
+        except InvalidRequest:
             status, payload = 400, {"error": 400}
         except Exception:
+            # A model failure (even a ValueError) says nothing about the request.
             status, payload = 503, {"error": 503}
         self._reply(status, payload)
 

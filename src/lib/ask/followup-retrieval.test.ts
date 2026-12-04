@@ -18,6 +18,8 @@ describe('follow-up wording', () => {
     'Und an welcher Hochschule war das?',
     'Wie lange war er dort?',
     'Wurde es veröffentlicht?',
+    'In welchem Schuljahr war er, als er sie gebaut hat?',
+    'Wie hat man sie damals gehostet?',
   ])('treats %j as referring back', (question) => {
     expect(refersBack(normalize(question))).toBe(true);
   });
@@ -27,6 +29,8 @@ describe('follow-up wording', () => {
     'Is there a project with Flask?',
     'Gibt es ein Projekt mit Flask?',
     'Was kann das Spiel?',
+    'Können Sie mir Timos Projekte zeigen?',
+    'Welche Projekte hat er, die sie nutzen können?',
   ])('treats %j as independent', (question) => {
     expect(refersBack(normalize(question))).toBe(false);
   });

@@ -95,6 +95,37 @@ function namesSubject(terms: string, fact: Fact) {
     .some((topic) => words.some((word) => sameWord(word, topic)));
 }
 
+/** The subject words of the facts' sources, without words too general to name one. */
+function subjectTopicWords(factList: readonly Fact[]) {
+  return factList
+    .flatMap((fact) => sources[fact.sourceId].topics)
+    .flatMap((topic) => normalize(topic).split(' '))
+    .filter(
+      (word) => !eventFunctionWords.has(word) && !generalTopicWords.has(word),
+    );
+}
+
+/**
+ * Whether a fact is about the subject a follow-up leans on: one of the facts
+ * the previous turn presented, or a fact whose source shares a subject word
+ * with them, or one the question itself names ("and at Stadler?"). A fact of
+ * another subject never answers a back-reference ("it", "sie").
+ */
+export function staysOnSubject(
+  question: string,
+  fact: Fact,
+  carried: readonly Fact[],
+) {
+  const subject = subjectTopicWords(carried);
+  return (
+    carried.some(({ id }) => id === fact.id) ||
+    subjectTopicWords([fact]).some((word) =>
+      subject.some((known) => sameWord(word, known)),
+    ) ||
+    namesSubject(normalize(question), fact)
+  );
+}
+
 /** Whether the question asks why something is the case. */
 export const asksWhy = (terms: string) => asksReason.test(terms);
 

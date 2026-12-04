@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { httpRanker } from '../../../services/ask/granite.ts';
+import {
+  httpRanker,
+  rankedCandidates,
+  type RankFacts,
+} from '../../../services/ask/granite.ts';
+import {
+  RANKER_RETRY,
+  retryDelay,
+} from '../../../services/ask/ranker-check.ts';
 import {
   connectRanker,
   parseRankerUrl,
@@ -108,34 +116,128 @@ describe('httpRanker', () => {
 
 describe('connectRanker', () => {
   const log = () => ({ log: vi.fn(), error: vi.fn() });
+  const noSleep = vi.fn(async () => {});
+  const fresh = { corpusVersion, ids: [] };
+  const stale = { corpusVersion: 'old-corpus', ids: [] };
+  const args = [['spotify-python'], new AbortController().signal] as const;
+  const ask = (rank: RankFacts) => rank('q', 'en', ...args);
 
   it('keeps a ranker serving the current corpus', async () => {
-    const rank = vi.fn(async () => ({ corpusVersion, ids: [] }));
+    const rank = vi.fn(async () => fresh);
     const sink = log();
-    expect(await connectRanker(rank, sink, signal())).toBe(rank);
+    const connection = await connectRanker(rank, sink, { sleep: noSleep });
+    await connection.settled;
+    expect(await ask(connection.rank!)).toEqual(fresh);
     expect(sink.error).not.toHaveBeenCalled();
     expect(sink.log).toHaveBeenCalledWith(
       expect.stringContaining(corpusVersion),
     );
+    expect(noSleep).not.toHaveBeenCalled();
   });
 
-  it('drops a ranker serving another corpus and says so', async () => {
-    const rank = async () => ({ corpusVersion: 'old-corpus', ids: [] });
+  it('drops a ranker serving another corpus at once and says so', async () => {
+    const rank = vi.fn(async () => stale);
     const sink = log();
-    expect(await connectRanker(rank, sink, signal())).toBeUndefined();
+    const connection = await connectRanker(rank, sink, { sleep: noSleep });
+    await connection.settled;
+    expect(connection.rank).toBeUndefined();
     expect(sink.error).toHaveBeenCalledWith(
       expect.stringMatching(/old-corpus.*without the ranker/s),
     );
+    expect(rank).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps an unreachable ranker, which may start later, and says so', async () => {
-    const rank = async () => {
-      throw new Error('connect ECONNREFUSED');
-    };
+  it.each([
+    ['a 503', async () => null],
+    [
+      'a refused connection',
+      async () => Promise.reject(new Error('ECONNREFUSED')),
+    ],
+    [
+      'a timeout',
+      async () => Promise.reject(new DOMException('t', 'TimeoutError')),
+    ],
+    ['an empty body', async () => ''],
+  ])(
+    'keeps the ranker after %s and recovers when it answers',
+    async (_, first) => {
+      const rank = vi
+        .fn()
+        .mockImplementationOnce(first)
+        .mockResolvedValue(fresh);
+      const sink = log();
+      const sleep = vi.fn<(ms: number) => Promise<void>>(async () => {});
+      const connection = await connectRanker(rank, sink, { sleep });
+      expect(connection.rank).toBeDefined();
+      expect(sink.error).toHaveBeenCalledWith(
+        expect.stringMatching(/not reachable yet/),
+      );
+      await connection.settled;
+      expect(sleep).toHaveBeenCalledExactlyOnceWith(RANKER_RETRY.baseMs);
+      expect(sink.log).toHaveBeenCalledWith(
+        expect.stringContaining(corpusVersion),
+      );
+      expect(await ask(connection.rank!)).toEqual(fresh);
+    },
+  );
+
+  it('retries with growing, capped delays and then stops asking', async () => {
+    const rank = vi.fn(async () => null);
     const sink = log();
-    expect(await connectRanker(rank, sink, signal())).toBe(rank);
-    expect(sink.error).toHaveBeenCalledWith(
-      expect.stringMatching(/ECONNREFUSED.*lexical/s),
+    const sleep = vi.fn<(ms: number) => Promise<void>>(async () => {});
+    const connection = await connectRanker(rank, sink, { sleep });
+    await connection.settled;
+    expect(rank).toHaveBeenCalledTimes(RANKER_RETRY.attempts);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual(
+      Array.from({ length: RANKER_RETRY.attempts - 1 }, (_, n) =>
+        retryDelay(n),
+      ),
     );
+    expect(sink.error).toHaveBeenLastCalledWith(
+      expect.stringMatching(/giving up/i),
+    );
+    expect(connection.rank).toBeDefined();
+  });
+
+  it('refuses the ranker when a retry finds another corpus', async () => {
+    const rank = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(stale);
+    const sink = log();
+    const connection = await connectRanker(rank, sink, { sleep: noSleep });
+    await connection.settled;
+    expect(sink.error).toHaveBeenLastCalledWith(
+      expect.stringMatching(/old-corpus.*without the ranker/s),
+    );
+    rank.mockClear();
+    expect(await ask(connection.rank!)).toBeNull();
+    expect(rank).not.toHaveBeenCalled();
+  });
+
+  it('does not log recovery for a ranker that never recovers', async () => {
+    const sink = log();
+    const connection = await connectRanker(async () => null, sink, {
+      sleep: noSleep,
+    });
+    await connection.settled;
+    expect(sink.log).not.toHaveBeenCalled();
+  });
+
+  it('never turns wrong-corpus replies into evidence, before or after a pass', async () => {
+    let reply: unknown = fresh;
+    const rank = vi.fn(async () => reply);
+    const connection = await connectRanker(rank, log(), { sleep: noSleep });
+    await connection.settled;
+    const ids = ['spotify-python'];
+    const evidence = () =>
+      rankedCandidates(
+        connection.rank!,
+        'q',
+        'en',
+        ids,
+        new AbortController().signal,
+      );
+    reply = { corpusVersion, ids };
+    expect((await evidence()).map((fact) => fact.id)).toEqual(ids);
+    reply = { corpusVersion: 'old-corpus', ids };
+    expect(await evidence()).toEqual([]);
   });
 });

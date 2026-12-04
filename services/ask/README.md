@@ -183,10 +183,15 @@ internal `inference` network only and publishes no port.
 - **Startup corpus check**: the gateway probes the service and compares its
   `corpusVersion` with its own `facts.json`. A mismatch logs
   `Ask ranker refused: ... Running without the ranker.` and the gateway runs
-  lexical-only. An unreachable service logs `Ask ranker not reachable yet` and
-  stays wired, since every request already falls back when it fails and any
-  reply with another corpus version is rejected per request, so it fails closed
-  without a restart. Compose avoids that case at start: `ask-ranker` has a
+  lexical-only. A service that is not ready (connection refused or reset,
+  timeout, HTTP 5xx or 429, empty or malformed body) logs
+  `Ask ranker not reachable yet` and stays wired: requests fall back to the
+  lexical path meanwhile, and the corpus check is retried in the background
+  (1 s doubling to 30 s, 10 checks) until it passes, so it recovers without a
+  gateway restart. A retry that finds another corpus switches the ranker off;
+  any reply with another corpus version is also rejected per request. The
+  evaluator waits the same way. The worker answers 503 (not 400) for model
+  failures while `/health` still answers. Compose avoids that case at start: `ask-ranker` has a
   healthcheck on its `GET /health` (answers only once the model is loaded) and
   `ask` waits for it (`depends_on ... service_healthy`, `required: false`, so
   the plain stack without the ranker is unchanged). No manual restart of the
@@ -241,8 +246,8 @@ Manual release checklist (Ask stays off until every step passes):
 1. Build the images with `--build-arg GIT_REVISION=$(git rev-parse HEAD)` and tag them with that SHA.
 2. Start the stack; `/api/ask/health` shows the expected SHA, corpus version and model alias.
    With the ranker service, the log reads `Ask ranker service serves the current facts`; anything else means lexical-only.
-3. Run the evaluator on the dev and old sets; both exit 0.
-4. Warm p95 is under 2 s and no model call takes over 6 s (the evaluator prints both).
+3. Run the evaluator on the dev and old sets; both exit 0. Every suite in a run passes on its own: at least 90% of its questions (dev: 108 of 120), never pooled with another suite, so 100/120 dev plus 88/88 old fails. The report lists each suite as passed or FAILED (`suites` in the `--report` JSON); one failing suite fails the run.
+4. Warm p95 is under 2 s and no model call takes over 6 s (the evaluator prints both). At most one selector call per question, counted from the gateway's own `X-Ask-Selector-Calls` header: every dispatch attempt counts, including a failed one, and an abstention that reached no model counts 0. Ranker calls (`X-Ask-Ranker-Calls`) are counted apart and never against the limit; the evaluator's own wrapper calls are not counted.
 5. Open the EN and DE pages in local mode; ask one question each.
 6. Run `node services/ask/smoke.ts <gateway url>` for the online answers.
 7. Outage: stop the model, run `smoke.ts --offline` (offline answers), restart the model, ask again.

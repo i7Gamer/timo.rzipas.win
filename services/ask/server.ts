@@ -672,9 +672,6 @@ export function parseSelectorTimeout(value: string | undefined) {
   return Number(value);
 }
 
-/** Time the startup probe of the ranker service may take. */
-const RANKER_STARTUP_TIMEOUT_MS = 2_000;
-
 if (import.meta.main) {
   const { ASK_ORIGIN } = process.env;
   // The container has a private interface to nginx and shares Ollama's
@@ -686,11 +683,7 @@ if (import.meta.main) {
   const mode = rankerMode({ container, graniteLocal, url: rankerUrl });
   const rank =
     mode === 'service' && rankerUrl
-      ? await connectRanker(
-          httpRanker(rankerUrl),
-          console,
-          AbortSignal.timeout(RANKER_STARTUP_TIMEOUT_MS),
-        )
+      ? (await connectRanker(httpRanker(rankerUrl), console)).rank
       : mode === 'loopback'
         ? rankWithGranite
         : undefined;

@@ -716,7 +716,11 @@ export function setupAskWork(panel: HTMLElement) {
     followLatest = true;
     const offeredChoices = pendingChoices;
     suggestTopics = false;
-    const plan = planQuestion(line, locale);
+    const plan = planQuestion(
+      line,
+      locale,
+      (transcript.at(-1)?.documents.length ?? 0) > 0,
+    );
     locale = plan.replyLocale;
     messages = locale === siteLocale ? siteMessages : otherMessages;
     clearInvalid();

@@ -1,6 +1,13 @@
 import { corpusVersion } from '../../src/lib/ask/version.ts';
 import type { RankFacts } from './granite.ts';
-import { RankerCorpusError, assertRankerCorpus } from './ranker-check.ts';
+import {
+  RANKER_PROBE_TIMEOUT_MS,
+  RANKER_RETRY,
+  RankerCorpusError,
+  probeRankerCorpus,
+  waitForRankerCorpus,
+  type WaitOptions,
+} from './ranker-check.ts';
 
 /**
  * ASK_RANKER_URL: the origin of a Granite ranker service on a private network,
@@ -47,30 +54,58 @@ export function rankerMode(options: {
 
 type Log = Pick<Console, 'log' | 'error'>;
 
+export type RankerConnection = {
+  /** The ranker to hand to the gateway; undefined once its corpus is refused. */
+  rank: RankFacts | undefined;
+  /** Settles when the background corpus check has finished (for tests and shutdown). */
+  settled: Promise<void>;
+};
+
 /**
  * Startup check of a ranker service. One serving another catalogue is dropped
- * (every ranking would be rejected anyway); an unreachable one is kept, since
- * it may start after the gateway, and each request already falls back to the
- * reviewed lexical path when it fails.
+ * (every ranking would be rejected anyway). One that is not ready (down, 503,
+ * 429, timeout, empty body) stays wired: each request already falls back to the
+ * reviewed lexical path while it fails, and the corpus check is retried with
+ * bounded backoff in the background, so it recovers without a gateway restart.
+ * A mismatch found by a retry switches the ranker off from then on.
  */
 export async function connectRanker(
   rank: RankFacts,
   log: Log,
-  signal: AbortSignal,
-): Promise<RankFacts | undefined> {
-  try {
-    await assertRankerCorpus(rank, signal);
+  options: Pick<WaitOptions, 'sleep'> = {},
+): Promise<RankerConnection> {
+  const refuse = (reason: string) =>
+    log.error(`Ask ranker refused: ${reason}. Running without the ranker.`);
+  const first = await probeRankerCorpus(
+    rank,
+    AbortSignal.timeout(RANKER_PROBE_TIMEOUT_MS),
+  );
+  if (first.status === 'ok') {
     log.log(`Ask ranker service serves the current facts (${corpusVersion})`);
-    return rank;
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    if (error instanceof RankerCorpusError) {
-      log.error(`Ask ranker refused: ${reason}. Running without the ranker.`);
-      return undefined;
-    }
-    log.error(
-      `Ask ranker not reachable yet: ${reason}. Using the lexical path until it answers.`,
-    );
-    return rank;
+    return { rank, settled: Promise.resolve() };
   }
+  if (first.status === 'mismatch') {
+    refuse(first.reason);
+    return { rank: undefined, settled: Promise.resolve() };
+  }
+  log.error(
+    `Ask ranker not reachable yet: ${first.reason}. Using the lexical path until it answers.`,
+  );
+  let refused = false;
+  const gated: RankFacts = async (...args) => (refused ? null : rank(...args));
+  const settled = waitForRankerCorpus(rank, { ...options, first })
+    .then(() =>
+      log.log(`Ask ranker service serves the current facts (${corpusVersion})`),
+    )
+    .catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (error instanceof RankerCorpusError) {
+        refused = true;
+        refuse(reason);
+      } else
+        log.error(
+          `Ask ranker still not reachable after ${RANKER_RETRY.attempts} checks, giving up checking: ${reason}`,
+        );
+    });
+  return { rank: gated, settled };
 }

@@ -5,9 +5,11 @@ import { describe, expect, it } from 'vitest';
 import {
   callCounts,
   latencyStats,
+  gatewayCalls,
   percentile,
   scoreReport,
   scoreTable,
+  suiteResults,
   SCORE_LIMITS,
   thresholdFailures,
   type ScoreRow,
@@ -164,4 +166,104 @@ describe('scoreReport', () => {
       /latency: not measured/,
     );
   });
+});
+
+const DEV_TOTAL = 120;
+const DEV_NEEDED = 108;
+const OLD_TOTAL = 88;
+const passing = (suite: string, passed: number, total: number) => [
+  ...many(passed, { suite }),
+  ...many(total - passed, { suite, match: false }),
+];
+
+describe('per-suite gates', () => {
+  it('fails a failing dev suite even when the pooled rate passes', () => {
+    const rows = [
+      ...passing('dev', 100, DEV_TOTAL),
+      ...passing('old', OLD_TOTAL, OLD_TOTAL),
+    ];
+    // 188/208 pooled is 90.4%: the pool would have passed.
+    expect(188 / rows.length).toBeGreaterThan(SCORE_LIMITS.minPassRate);
+    const failures = thresholdFailures(rows);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/suite dev: pass rate 83% \(100\/120\)/);
+    expect(scoreReport(rows).exitCode).toBe(1);
+  });
+
+  it('passes when every suite meets its own threshold', () => {
+    const rows = [
+      ...passing('dev', DEV_NEEDED, DEV_TOTAL),
+      ...passing('old', OLD_TOTAL, OLD_TOTAL),
+    ];
+    expect(thresholdFailures(rows)).toEqual([]);
+    expect(scoreReport(rows).exitCode).toBe(0);
+  });
+
+  it('fails dev one question under 108/120', () => {
+    const rows = passing('dev', DEV_NEEDED - 1, DEV_TOTAL);
+    expect(thresholdFailures(rows).join()).toMatch(/suite dev/);
+  });
+
+  it('fails a failing old suite beside a perfect dev suite', () => {
+    const rows = [
+      ...passing('dev', DEV_TOTAL, DEV_TOTAL),
+      ...passing('old', 70, OLD_TOTAL),
+    ];
+    expect(thresholdFailures(rows).join()).toMatch(/suite old/);
+  });
+
+  it('reports every suite with its own pass or fail', () => {
+    const rows = [
+      ...passing('dev', 100, DEV_TOTAL),
+      ...passing('old', OLD_TOTAL, OLD_TOTAL),
+    ];
+    expect(suiteResults(rows)).toEqual([
+      { suite: 'dev', total: 120, passed: 100, needed: 108, ok: false },
+      { suite: 'old', total: 88, passed: 88, needed: 80, ok: true },
+    ]);
+    const lines = scoreReport(rows).lines.join('\n');
+    expect(lines).toMatch(/suite dev: 100\/120 \(need 108\) FAILED/);
+    expect(lines).toMatch(/suite old: 88\/88 \(need 80\) passed/);
+  });
+});
+
+describe('selector calls from the gateway headers', () => {
+  it('counts zero for an abstention that reached no model', () => {
+    expect(gatewayCalls({})).toEqual({ selector: 0, ranker: 0 });
+    expect(
+      gatewayCalls({
+        'x-ask-selector-calls': '0',
+        'x-ask-ranker-calls': '0',
+      }),
+    ).toEqual({ selector: 0, ranker: 0 });
+  });
+
+  it('counts the attempt of a selector that then failed', () => {
+    expect(gatewayCalls({ 'x-ask-selector-calls': '1' }).selector).toBe(1);
+  });
+
+  it('keeps ranker calls apart from selector calls', () => {
+    expect(
+      gatewayCalls({ 'x-ask-selector-calls': '0', 'x-ask-ranker-calls': '2' }),
+    ).toEqual({ selector: 0, ranker: 2 });
+    const rows = [row({ selectorCalls: 0, rankerCalls: 2 })];
+    expect(thresholdFailures(rows)).toEqual([]);
+    expect(callCounts(rows).selector).toEqual({ 0: 1 });
+  });
+
+  it('reads a repeated header by its first value', () => {
+    expect(gatewayCalls({ 'x-ask-selector-calls': ['1', '2'] }).selector).toBe(
+      1,
+    );
+  });
+
+  it.each(['x', '-1', '1.5', '', ' '])(
+    'treats %j as unreported, never as zero',
+    (value) => {
+      expect(
+        gatewayCalls({ 'x-ask-selector-calls': value }).selector,
+      ).toBeNull();
+      expect(gatewayCalls({ 'x-ask-ranker-calls': value }).ranker).toBeNull();
+    },
+  );
 });

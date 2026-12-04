@@ -62,16 +62,20 @@ import {
   parseQuestionSet,
   type HistoryEntry,
 } from './question-set.ts';
-import { assertRankerCorpus } from './ranker-check.ts';
+import { waitForRankerCorpus } from './ranker-check.ts';
 import { chooseEvaluatorRanker } from './ranker-source.ts';
-import { scoreReport, scoreTable } from './score.ts';
+import {
+  gatewayCalls,
+  scoreReport,
+  scoreTable,
+  suiteResults,
+} from './score.ts';
 import heldOut from './held-out.json' with { type: 'json' };
 import paraphrases from './paraphrases.json' with { type: 'json' };
 import questions from './questions.json' with { type: 'json' };
 import routing from './routing.json' with { type: 'json' };
 
 const LEXICAL_TIMEOUT_MS = 6_000;
-const RANKER_CHECK_TIMEOUT_MS = 5_000;
 const MAX_PORT = 65_535;
 const flags = process.argv.slice(2);
 const has = (flag: string) => flags.includes(flag);
@@ -110,11 +114,7 @@ const rankWithGranite = chooseEvaluatorRanker({
   graniteLocal,
   rankPort,
 });
-if (mode === 'gateway')
-  await assertRankerCorpus(
-    rankWithGranite,
-    AbortSignal.timeout(RANKER_CHECK_TIMEOUT_MS),
-  );
+if (mode === 'gateway') await waitForRankerCorpus(rankWithGranite);
 
 type Fixture = {
   suite: string;
@@ -195,22 +195,19 @@ const routingFixtures = fixtures.filter(({ suite }) => suite === 'routing');
 if (routingFixtures.length && !baseline)
   assertRoutingExpectations(routingFixtures);
 
-/** One question through a fresh gateway; selector and ranker calls counted. */
+/**
+ * One question through a fresh gateway. Selector and ranker calls are the
+ * gateway's own counts (its response headers), never the wrapper invocations.
+ */
 async function runGateway(
   question: string,
   locale: Locale,
   history: ReturnType<typeof historyTurns>,
 ) {
-  let rankerCalls = 0;
-  let selectorCalls = 0;
   let selectorEvidenceIds: string[] = [];
   const server = createGateway({
-    rank: (...args) => {
-      rankerCalls += 1;
-      return rankWithGranite(...args);
-    },
+    rank: rankWithGranite,
     select: (...args) => {
-      selectorCalls += 1;
       selectorEvidenceIds = args[2].map(({ id }) => id);
       return selectWithOllama(...args);
     },
@@ -230,6 +227,8 @@ async function runGateway(
       status: number;
       body: unknown;
       reportedCalls: number | null;
+      selectorCalls: number | null;
+      rankerCalls: number | null;
     }>((resolve, reject) => {
       const req = request(
         {
@@ -254,10 +253,13 @@ async function runGateway(
             const reported = Number(
               reply.headers[MODEL_CALLS_HEADER.toLowerCase()],
             );
+            const counts = gatewayCalls(reply.headers);
             resolve({
               status: reply.statusCode ?? 0,
               body: JSON.parse(text),
               reportedCalls: Number.isInteger(reported) ? reported : null,
+              selectorCalls: counts.selector,
+              rankerCalls: counts.ranker,
             });
           } catch (error) {
             reject(error);
@@ -269,8 +271,6 @@ async function runGateway(
     });
     return {
       ...response,
-      rankerCalls,
-      selectorCalls,
       selectorEvidenceIds,
       ms: performance.now() - start,
     };
@@ -293,7 +293,7 @@ for (const fixture of fixtures) {
   let actual: AskResult | null = fallback;
   let httpStatus: number | null = null;
   let selectorEvidenceIds: string[] = [];
-  let selectorCalls = 0;
+  let selectorCalls: number | null = 0;
   let rankerCalls = 0;
   const ollamaCalls: OllamaCall[] = [];
   setOllamaCallListener((call) => ollamaCalls.push(call));
@@ -303,7 +303,7 @@ for (const fixture of fixtures) {
     const response = await runGateway(question, locale, history);
     httpStatus = response.status;
     ms = response.ms;
-    rankerCalls = response.rankerCalls;
+    rankerCalls = response.rankerCalls ?? 0;
     selectorCalls = response.selectorCalls;
     selectorEvidenceIds = response.selectorEvidenceIds;
     actual =
@@ -425,6 +425,7 @@ if (reportPath)
         corpusVersion,
         failures: report.failures,
         table: scoreTable(rows),
+        suites: suiteResults(rows),
         missReasons,
         rows,
       },

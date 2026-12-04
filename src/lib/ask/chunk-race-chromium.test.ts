@@ -34,6 +34,8 @@ const GATEWAY = '/api/ask';
 const OK = 200;
 const SETTLE_MS = 5_000;
 const TEST_TIMEOUT_MS = 45_000;
+/** Starting or closing Chromium on Windows can outlast the default 10 s hook limit under load. */
+const BROWSER_HOOK_TIMEOUT_MS = 30_000;
 const FIELD_ERROR: Record<Locale, RegExp> = {
   en: /^Enter a question of 1–500 characters\.$/,
   de: /^Gib eine Frage mit 1–500 Zeichen ein\.$/,
@@ -189,11 +191,11 @@ beforeAll(async () => {
   browser = await chromium.launch({
     executablePath: process.env.ASK_CHROMIUM_PATH || undefined,
   });
-});
+}, BROWSER_HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await browser?.close();
   await stopServer?.();
-});
+}, BROWSER_HOOK_TIMEOUT_MS);
 
 async function open(
   locale: Locale,
