@@ -109,6 +109,9 @@
      one number. Wide enough for the hero terminal to keep its longest
      line on one row. */
   --container-page: 75rem;
+  /* Room for the header's menu panel to centre under its button. In rem, so
+     a larger default text size moves it like the other breakpoints. */
+  --breakpoint-xs: 20rem;
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono:
     'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas,
@@ -130,6 +133,23 @@
   @media (prefers-reduced-motion: no-preference) {
     html {
       scroll-behavior: smooth;
+    }
+  }
+
+  /* Reflow (WCAG 1.4.10): a word longer than its line — a project name,
+     a German compound, a link at a doubled text size — breaks instead of
+     running out of its box. Only kicks in where a line would overflow. */
+  body {
+    overflow-wrap: break-word;
+  }
+
+  /* With less than 20rem of room (a phone at a large text size) even the
+     minimum width of a grid or flex item may not hold a long word, so
+     words may break anywhere there. Never applies at the default text
+     size on a 320px or wider screen. */
+  @variant max-xs {
+    body {
+      overflow-wrap: anywhere;
     }
   }
 
