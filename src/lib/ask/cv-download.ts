@@ -69,6 +69,27 @@ const unavailableLanguage = new RegExp(
   String.raw`\b(?:${UNAVAILABLE_LANGUAGES})\b`,
 );
 const unavailableEverywhere = new RegExp(unavailableLanguage.source, 'g');
+/**
+ * The closed list above only knows the languages somebody thought of (French
+ * is on it, Nepali is not). A language is also recognised by its position:
+ * the word right after "in"/"auf" in a request for the file, unless it is a
+ * word that cannot be a language (English/German, an article, a file format).
+ */
+const NOT_A_LANGUAGE =
+  /^(?:english|englisch\w*|german|deutsch\w*|the|a|an|it|that|this|these|them|one|two|three|both|all|any|each|every|pdf|docx?|word|zip|format|file|files|form|print|colou?r|order|time|case|total|general|addition|full|short|long|detail|details|brief|der|die|das|dem|den|ein|eine|einem|einer|einen|es|ihm|beide|beiden|alle|allen|which|what|welche\w*|other|others|andere\w*|further|weitere\w*|more|mehr\w*|many|several|different|various|verschieden\w*|datei|dateien|farbe|summe|kuerze|ordnung)$/;
+const afterPreposition = /\b(?:in|auf)\s+([a-z]+)\b/g;
+/** The text with every unavailable language (listed or by position) blanked. */
+const withoutUnavailable = (text: string) =>
+  text
+    .replace(unavailableEverywhere, ' ')
+    .replace(afterPreposition, (all, word: string) =>
+      NOT_A_LANGUAGE.test(word) ? all : ' ',
+    );
+const hasUnavailable = (text: string) =>
+  unavailableLanguage.test(text) ||
+  [...text.matchAll(afterPreposition)].some(
+    ([, word]) => !NOT_A_LANGUAGE.test(word),
+  );
 /** "which languages can I download it in": a question about the files, not the CV's content. */
 const editionNoun =
   /\b(?:languages?|sprachen?|editions?|versions?|ausgaben?|fassungen?|varianten?)\b/;
@@ -76,16 +97,32 @@ const fileAvailability =
   /\b(?:download\w*|herunterlad\w*|herunter|available|verfuegbar\w*|offer\w*|anbiet\w*|angebot\w*|gibt es|exist\w*|erhaeltlich|get|receive|bekomme\w*|come|comes|written|geschrieben|vorhanden)\b/;
 const contentWording =
   /\b(?:listed|aufgefuehrt|says|steht|stehen|mention\w*|speaks?|spricht|skills?|level|niveau|kenntnisse|fluent|fliessend)\b/;
+const languageNoun = /\b(?:languages?|sprachen?)\b/;
+/** "What languages is your CV in?": the preposition is left over at the end or front. */
+const trailingPreposition = /\b(?:in|auf)$/;
+const leadingPreposition = /^(?:in|auf)\s+(?:which|what|welche\w*)\b/;
+const asksFileLanguage = (text: string) => {
+  const words = text
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (
+    languageNoun.test(words) &&
+    !contentWording.test(words) &&
+    (trailingPreposition.test(words) || leadingPreposition.test(words))
+  );
+};
 const asksFileAvailability = (text: string) =>
-  editionNoun.test(text) &&
-  fileAvailability.test(text) &&
-  !contentWording.test(text);
+  (editionNoun.test(text) &&
+    fileAvailability.test(text) &&
+    !contentWording.test(text)) ||
+  asksFileLanguage(text);
 /** A word an edition fragment ("in German", "but not the English one") may consist of. */
 const FRAGMENT_FILLER_WORD =
-  /^(?:in|auf|the|die|den|das|der|and|und|one|version|please|bitte|but|not|nor|only|aber|nicht|weder|noch|nur|pdf|english|englisch\w*|german|deutsch\w*|thanks|thank|you|danke|gern|gerne|ones|file|datei|edition|ausgabe|fassung|variante|okay|ok|then|dann|mal|lieber|rather)$/;
+  /^(?:in|auf|the|die|den|das|der|and|und|one|version|please|bitte|but|not|nor|only|aber|nicht|weder|noch|nur|pdf|english|englisch\w*|german|deutsch\w*|thanks|thank|you|danke|gern|gerne|ones|file|datei|edition|ausgabe|fassung|variante|okay|ok|then|dann|mal|lieber|rather|language|sprache)$/;
 /** The extra words of a polite or pronominal follow-up ("Can I get it in German?"). */
 const FOLLOW_UP_FILLER_WORD =
-  /^(?:can|could|may|might|would|do|i|me|we|you|get|have|it|that|this|as|a|an|also|too|still|instead|actually|just|kann|kannst|koennte|koennten|darf|ich|mir|du|sie|haben|hast|bekommen|ihn|es|diesen|diese|dieses|als|ein|eine|einen|auch|doch|stattdessen|noch|eigentlich|vielleicht|moechte|haette|wuerde|zu)$/;
+  /^(?:can|could|may|might|would|do|i|me|we|you|get|have|it|that|this|as|a|an|also|too|still|instead|actually|just|kann|kannst|koennte|koennten|darf|ich|mir|du|sie|haben|hast|bekommen|ihn|es|diesen|diese|dieses|als|ein|eine|einen|auch|doch|stattdessen|noch|eigentlich|vielleicht|moechte|haette|wuerde|zu|send|give|copy|mail|email|forward|share|provide|schick\w*|send\w*|geb\w*|gib\w*|kopie|exemplar|zukommen|lassen)$/;
 /** True when every word of the text is edition-fragment filler. */
 const onlyFragmentFiller = (text: string, polite = false) =>
   text
@@ -122,6 +159,8 @@ export type CvRequest = {
   documents: Locale[];
   /** An edition the CV does not exist in was named: one line says so. */
   unavailable?: true;
+  /** The turn asks which languages the file is in: one line answers it. */
+  languages?: true;
   /**
    * The fact clauses of the turn, each ended explicitly so none runs into the
    * next; unset when the turn asks for nothing but the files.
@@ -143,7 +182,7 @@ const resolveFileReference = (clause: string) => {
 
 /** The editions named in the text, in the order they appear. */
 const namedEditions = (text: string): Locale[] => {
-  const rest = text.replace(unavailableEverywhere, ' ');
+  const rest = withoutUnavailable(text);
   return ALL_FILES.map((file) => ({
     file,
     at: rest.search(file === 'en' ? english : german),
@@ -169,6 +208,7 @@ export function cvRequest(
   const asked: string[] = [];
   const offerText: string[] = [];
   const requestText: string[] = [];
+  let asksLanguages = false;
   const factTexts: string[] = [];
   let previousWasFile: boolean = false;
   for (const clause of parts) {
@@ -186,6 +226,12 @@ export function cvRequest(
         );
     if (mentionsCv || !isFact) offerText.push(text);
     if (!isFact) requestText.push(text);
+    if (
+      mentionsCv &&
+      !isFact &&
+      languageNoun.test(text.replace(editionOfAll, ' '))
+    )
+      asksLanguages = true;
     if (isFact && clause.trim()) {
       const said = clause.trim().replace(questionLeadIn, '');
       factTexts.push(
@@ -210,9 +256,10 @@ export function cvRequest(
     .join(' ');
   return {
     documents,
-    ...(unavailableLanguage.test(requestText.join(' '))
+    ...(hasUnavailable(requestText.join(' '))
       ? { unavailable: true as const }
       : {}),
+    ...(asksLanguages ? { languages: true as const } : {}),
     ...(fact ? { fact } : {}),
   };
 }
@@ -228,9 +275,9 @@ export function editionFollowUp(
   pageLocale: Locale,
 ): CvRequest | null {
   const text = normalize(question).replace(/[^\p{L}\s]/gu, ' ');
-  const rest = text.replace(unavailableEverywhere, ' ');
+  const rest = withoutUnavailable(text);
   const named = namedEditions(text);
-  const unavailable = unavailableLanguage.test(text);
+  const unavailable = hasUnavailable(text);
   if (!named.length && !unavailable) return null;
   if (!onlyFragmentFiller(rest, true)) return null;
   const first = named.length ? named : [pageLocale];

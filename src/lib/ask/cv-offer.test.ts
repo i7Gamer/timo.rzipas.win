@@ -356,6 +356,7 @@ function chat(lang: Locale, mode: Mode) {
   const window = new Window({ url: 'http://127.0.0.1:4511/' });
   const gateway: string[] = [];
   const sent: string[] = [];
+  const contentLoads: string[] = [];
   const pages = [
     ...new Set(
       facts
@@ -367,11 +368,13 @@ function chat(lang: Locale, mode: Mode) {
     'fetch',
     vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
-      if (url.startsWith('/ask-content-'))
+      if (url.startsWith('/ask-content-')) {
+        contentLoads.push(url);
         return Response.json({
           locale: url.includes('-de.') ? 'de' : 'en',
           pages,
         });
+      }
       gateway.push(url);
       sent.push(String(init?.body ?? ''));
       return new Response(null, { status: 503 });
@@ -416,7 +419,7 @@ function chat(lang: Locale, mode: Mode) {
       ),
     };
   };
-  return { window, ask, gateway, sent };
+  return { window, ask, gateway, sent, contentLoads };
 }
 
 describe('the chat renders the offer', () => {
@@ -670,4 +673,284 @@ describe('what the CV says still reaches the spoken-languages fact', () => {
     );
     expect(fallback.claims.map(({ id }) => id)).not.toContain(SPOKEN);
   });
+});
+
+// Round 15: send/copy/give wording after an offer, any language word after
+// "in"/"auf", and "what language is the CV in" (the file, not the skills).
+const ONLY_EN_DE = {
+  [EN]: 'The CV exists in English and German only.',
+  [DE]: 'Den Lebenslauf gibt es nur auf Englisch und Deutsch.',
+};
+const PUBLISHED_IN = {
+  [EN]: 'The CV is published in English and German.',
+  [DE]: 'Den Lebenslauf gibt es auf Englisch und Deutsch.',
+};
+const LEAD = { [EN]: 'Here is the CV:', [DE]: 'Hier ist der Lebenslauf:' };
+const SPOKEN_ASKS = [
+  ['Which languages does Timo speak?', EN],
+  ['Welche Sprachen spricht Timo?', DE],
+] as const;
+
+describe('round 15: unavailable language words are found by position', () => {
+  it.each([
+    'Send me the CV in Nepali',
+    'Send me the CV in Esperanto, please',
+    'Could you send me your résumé in Zulu?',
+    'Do you have the CV in Amharic language?',
+  ])('%s offers both files with the notice', (question) => {
+    expect(cvRequest(question, EN)).toMatchObject({
+      documents: [EN, DE],
+      unavailable: true,
+    });
+  });
+
+  it.each([
+    'Schick mir den Lebenslauf auf Nepalesisch',
+    'Ich brauche den Lebenslauf auf Amharisch',
+    'Gibt es den Lebenslauf in Esperanto?',
+  ])('%s offers both files with the notice', (question) => {
+    expect(cvRequest(question, DE)).toMatchObject({
+      documents: [DE, EN],
+      unavailable: true,
+    });
+  });
+
+  it.each([
+    'Send me the CV in PDF',
+    'Send me the CV in a PDF',
+    'Send me the CV in one file',
+    'Send me the CV in English',
+    'Send me the CV in both languages',
+    'Schick mir den Lebenslauf als PDF',
+    'Schick mir den Lebenslauf in einer Datei',
+    'Schick mir den Lebenslauf auf Deutsch',
+  ])('%s is no unavailable language', (question) => {
+    expect(cvRequest(question, EN)?.unavailable).toBeUndefined();
+  });
+
+  it('a Swiss German request keeps naming no edition', () => {
+    expect(cvRequest('Send me the CV in Swiss German', DE)).toEqual({
+      documents: [DE, EN],
+      unavailable: true,
+    });
+  });
+});
+
+describe('round 15: an edition follow-up uses the usual request verbs', () => {
+  it.each([
+    ['Could you send it in German?', EN, [DE, EN], false],
+    ['Could you give me a copy in German?', EN, [DE, EN], false],
+    ['Could you send me a copy in Nepali?', EN, [EN, DE], true],
+    ['In Nepali, please', EN, [EN, DE], true],
+    ['In Esperanto please', DE, [DE, EN], true],
+    ['Kannst du ihn mir bitte auf Deutsch schicken?', DE, [DE, EN], false],
+    ['Kannst du mir eine Kopie auf Englisch geben?', DE, [EN, DE], false],
+    ['Kannst du ihn mir auf Nepalesisch schicken?', DE, [DE, EN], true],
+    ['Auf Nepalesisch bitte', DE, [DE, EN], true],
+  ] as const)('%s', (question, page, documents, unavailable) => {
+    const plan = planQuestion(question, page, true);
+    expect(plan.action).toBe('document');
+    expect(plan.documents).toEqual(documents);
+    expect(Boolean(plan.unavailable)).toBe(unavailable);
+  });
+
+  it.each([
+    ['Could you send it in German?', EN],
+    ['In Nepali, please', EN],
+    ['Kannst du ihn mir bitte auf Deutsch schicken?', DE],
+  ] as const)('without an offer, "%s" is no CV request', (question, page) => {
+    expect(planQuestion(question, page, false).documents).toBeUndefined();
+    expect(planQuestion(question, page).documents).toBeUndefined();
+  });
+
+  it.each([
+    ['Answer in German', EN],
+    ['Antworte bitte auf Deutsch', DE],
+  ] as const)(
+    'after an offer, "%s" is still a reply-language switch',
+    (q, page) => {
+      expect(planQuestion(q, page, true).action).toBe('language');
+    },
+  );
+
+  it.each([
+    ['Could you send me your address?', EN],
+    ['Could you explain it in German?', EN],
+    ['Kannst du mir die Hobbys von Timo nennen?', DE],
+  ] as const)('after an offer, "%s" is not an edition follow-up', (q, page) => {
+    expect(planQuestion(q, page, true).documents).toBeUndefined();
+  });
+});
+
+describe('round 15: what language the CV is in is about the file', () => {
+  it.each([
+    ['What languages is your CV in?', EN, [EN, DE]],
+    ['What language is the CV in?', EN, [EN, DE]],
+    ['In which languages is your resume?', EN, [EN, DE]],
+    ['In welchen Sprachen ist dein Lebenslauf?', DE, [DE, EN]],
+    ['In welcher Sprache ist der Lebenslauf?', DE, [DE, EN]],
+  ] as const)(
+    '%s is a file-only request that says where it is published',
+    (q, page, documents) => {
+      expect(cvRequest(q, page)).toEqual({
+        documents,
+        languages: true,
+      });
+    },
+  );
+
+  it.each([
+    ["Which languages are listed on Timo's CV?", EN],
+    ['What languages does the CV list?', EN],
+    ['Which languages does the CV say he speaks?', EN],
+    ['Welche Sprachen stehen im Lebenslauf?', DE],
+    ['Welche Sprachkenntnisse hat Timo laut Lebenslauf?', DE],
+  ] as const)('%s stays a question about the content', (q, page) => {
+    const request = cvRequest(q, page);
+    expect(request?.languages).toBeUndefined();
+    expect(request?.fact).toBeTruthy();
+  });
+
+  it('a plain edition request gets no languages line', () => {
+    expect(cvRequest('Download the English version of the CV', DE)).toEqual({
+      documents: [EN, DE],
+    });
+  });
+
+  it.each([
+    ['index', 'What languages is your CV in?', EN, [EN, DE]],
+    ['local', 'In welchen Sprachen ist dein Lebenslauf?', DE, [DE, EN]],
+  ] as const)(
+    '%s: "%s" says English and German, links both, loads no index, no gateway',
+    async (mode, question, page, documents) => {
+      const { window, ask, gateway, contentLoads } = chat(page, mode);
+      try {
+        const reply = await ask(question);
+        expect(reply.text).toContain(LEAD[page]);
+        expect(reply.text.endsWith(PUBLISHED_IN[page])).toBe(true);
+        expect(reply.text).not.toContain(fact(SPOKEN).answer[page]);
+        expect(reply.text).not.toContain('Offline.');
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(gateway).toEqual([]);
+        expect(contentLoads).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each(SPOKEN_ASKS)(
+    'control: "%s" still reaches the spoken-languages fact',
+    async (question, page) => {
+      const { window, ask } = chat(page, 'index');
+      try {
+        const reply = await ask(question);
+        expect(reply.text).toContain(fact(SPOKEN).answer[page]);
+        expect(reply.hrefs).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+});
+
+describe('round 15: the chat answers the follow-ups locally', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [
+      'index',
+      'Send me the CV',
+      'Could you send it in German?',
+      EN,
+      [DE, EN],
+      false,
+    ],
+    [
+      'local',
+      'Send me the CV',
+      'Could you give me a copy in German?',
+      EN,
+      [DE, EN],
+      false,
+    ],
+    [
+      'index',
+      'Lebenslauf bitte',
+      'Kannst du ihn mir bitte auf Deutsch schicken?',
+      DE,
+      [DE, EN],
+      false,
+    ],
+    ['local', 'Send me the CV', 'In Nepali, please', EN, [EN, DE], true],
+    [
+      'index',
+      'Lebenslauf bitte',
+      'Kannst du ihn mir auf Nepalesisch schicken?',
+      DE,
+      [DE, EN],
+      true,
+    ],
+    ['local', 'Send me the CV', 'Send me the CV in Nepali', EN, [EN, DE], true],
+    [
+      'index',
+      'Lebenslauf bitte',
+      'Schick mir den Lebenslauf auf Nepalesisch',
+      DE,
+      [DE, EN],
+      true,
+    ],
+  ] as const)(
+    '%s: after "%s", "%s" links both files in order, no gateway',
+    async (mode, first, followUp, page, documents, notice) => {
+      const { window, ask, gateway, contentLoads } = chat(page, mode);
+      try {
+        await ask(first);
+        const reply = await ask(followUp);
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(reply.text.startsWith(LEAD[page])).toBe(true);
+        expect(reply.text.endsWith(ONLY_EN_DE[page])).toBe(notice);
+        expect(reply.text).not.toContain('Offline.');
+        expect(gateway).toEqual([]);
+        expect(contentLoads).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each([
+    ['Could you send it in German?', EN],
+    ['In Nepali, please', EN],
+    ['Kannst du ihn mir bitte auf Deutsch schicken?', DE],
+  ] as const)(
+    'control: without an offer "%s" shows no files',
+    async (question, page) => {
+      const { window, ask } = chat(page, 'local');
+      try {
+        expect((await ask(question)).hrefs).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each([
+    ['Answer in German', EN, /auf Deutsch/],
+    ['Antworte auf Englisch', DE, /in English/],
+  ] as const)(
+    'control: after an offer "%s" only switches the reply language',
+    async (question, page, ack) => {
+      const { window, ask, gateway } = chat(page, 'index');
+      try {
+        await ask('Send me the CV');
+        const reply = await ask(question);
+        expect(reply.hrefs).toEqual([]);
+        expect(reply.text).toMatch(ack);
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
 });

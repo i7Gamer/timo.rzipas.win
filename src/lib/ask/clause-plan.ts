@@ -20,6 +20,8 @@ export type QuestionPlan = {
   documents?: Locale[];
   /** An edition the CV does not exist in was named: one line says so. */
   unavailable?: true;
+  /** The turn asks which languages the file is in: one line answers it. */
+  languages?: true;
   /** A mixed turn: the clauses that are not a file, answered as a fact. */
   factQuestion?: string;
   /** Canonical IDs of the subjects the question names. */
@@ -50,6 +52,7 @@ export function planQuestion(
     replyLocale: questionLocale(question, fallback),
     ...(request ? { documents: request.documents } : {}),
     ...(request?.unavailable ? { unavailable: true as const } : {}),
+    ...(request?.languages ? { languages: true as const } : {}),
     ...(request?.fact ? { factQuestion: request.fact } : {}),
     subjects: canonicalSubjects(normalize(question)),
   };

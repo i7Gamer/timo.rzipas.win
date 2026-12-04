@@ -295,6 +295,19 @@ export function normalize(question: string) {
     .trim();
 }
 
+/**
+ * Joins written between words (an ampersand, a plus, a slash, a comma, also
+ * unspaced as in "Python+Rust") coordinate what they stand between, like "and".
+ * normalize() drops them as punctuation, so the scope check reads them here.
+ * "C++" stays a name: a plus only joins when letters or digits stand on both sides.
+ */
+const writtenJoin =
+  /(?<=[\p{L}\p{N}])\s*[,/]\s*(?=[\p{L}\p{N}])|(?<=[\p{L}\p{N}+#])\s+[&+]\s+(?=[\p{L}\p{N}])|(?<=\p{L})[&+](?=\p{L})/gu;
+
+export function normalizeCoordinated(question: string) {
+  return normalize(question.replaceAll(writtenJoin, ' and '));
+}
+
 export function exampleMatch(question: string) {
   const terms = normalize(question);
   const example = examples.find(({ question }) =>

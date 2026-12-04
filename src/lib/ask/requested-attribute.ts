@@ -239,14 +239,41 @@ export function namesLookalikeOnly(
   });
 }
 
-/** Words that coordinate scopes: "Python and Rust", "Python sowie Rust". */
-const CONJUNCTIONS = 'and|und|sowie|or|oder|as well as|plus';
+/** Single words that join two scopes: "Python and Rust", "Python sowie Rust". */
+const JOINING_WORDS = new Set('and und or oder sowie plus'.split(' '));
 /**
- * A scope word with the words coordinated to it ("Python and Rust"). Every
- * coordinated word is a scope of its own, so each needs its own evidence.
+ * Everything that joins two scopes, including multiword forms ("as well as",
+ * "together with") and "alongside"/"neben". Symbols and commas become "and"
+ * before this runs (normalizeCoordinated).
  */
-const COORDINATED = String.raw`\w+(?: (?:${CONJUNCTIONS}) \w+)*`;
+const CONJUNCTIONS =
+  'and|und|or|oder|sowie|plus|as well as|alongside|along with|together with|besides|neben|zusammen mit';
 const coordination = new RegExp(String.raw` (?:${CONJUNCTIONS}) `);
+/** A scope word with the words coordinated to it ("Python and Rust"). */
+const COORDINATED = String.raw`\w+(?: (?:${CONJUNCTIONS}) \w+)*`;
+/** The most words after a skill marker that can still name technologies, and the longest name. */
+const MAX_LIST_WORDS = 8;
+const MAX_NAME_WORDS = 3;
+const TECHNOLOGY_LIST = String.raw`\w+(?: \w+){0,${MAX_LIST_WORDS - 1}}`;
+
+/**
+ * The technologies a phrase after a skill marker names, one obligation each:
+ * "python and spring boot at stadler" names ["python"] and ["spring", "boot"].
+ * A name ends at its first function word; the list goes on after the next
+ * joining word ("rust at abacus and go").
+ */
+function technologyObligations(phrase: string) {
+  return phrase
+    .split(coordination)
+    .map((segment) => {
+      const words = segment.split(' ');
+      const start = words.findIndex((word) => !JOINING_WORDS.has(word));
+      const name = words.slice(Math.max(start, 0));
+      const end = name.findIndex((word) => eventFunctionWords.has(word));
+      return (end < 0 ? name : name.slice(0, end)).slice(0, MAX_NAME_WORDS);
+    })
+    .filter((name) => name.length > 0);
+}
 
 /** Participles after which the scope follows: "built with Rust", "written in Rust". */
 const scopeParticiple =
@@ -254,7 +281,7 @@ const scopeParticiple =
 /** German participles that follow their scope: "mit Rust gebaut", "in Rust geschriebene". */
 const trailingParticiple = String.raw`gebaut\w*|gearbeitet\w*|gecodet\w*|genutzt\w*|geschrieben\w*|entwickelt\w*|programmiert\w*|umgesetzt\w*|basier\w*`;
 const scopeAfterParticiple = new RegExp(
-  String.raw`\b(?:${scopeParticiple}) (?:(?:with|in|on|using|around) )?(${COORDINATED})`,
+  String.raw`\b(?:${scopeParticiple}) (?:(?:with|in|on|using|around) )?(${TECHNOLOGY_LIST})`,
   'g',
 );
 const scopeBeforeParticiple = new RegExp(
@@ -272,7 +299,7 @@ const asksExistence =
  * qualifier that only a fact stating it can cover.
  */
 const scopeAfterSkill = new RegExp(
-  String.raw`\b(?:(?:experience|background|skills?|knowledge|expertise|worked|work|working|used|using|use) (?:with|in|of|using) |(?:wrote|write|writes|coded?|programmed?) (?:in|with) |(?:erfahrung|erfahrungen|kenntnisse|hintergrund|expertise) (?:mit|in|von) )(${COORDINATED})`,
+  String.raw`\b(?:(?:experience|background|skills?|knowledge|expertise|worked|work|working|used|using|use|familiar|proficient|fluent|comfortable|skilled|experienced) (?:with|in|of|using) |(?:wrote|write|writes|coded?|programmed?) (?:in|with) |(?:erfahrung|erfahrungen|kenntnisse|hintergrund|expertise|vertraut|bewandert|fit) (?:mit|in|von) |sich (?:\w+ )?(?:aus )?(?:mit|in) )(${TECHNOLOGY_LIST})`,
   'g',
 );
 /**
@@ -289,6 +316,32 @@ const scopeAfterWrite =
  */
 const audienceWord =
   /\b(?:classrooms?|class|students?|pupils?|teachers?|educators?|unterricht\w*|schueler\w*|schulklasse\w*|klassenzimmer\w*|lehrer\w*|lehrkraefte|lehrkraft|kids?|child|children|kinder\w*|kindgerecht\w*|jugendliche\w*|teenagers?|famil(?:y|ies|ie|ien)|suitable|suitability|geeignet\w*|age appropriate|age range|age groups?|ages|alters\w+)\b/g;
+/**
+ * An age or life stage, worded as a number or spelled out in any form ("7-year-old", "seven
+ * year olds", "aged 7", "siebenjähriger", "mit 8 Jahren", "ab welchem Alter"):
+ * it names a quantity of years or the word age itself, never a fixed list of
+ * audience nouns.
+ */
+const agePhrase =
+  /\b(?:\w+[ -]years?[ -]olds?|\w+ years old|\w*jaehrig\w*|preschool\w*|toddlers?|infants?|babies|baby|kleinkind\w*|vorschul\w*|kindergart\w*|aged|ages?|alter|\w+ jahre alt|(?:ab|mit|bis|unter|ueber) (?:\w+ ){0,2}jahren?(?! \w*erfahrung))\b/;
+/** Words a fact uses when it records an age or age range. */
+const AGE_WORDS = ['age', 'alter'];
+
+/**
+ * Whether the question names an age ("Could a 7-year-old play …?") that the
+ * facts never record. Age is a claim of its own: a fact about who or how many
+ * can play says nothing about how old they may be.
+ */
+export function namesUnrecordedAge(
+  terms: string,
+  vocabulary: readonly string[],
+) {
+  return (
+    agePhrase.test(terms) &&
+    !vocabulary.some((known) => AGE_WORDS.some((age) => sameWord(age, known)))
+  );
+}
+
 /** Words after a scope marker that open an example, not a scope. */
 const exampleWords = new Set('example instance beispiel'.split(' '));
 
@@ -302,21 +355,34 @@ export function namesUnrecordedScope(
   terms: string,
   vocabulary: readonly string[],
 ) {
-  const scopes = [
-    ...terms.matchAll(scopeAfterParticiple),
-    ...terms.matchAll(scopeBeforeParticiple),
-    ...(asksExistence.test(terms) ? terms.matchAll(scopeAfterFor) : []),
-    ...terms.matchAll(scopeAfterSkill),
-    ...terms.matchAll(scopeAfterWrite),
-    ...terms.matchAll(audienceWord),
-  ].flatMap((match) => (match[1] ?? match[0]).split(coordination));
-  return scopes.some(
-    (scope) =>
-      !eventFunctionWords.has(scope) &&
-      !exampleWords.has(scope) &&
-      !statesNumber.test(scope) &&
-      !vocabulary.some((known) => sameWord(scope, known)),
-  );
+  const obligations = [
+    ...[
+      ...terms.matchAll(scopeAfterParticiple),
+      ...terms.matchAll(scopeAfterSkill),
+    ].flatMap((match) => technologyObligations(match[1])),
+    ...[
+      ...terms.matchAll(scopeBeforeParticiple),
+      ...(asksExistence.test(terms) ? terms.matchAll(scopeAfterFor) : []),
+      ...terms.matchAll(scopeAfterWrite),
+      ...terms.matchAll(audienceWord),
+    ].flatMap((match) =>
+      (match[1] ?? match[0]).split(coordination).map((scope) => [scope]),
+    ),
+  ];
+  // A multiword name ("spring boot") is recorded when any of its words is.
+  if (namesUnrecordedAge(terms, vocabulary)) return true;
+  return obligations.some((name) => {
+    const named = name.filter(
+      (word) =>
+        !eventFunctionWords.has(word) &&
+        !exampleWords.has(word) &&
+        !statesNumber.test(word),
+    );
+    return (
+      named.length > 0 &&
+      !named.some((word) => vocabulary.some((known) => sameWord(word, known)))
+    );
+  });
 }
 
 /** Number words (English and German) a count of repetitions can be spelled with. */
@@ -421,6 +487,38 @@ export function namesUnsupportedMeasure(terms: string, ids: readonly string[]) {
 }
 
 /**
+ * Whether the question asks for an amount ("how many people can play it?")
+ * that none of the facts states as a number. The subject matches, so the
+ * facts stay useful, but the count itself is unknown.
+ */
+export function namesUnstatedAmount(terms: string, ids: readonly string[]) {
+  return (
+    asksAmount.test(terms) &&
+    !facts
+      .filter(({ id }) => ids.includes(id))
+      .some(({ answer }) =>
+        [answer.en, answer.de].some((text) => statesCount(text)),
+      )
+  );
+}
+
+/**
+ * Number words that double as articles ("one of", "ein Spiel"): they state
+ * no count on their own.
+ */
+const ARTICLE_NUMBER_WORDS = new Set(['one', 'ein', 'eins']);
+const countWord = new RegExp(
+  String.raw`\b(?:${Object.keys(NUMBER_WORDS)
+    .filter((word) => !ARTICLE_NUMBER_WORDS.has(word))
+    .join('|')})\b`,
+);
+
+/** Whether a text states a count, as a digit or a spelled-out number. */
+function statesCount(text: string) {
+  return statesNumber.test(text) || countWord.test(normalize(text));
+}
+
+/**
  * Whether the facts support what the question requests: a stated number for
  * an amount, and every requested noun in their wording or among the nouns
  * the route itself answers (`requests`). A question that names no requested
@@ -436,10 +534,7 @@ export function supportsRequest(
     .filter(({ id }) => ids.includes(id))
     .flatMap(({ answer }) => [answer.en, answer.de]);
   if (namesUnsupportedMeasure(terms, ids)) return false;
-  if (
-    asksAmount.test(terms) &&
-    !answers.some((text) => statesNumber.test(text))
-  )
+  if (asksAmount.test(terms) && !answers.some((text) => statesCount(text)))
     return false;
   const vocabulary = [...supportedVocabulary(ids), ...requests];
   const requested = requestedWords(terms);

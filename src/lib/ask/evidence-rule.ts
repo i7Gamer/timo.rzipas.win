@@ -1,4 +1,4 @@
-import { facts, normalize, sources } from './catalog.ts';
+import { facts, normalize, normalizeCoordinated, sources } from './catalog.ts';
 import type { Fact } from './catalog.ts';
 import { datesOnlyThePage, unrecordedDetail } from './recorded-details.ts';
 import {
@@ -11,6 +11,7 @@ import {
   invariantVocabulary,
   namesLookalikeOnly,
   namesUnrecordedScope,
+  namesUnstatedAmount,
   supportedVocabulary,
   supportsRequest,
   unestablishedWords,
@@ -262,10 +263,11 @@ export function coversRequest(
       !establishesRelation(terms, ids)) ||
     (!reason && namesUnrecordedConcept(terms, ids)) ||
     namesOnlyLookalike(question, ids) ||
-    namesUnrecordedScope(normalize(question.replaceAll(',', ' and ')), [
+    namesUnrecordedScope(normalizeCoordinated(question), [
       ...supportedVocabulary(idsOfSameSources(ids)),
     ]) ||
     datesOnlyThePage(terms, ids) ||
+    namesUnstatedAmount(terms, ids) ||
     (flagged && (unrecordedDetail(terms, ids) || !supportsRequest(terms, ids)))
   );
 }

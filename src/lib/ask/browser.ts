@@ -22,6 +22,7 @@ import {
   languageQuestion,
   moreQuestion,
   pickSubject,
+  questionLocale,
   removeChatPrefix,
   socialReply,
   subjectCorrection,
@@ -113,6 +114,11 @@ const languageSwitched: Record<Locale, string> = {
 const cvUnavailable: Record<Locale, string> = {
   en: 'The CV exists in English and German only.',
   de: 'Den Lebenslauf gibt es nur auf Englisch und Deutsch.',
+};
+/** "What languages is the CV in?": the files' languages, not the skills. */
+const cvPublished: Record<Locale, string> = {
+  en: 'The CV is published in English and German.',
+  de: 'Den Lebenslauf gibt es auf Englisch und Deutsch.',
 };
 
 function citation(href: string, label: string) {
@@ -217,6 +223,8 @@ export function setupAskWork(panel: HTMLElement) {
   >();
   /** The language the visitor asked the replies to be in, until they change it. */
   let replyPreference: Locale | undefined;
+  /** The language each turn's question text is written in, by its reply. */
+  const replyInputLocale = new WeakMap<HTMLElement, Locale>();
   let subjects: SiteSubject[] = [];
   let pending:
     { question: string; subjects: SiteSubject[]; spelling?: true } | undefined;
@@ -449,7 +457,7 @@ export function setupAskWork(panel: HTMLElement) {
         citations: citationsOf(reply),
         localOnly: reply.hasAttribute('data-ask-local-only'),
         documents: replyDocuments.get(reply) ?? [],
-        questionLang: locale,
+        questionLang: replyInputLocale.get(reply) ?? locale,
         answerLang: reply.lang || locale,
       });
     if (starters)
@@ -680,6 +688,8 @@ export function setupAskWork(panel: HTMLElement) {
     active?.abort();
     active = undefined;
     locale = siteLocale;
+    // The reply language is a per-conversation choice.
+    replyPreference = undefined;
     messages = siteMessages;
     setSubjects([]);
     pending = undefined;
@@ -729,6 +739,11 @@ export function setupAskWork(panel: HTMLElement) {
       locale,
       (transcript.at(-1)?.documents.length ?? 0) > 0,
     );
+    // The question's own language, whatever language the replies are in.
+    const inputLocale =
+      plan.action === 'language'
+        ? questionLocale(line, locale)
+        : plan.replyLocale;
     locale =
       plan.action === 'language'
         ? plan.replyLocale
@@ -755,12 +770,13 @@ export function setupAskWork(panel: HTMLElement) {
       'bg-panel ml-auto w-fit max-w-[85%] rounded-xl px-3 py-2 whitespace-pre-wrap break-words',
     );
     userMessage.setAttribute('data-ask-user', '');
-    userMessage.lang = locale;
+    userMessage.lang = inputLocale;
     const reply = document.createElement('div');
     reply.className =
       'bg-surface max-w-[95%] space-y-2 rounded-xl border border-line px-3 py-2 break-words';
     reply.setAttribute('data-ask-reply', '');
     reply.lang = locale;
+    replyInputLocale.set(reply, inputLocale);
     speaker(messages.speakerAsk);
     output.append(reply);
     outputObserver?.observe(reply);
@@ -798,6 +814,7 @@ export function setupAskWork(panel: HTMLElement) {
       setSubjects([]);
       showDocuments(reply, cvLocales, locale);
       if (plan.unavailable) addParagraph(reply, cvUnavailable[locale]);
+      else if (plan.languages) addParagraph(reply, cvPublished[locale]);
       rememberReply(line, reply);
       return;
     }
