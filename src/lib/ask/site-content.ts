@@ -14,6 +14,7 @@ import {
 } from './catalog';
 import { languageQuestion, moreQuestion } from './conversation';
 import { downloadRequest } from './topics';
+import { asksCount, textBindsCount } from './requested-attribute';
 import {
   careerCandidates,
   careerFollowUpScope,
@@ -193,8 +194,8 @@ const overviewQuestion =
 
 const stopWords = new Set(
   (
-    'a about an and are at be can could did do does for from have help how i in is it its keeps me more much of on or played please s tell the their they this timo to use used using was what when where which who with would you your ' +
-    'auf aus bei bitte bleiben das dein dem den der deren dessen die du ein eine er es erzaehl fuer gibt hat hast helfen hilfe ich ihr ihre ihrem ihren ihrer im in ist kann kannst man mehr mit mir nutzt oder sein seine seinem seinen seiner sie spielen timo ueber und verwendet viel vom von vor war wann was welche welcher welchem wer werden wie wieso wird wo womit zu zum zur'
+    'a about an and are at be can could did do does for from have help how i in is it its keeps me many more much of on or played please s tell the their they this timo to use used using was what when where which who with would you your ' +
+    'auf aus bei bitte bleiben das dein dem den der deren dessen die du ein eine er es erzaehl fuer gibt hat hast helfen hilfe ich ihr ihre ihrem ihren ihrer im in ist kann kannst man mehr mit mir nutzt oder sein seine seinem seinen seiner sie spielen timo ueber und verwendet viel viele vielen vom von vor war wann was welche welcher welchem wer werden wie wieso wird wo womit zu zum zur'
   ).split(' '),
 );
 
@@ -721,7 +722,7 @@ function rankPassages(
     /^(?:when|wann|seit wann|since when|what year|in welchem jahr)\b/.test(
       phrasing,
     );
-  const asksAmount = /^(?:how (?:much|many)|wie viel(?:e)?)\b/.test(phrasing);
+  const asksAmount = asksCount(phrasing);
   const asksHost =
     /^(?:who|which (?:company|(?:hosting )?provider)|wer|welcher anbieter)\b/.test(
       phrasing,
@@ -741,7 +742,7 @@ function rankPassages(
         return paragraphs.flatMap((text, position) => {
           if (/^[←→]|→$/u.test(text)) return [];
           if (asksDate && !/\b(?:19|20)\d{2}\b/.test(text)) return [];
-          if (asksAmount && !/\d/.test(text)) return [];
+          if (asksAmount && !textBindsCount(phrasing, text)) return [];
           if (
             asksHostingLocation &&
             !/\b(?:at home|living room|homelab|zu hause|wohnzimmer|on a server i built)\b/i.test(

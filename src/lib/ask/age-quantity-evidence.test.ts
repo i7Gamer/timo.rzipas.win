@@ -13,7 +13,9 @@ import {
   namesUnrecordedAge,
   namesUnstatedAmount,
   statesRequestedAmount,
+  textBindsCount,
 } from './requested-attribute';
+import { METRIC_IDS } from './metrics';
 import { findSiteContent, parseSiteContent } from './site-content';
 
 const MODES = ['tutto-modes'];
@@ -169,6 +171,21 @@ describe('a quantity the evidence does not state', () => {
   });
 });
 
+/** The counted noun matches, the metric (relation, outcome, qualifier) does not. */
+const METRIC_NEGATIVES = [
+  ['hearthcoil-game', 'How many active players does Hearthcoil have?'],
+  ['hearthcoil-game', 'Wie viele aktive Spieler hat Hearthcoil?'],
+  ['hearthcoil-game', 'Wie viele Spieler haben Hearthcoil gekauft?'],
+  ['hearthcoil-game', 'How many players bought Hearthcoil?'],
+  ['hearthcoil-game', 'How many players does Hearthcoil have?'],
+  ['tutto-online-compatibility', 'How many tests failed on the Tutto server?'],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tests sind auf dem Tutto-Server fehlgeschlagen?',
+  ],
+  ['tutto-online-compatibility', 'How many tests does the Tutto server run?'],
+] as const;
+
 /** Questions for a count the cited fact does not state, though it holds other numbers. */
 const UNBOUND = [
   ['early-stadler', 'How many reports did Timo write at Stadler?'],
@@ -187,11 +204,24 @@ const UNBOUND = [
   ['hearthcoil-contribution', 'How many are there?'],
   ['hearthcoil-contribution', 'How many?'],
   ['myspeed-targets', 'How many test targets does MySpeed support?'],
+  ...METRIC_NEGATIVES,
   ['hearthcoil-release-plan', 'How much does Hearthcoil cost?'],
 ] as const;
 
 /** Counts a reviewed amount binds to the noun the question counts. */
 const BOUND = [
+  ['hearthcoil-game', 'How many players can play Hearthcoil together?'],
+  [
+    'hearthcoil-game',
+    'Wie viele Spieler können Hearthcoil gleichzeitig spielen?',
+  ],
+  ['tutto-online-compatibility', 'How many compatibility tests passed?'],
+  ['tutto-online-compatibility', 'How many tests passed on the Tutto server?'],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tests hat der Tutto-Server bestanden?',
+  ],
+  ['hearthcoil-contribution', 'How many camera angles did he film?'],
   [
     'spotify-reconciliation-example',
     'How many real repeat listens must survive in the regression test?',
@@ -250,8 +280,14 @@ describe('a number binds to the thing counted', () => {
 
   it('is not complete when two cited facts count the same noun differently', () => {
     const catalogue = [
-      { id: 'a', amounts: [{ count: 2, unit: ['cat', 'cats'] }] },
-      { id: 'b', amounts: [{ count: 3, unit: ['cat', 'cats'] }] },
+      {
+        id: 'a',
+        amounts: [{ count: 2, unit: ['cat', 'cats'], metric: 'cats-owned' }],
+      },
+      {
+        id: 'b',
+        amounts: [{ count: 3, unit: ['cat', 'cats'], metric: 'cats-owned' }],
+      },
     ];
     expect(
       statesRequestedAmount('how many cats', ['a', 'b'], catalogue as never),
@@ -261,10 +297,53 @@ describe('a number binds to the thing counted', () => {
     ).toBe(true);
   });
 
+  it('needs the metric as well as the unit', () => {
+    const catalogue = [
+      {
+        id: 'g',
+        amounts: [
+          {
+            count: [1, 4],
+            unit: ['player', 'players'],
+            metric: 'local-capacity',
+          },
+        ],
+      },
+      {
+        id: 't',
+        amounts: [
+          { count: 7, unit: ['test', 'tests'], metric: 'tests-passed' },
+        ],
+      },
+    ] as never;
+    const states = (q: string, id: string) =>
+      statesRequestedAmount(normalize(q), [id], catalogue);
+    expect(states('how many players can play together', 'g')).toBe(true);
+    expect(states('how many active players are there', 'g')).toBe(false);
+    expect(states('how many players bought it', 'g')).toBe(false);
+    expect(states('how many players are there', 'g')).toBe(false);
+    expect(states('how many tests passed', 't')).toBe(true);
+    expect(states('how many tests failed', 't')).toBe(false);
+    expect(states('how many tests passed and failed', 't')).toBe(false);
+    expect(states('how many tests are there', 't')).toBe(false);
+  });
+
   it('prices need an amount in a price unit', () => {
     const catalogue = [
-      { id: 'p', amounts: [{ count: 9, unit: ['euro', 'price', 'preis'] }] },
-      { id: 'q', amounts: [{ count: 9, unit: ['cats'] }] },
+      {
+        id: 'p',
+        amounts: [
+          {
+            count: 9,
+            unit: ['euro', 'price', 'preis'],
+            metric: 'cats-owned',
+          },
+        ],
+      },
+      {
+        id: 'q',
+        amounts: [{ count: 9, unit: ['cats'], metric: 'cats-owned' }],
+      },
     ];
     expect(
       statesRequestedAmount('how much does it cost', ['p'], catalogue as never),
@@ -308,7 +387,8 @@ describe('every reviewed amount is well formed', () => {
   it.each(withAmounts.map((fact) => [fact.id, fact] as const))(
     '%s has a number and a lowercase unit',
     (_id, fact) => {
-      for (const { count, unit } of fact.amounts!) {
+      for (const { count, unit, metric } of fact.amounts!) {
+        expect(METRIC_IDS).toContain(metric);
         const numbers = Array.isArray(count) ? count : [count];
         expect(numbers.length).toBeGreaterThan(0);
         expect(numbers.every(Number.isFinite)).toBe(true);
@@ -507,6 +587,29 @@ describe('a number binds to the thing counted, through the gateway', () => {
   );
 
   it.each([
+    ['en', 'hearthcoil-game', 'How many active players does Hearthcoil have?'],
+    ['de', 'hearthcoil-game', 'Wie viele Spieler haben Hearthcoil gekauft?'],
+    [
+      'en',
+      'tutto-online-compatibility',
+      'How many tests failed on the Tutto server?',
+    ],
+    [
+      'de',
+      'tutto-online-compatibility',
+      'Wie viele Tests sind auf dem Tutto-Server fehlgeschlagen?',
+    ],
+  ] as const)(
+    '%s: "%s" %s keeps the fact but is partial, never complete',
+    async (locale, id, question) => {
+      await open({ select: pickFact(id) });
+      const { body } = await ask({ locale, question, history: [] });
+      expect(body.status).toBe('partial');
+      expect(body.claims.map(({ id }) => id)).toContain(id);
+    },
+  );
+
+  it.each([
     ['en', 'How many reports did he write there?'],
     ['de', 'Wie viele Berichte hat er dort geschrieben?'],
   ] as const)(
@@ -542,6 +645,22 @@ describe('a number binds to the thing counted, through the gateway', () => {
       'de',
       'spotify-reconciliation-example',
       'Wie viele echte Wiederholungen bleiben im SpotifyTracker-Regressionstest erhalten, wenn die API den Verlauf erneut sendet?',
+    ],
+    ['en', 'hearthcoil-game', 'How many players can play Hearthcoil together?'],
+    [
+      'de',
+      'hearthcoil-game',
+      'Wie viele Spieler können Hearthcoil gleichzeitig spielen?',
+    ],
+    [
+      'en',
+      'tutto-online-compatibility',
+      'How many compatibility tests passed on the Tutto server?',
+    ],
+    [
+      'de',
+      'tutto-online-compatibility',
+      'Wie viele Tests hat der Tutto-Server bestanden?',
     ],
   ] as const)('%s: "%s" %s is answered', async (locale, id, question) => {
     await open({ select: pickFact(id) });
@@ -592,5 +711,148 @@ describe('browser index mode', () => {
     ['Hat Tutto Online-Spielräume?', 'de'],
   ] as const)('%s stays answered', (question, locale) => {
     expect(findSiteContent(question, index(locale))?.status).toBe('answer');
+  });
+});
+
+/** Pages whose paragraphs hold numbers that do or do not count the noun asked for. */
+const COUNT_PAGES: Record<Locale, Record<string, string>> = {
+  en: {
+    '/about/':
+      '<main><h1>About Timo</h1><p>During summer internships at Stadler in 2011 and 2013, Timo prepared technical specifications, reports and calculations.</p><p>Timo has three cats.</p></main>',
+    '/projects/hearthcoil/':
+      '<main><h1>Hearthcoil</h1><p>Timo filmed his attack movements from two angles as animation reference for Hearthcoil.</p><p>Up to four players can play Hearthcoil at once on the couch.</p></main>',
+    '/projects/tutto/':
+      '<main><h1>Tutto</h1><p>The Tutto server passed all 7 compatibility tests.</p></main>',
+    '/projects/spotifytracker/':
+      '<main><h1>SpotifyTracker</h1><p>SpotifyTracker received release 1.6.11 in 2024 with a faster import.</p></main>',
+  },
+  de: {
+    '/about/':
+      '<main><h1>Über Timo</h1><p>Bei Sommerpraktika bei Stadler in den Jahren 2011 und 2013 erstellte Timo technische Spezifikationen, Berichte und Berechnungen.</p><p>Timo hat 3 Katzen.</p></main>',
+    '/projects/hearthcoil/':
+      '<main><h1>Hearthcoil</h1><p>Timo hat seine Angriffsbewegungen aus zwei Blickwinkeln als Animationsreferenz für Hearthcoil gefilmt.</p><p>Bis zu vier Spieler können Hearthcoil gleichzeitig auf der Couch spielen.</p></main>',
+    '/projects/tutto/':
+      '<main><h1>Tutto</h1><p>Der Tutto-Server hat alle 7 Kompatibilitätstests bestanden.</p></main>',
+    '/projects/spotifytracker/':
+      '<main><h1>SpotifyTracker</h1><p>SpotifyTracker erhielt 2024 die Version 1.6.11 mit einem schnelleren Import.</p></main>',
+  },
+};
+const countIndex = (locale: Locale) =>
+  parseSiteContent(
+    {
+      locale,
+      pages: Object.entries(COUNT_PAGES[locale]).map(([href, html]) =>
+        extractPage(html, href),
+      ),
+    },
+    locale,
+  )!;
+
+describe('browser index mode binds a number to the thing counted', () => {
+  it.each([
+    ['How many reports did Timo write at Stadler?', 'en'],
+    ['Wie viele Berichte hat Timo bei Stadler geschrieben?', 'de'],
+    ['How many combat movements did Timo film for Hearthcoil?', 'en'],
+    ['Wie viele Kampfbewegungen hat Timo für Hearthcoil gefilmt?', 'de'],
+    ['How many versions did SpotifyTracker release?', 'en'],
+    ['Wie viele Versionen hat SpotifyTracker veröffentlicht?', 'de'],
+    ['How many?', 'en'],
+    ['How many active players does Hearthcoil have?', 'en'],
+    ['Wie viele aktive Spieler hat Hearthcoil?', 'de'],
+    ['How many players bought Hearthcoil?', 'en'],
+    ['Wie viele Spieler haben Hearthcoil gekauft?', 'de'],
+    ['How many tests failed on the Tutto server?', 'en'],
+    ['Wie viele Tests sind auf dem Tutto-Server fehlgeschlagen?', 'de'],
+  ] as const)(
+    '%s never answers from an unrelated number',
+    (question, locale) => {
+      expect(findSiteContent(question, countIndex(locale))?.status).not.toBe(
+        'answer',
+      );
+    },
+  );
+
+  it.each([
+    ['How many cats does Timo have?', 'en'],
+    ['Wie viele Katzen hat Timo?', 'de'],
+    [
+      'How many angles did Timo use for his attack movements for Hearthcoil?',
+      'en',
+    ],
+    [
+      'Aus wie vielen Blickwinkeln hat Timo die Angriffsbewegungen für Hearthcoil gefilmt?',
+      'de',
+    ],
+    ['How many players can play Hearthcoil at once?', 'en'],
+    ['Wie viele Spieler können Hearthcoil gleichzeitig spielen?', 'de'],
+    ['How many compatibility tests passed on the Tutto server?', 'en'],
+    ['Wie viele Kompatibilitätstests hat der Tutto-Server bestanden?', 'de'],
+  ] as const)('%s answers from a bound count', (question, locale) => {
+    expect(findSiteContent(question, countIndex(locale))?.status).toBe(
+      'answer',
+    );
+  });
+});
+
+describe('textBindsCount', () => {
+  const binds = (question: string, text: string) =>
+    textBindsCount(normalize(question), text);
+
+  it.each([
+    ['How many angles?', 'Filmed from two angles.'],
+    ['How many cats?', 'Timo has 3 cats.'],
+    ['Wie viele Katzen?', 'Timo hat drei Katzen.'],
+    ['How many repeat plays?', 'It keeps three genuine repeat plays.'],
+    ['Wie viele Wiederholungen?', 'Es bleiben drei echte Wiederholungen.'],
+  ])('"%s" is bound in "%s"', (question, text) => {
+    expect(binds(question, text)).toBe(true);
+  });
+
+  it.each([
+    ['How many reports?', 'Interns in 2011 and 2013 wrote reports.'],
+    ['How many versions?', 'Release 1.6.11 shipped.'],
+    ['How many reports?', 'In 2011 reports were written.'],
+    ['How many cats?', 'One cat sat on a mat.'],
+    ['How many angles?', 'Two angles and three angles.'],
+    ['How many angles?', 'It was 31 percent faster, from many angles.'],
+    ['How many?', 'Timo has three cats.'],
+    ['Wie viele?', 'Timo hat drei Katzen.'],
+    [
+      'How many cats?',
+      'Three people fed the cats today across far too many rooms.',
+    ],
+  ])('"%s" is not bound in "%s"', (question, text) => {
+    expect(binds(question, text)).toBe(false);
+  });
+
+  it('accepts a measure in a label row for how much', () => {
+    expect(binds('How much RAM?', 'Memory 32 GB DDR5')).toBe(true);
+    expect(binds('How many cats?', 'Memory 32 GB DDR5')).toBe(false);
+    expect(binds('How much RAM?', 'Memory 32 GB and 2 TB')).toBe(false);
+  });
+
+  it.each([
+    ['How many tests passed?', 'Seven tests passed and 2 tests failed.', true],
+    ['How many tests failed?', 'Seven tests passed and 2 tests failed.', true],
+    ['How many tests failed?', 'Seven tests passed.', false],
+    ['How many tests passed?', 'Two tests failed.', false],
+    ['How many tests failed?', 'It ran 7 tests.', false],
+    ['How many active players?', 'It has 4 players at once.', false],
+    ['How many players can play together?', 'Up to 4 players at once.', true],
+    ['How many players bought it?', 'Up to 4 players at once.', false],
+    ['How many cats?', 'Timo has three cats.', true],
+    ['Wie viele Tests sind fehlgeschlagen?', 'Alle 7 Tests bestanden.', false],
+    ['Wie viele Tests bestanden?', 'Alle 7 Tests bestanden.', true],
+  ])('"%s" in "%s" is bound: %s', (question, text, expected) => {
+    expect(binds(question, text)).toBe(expected);
+  });
+
+  it('accepts the same count stated twice', () => {
+    expect(binds('How many cats?', 'Three cats: yes, 3 cats.')).toBe(true);
+  });
+
+  it('binds a price to a price unit', () => {
+    expect(binds('How much does it cost?', 'It costs 5 euro.')).toBe(true);
+    expect(binds('How much does it cost?', 'It has 5 cats.')).toBe(false);
   });
 });

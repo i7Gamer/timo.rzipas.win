@@ -1,4 +1,5 @@
 import { facts, normalize, sources, type Fact } from './catalog.ts';
+import { answersMetric, askedMetrics, textMetrics } from './metrics.ts';
 
 /**
  * Positive support for what a question requests, for reviewed routes that
@@ -520,6 +521,84 @@ function countedNouns(terms: string) {
   return end < 0 ? words : words.slice(0, end);
 }
 
+/** Words around a bound number in which its relation ("passed", "at once") must be stated. */
+const METRIC_CUE_WINDOW = 4;
+/** Words that may sit between a number and the noun it counts ("three genuine repeat plays"). */
+const MAX_COUNT_GAP = 2;
+/** Number words that double as articles ("one of", "ein Spiel"): they count nothing alone. */
+const ARTICLE_NUMBER_WORDS = new Set(['one', 'ein', 'eins']);
+/** Units a measure ("32 GB") is stated in; a "how much" question asks for one. */
+const MEASURE_UNIT =
+  /^(?:[kmgt]b|[mg]hz|[mg]bit|[mg]bps|watts?|ms|percent|prozent)$/;
+/** A "how much" question, unlike "how many", asks for a measure of a thing. */
+const asksMeasure = /\b(?:how much|wie viel)(?!e)/;
+/** A year is a date, never a count. */
+const YEAR = /^(?:19|20)\d{2}$/;
+const WHOLE_NUMBER = /^\d+$/;
+
+/** The value a normalized word states as a count, if it is a number. */
+function countValue(word: string) {
+  if (ARTICLE_NUMBER_WORDS.has(word) || YEAR.test(word)) return undefined;
+  return WHOLE_NUMBER.test(word) ? Number(word) : NUMBER_WORDS[word];
+}
+
+/** Whether the question asks how many, how much or what something costs. */
+export function asksCount(terms: string) {
+  return (
+    countedPhrase.test(terms) ||
+    (/^(?:what|was)\b/.test(terms) &&
+      terms.split(' ').some((word) => priceWord.test(word)))
+  );
+}
+
+/**
+ * Whether a page text states the count the question asks for: a number that
+ * directly qualifies the counted noun, with at most `MAX_COUNT_GAP` words
+ * between them. Years, versions and numbers of other things never qualify;
+ * neither does a question without a counted noun or a text that counts it
+ * two ways.
+ */
+export function textBindsCount(terms: string, text: string) {
+  const priced = terms.split(' ').some((word) => priceWord.test(word));
+  const nouns = priced ? [] : countedNouns(terms);
+  if (!priced && !nouns.length) return false;
+  const asked = askedMetrics(terms);
+  const words = normalize(text).split(' ');
+  const isCount = (word: string) => countValue(word) !== undefined;
+  const counts = new Set<number>();
+  words.forEach((word, index) => {
+    const value = countValue(word);
+    if (value === undefined) return;
+    const following = words.slice(index + 1, index + 2 + MAX_COUNT_GAP);
+    // A page's label row ("Memory 32 GB") names the noun before the measure.
+    const measured =
+      asksMeasure.test(terms) && MEASURE_UNIT.test(words[index + 1] ?? '');
+    const at = following.findIndex((next) =>
+      priced
+        ? PRICE_UNITS.test(next)
+        : nouns.some((noun) => sameWord(noun, next)),
+    );
+    if (!measured && at < 0) return;
+    // The relation the question asks for ("failed", "at once") must be stated
+    // right around this number, or the count may be of something else.
+    // Another number ends the window: its cue words belong to it.
+    const previous = words.slice(0, index).findLastIndex(isCount);
+    const next = words.findIndex((word, at) => at > index && isCount(word));
+    const start = Math.max(previous + 1, index - METRIC_CUE_WINDOW);
+    const end = Math.min(
+      next < 0 ? words.length : next,
+      index + 2 + Math.max(at, 0) + METRIC_CUE_WINDOW,
+    );
+    const stated = (from: number, to: number) =>
+      textMetrics(words.slice(from, to).join(' '));
+    // A cue after the noun belongs to this count; one before it only if none follows.
+    const after = stated(index + 1, end);
+    const near = after.length ? after : stated(start, index);
+    if (asked.every((metric) => near.includes(metric))) counts.add(value);
+  });
+  return counts.size === 1;
+}
+
 /**
  * Whether a cited fact states the amount the question asks for: a reviewed
  * amount whose unit is the counted noun (or a price unit for a cost question).
@@ -535,17 +614,23 @@ export function statesRequestedAmount(
   const priced = terms.split(' ').some((word) => priceWord.test(word));
   const nouns = priced ? [] : countedNouns(terms);
   if (!priced && !nouns.length) return false;
+  const asked = askedMetrics(terms);
+  const counted = catalogue
+    .filter(({ id }) => ids.includes(id))
+    .flatMap(({ amounts = [] }) => amounts)
+    .filter(({ unit }) =>
+      unit.some((word) =>
+        priced
+          ? PRICE_UNITS.test(word)
+          : nouns.some((noun) => sameWord(noun, word)),
+      ),
+    );
+  // Every relation the question names must be one a cited amount records.
+  if (!asked.every((metric) => counted.some((it) => it.metric === metric)))
+    return false;
   const counts = new Set(
-    catalogue
-      .filter(({ id }) => ids.includes(id))
-      .flatMap(({ amounts = [] }) => amounts)
-      .filter(({ unit }) =>
-        unit.some((word) =>
-          priced
-            ? PRICE_UNITS.test(word)
-            : nouns.some((noun) => sameWord(noun, word)),
-        ),
-      )
+    counted
+      .filter(({ metric }) => answersMetric(asked, metric))
       .map(({ count }) => JSON.stringify(count)),
   );
   return counts.size === 1;

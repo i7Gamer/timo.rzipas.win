@@ -1,15 +1,19 @@
 import data from '../../data/ask/facts.json' with { type: 'json' };
 import type { Locale } from '../../i18n';
+import type { MetricId } from './metrics';
 
 export type SourceId = keyof typeof data.sources;
 /**
  * A count or price an answer states, bound to the noun it counts: `unit` lists
  * that noun in both languages, singular and plural, normalized. Dates, years,
- * versions and ratios are no amounts.
+ * versions and ratios are no amounts. `metric` is the relation the number has
+ * to that noun (capacity, passed, failed …), so a question for another
+ * relation of the same noun is not answered by it.
  */
 export interface Amount {
   count: number | readonly [number, number];
   unit: readonly string[];
+  metric: MetricId;
 }
 export interface Fact {
   id: string;

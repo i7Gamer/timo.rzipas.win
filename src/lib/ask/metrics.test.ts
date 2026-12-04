@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { normalize } from './catalog';
+import { METRICS, METRIC_IDS, askedMetrics, textMetrics } from './metrics';
+
+const asked = (question: string) => askedMetrics(normalize(question));
+
+describe('askedMetrics', () => {
+  it.each([
+    ['How many active players does Hearthcoil have?', ['active-users']],
+    ['Wie viele aktive Spieler hat Hearthcoil?', ['active-users']],
+    ['Wie viele Spieler haben Hearthcoil gekauft?', ['purchases']],
+    ['How many copies of Hearthcoil were sold?', ['purchases']],
+    ['How many tests failed on the Tutto server?', ['tests-failed']],
+    ['Wie viele Tests sind fehlgeschlagen?', ['tests-failed']],
+    ['How many compatibility tests passed?', ['tests-passed']],
+    ['Wie viele Tests wurden bestanden?', ['tests-passed']],
+    ['How many players can play Hearthcoil together?', ['local-capacity']],
+    ['Wie viele Spieler können Hearthcoil spielen?', ['local-capacity']],
+    ['Wie viele Spieler gleichzeitig?', ['local-capacity']],
+    ['From how many angles did he film it?', ['camera-angles']],
+    ['How many repeat plays survive?', ['repeat-plays']],
+    ['How many cats does Timo have?', []],
+    ['How many projects does the CV list?', []],
+  ])('"%s" asks %j', (question, metrics) => {
+    expect(asked(question)).toEqual(metrics);
+  });
+});
+
+describe('textMetrics', () => {
+  it('names the relations a text states', () => {
+    expect(textMetrics('Seven tests passed and 2 failed')).toEqual(
+      expect.arrayContaining(['tests-passed', 'tests-failed']),
+    );
+    expect(textMetrics('Timo has three cats')).toEqual([]);
+  });
+});
+
+describe('the closed set of metrics', () => {
+  it('lists every metric once, with a cue regex and a plain flag', () => {
+    expect(new Set(METRIC_IDS).size).toBe(METRIC_IDS.length);
+    for (const id of METRIC_IDS) {
+      expect(METRICS[id].cues).toBeInstanceOf(RegExp);
+      expect(typeof METRICS[id].plain).toBe('boolean');
+    }
+  });
+});

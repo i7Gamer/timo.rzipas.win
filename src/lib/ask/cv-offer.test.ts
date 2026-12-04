@@ -1118,3 +1118,138 @@ describe('round 16: only language names are edition slots', () => {
     }
   });
 });
+
+// Round 17: a language is bound to the edition slot ("<lang> CV/one/version",
+// "in/auf <lang>"), never to an audience ("our German team").
+describe('round 17: the language belongs to the edition slot', () => {
+  it.each([
+    // [question, page, offered files in order, unavailable notice]
+    ['Please send the CV for our German team in English', DE, [EN, DE], false],
+    ['Please send the CV for our English team in German', EN, [DE, EN], false],
+    [
+      'Für eine englische Firma hätte ich gern den deutschen Lebenslauf',
+      EN,
+      [DE, EN],
+      false,
+    ],
+    [
+      'Für ein deutsches Team hätte ich gern den englischen Lebenslauf',
+      DE,
+      [EN, DE],
+      false,
+    ],
+    ['Can I have the English CV for our French team?', DE, [EN, DE], false],
+    [
+      'Kann ich den deutschen Lebenslauf für unser französisches Team haben?',
+      EN,
+      [DE, EN],
+      false,
+    ],
+    ['Can I have the German CV for our Spanish office?', EN, [DE, EN], false],
+    [
+      'Kann ich den englischen Lebenslauf für unser spanisches Büro haben?',
+      DE,
+      [EN, DE],
+      false,
+    ],
+    ['Can I have the CV for our French team in Danish?', EN, [EN, DE], true],
+    [
+      'Kann ich den Lebenslauf für unser deutsches Team auf Dänisch haben?',
+      DE,
+      [DE, EN],
+      true,
+    ],
+    ['Send me the Danish CV for our English team', EN, [EN, DE], true],
+    [
+      'Schick mir den dänischen Lebenslauf für unsere deutsche Firma',
+      DE,
+      [DE, EN],
+      true,
+    ],
+    ['A polished copy of your English CV', DE, [EN, DE], false],
+    ['A polished copy of your CV', DE, [DE, EN], false],
+    ['Eine polierte Kopie deines Lebenslaufs', EN, [EN, DE], false],
+    ['Send me the CV for the Deutschland office', EN, [EN, DE], false],
+    ['Send me the CV, my English teacher wants it', DE, [DE, EN], false],
+    ['Send me the Polish CV', EN, [EN, DE], true],
+    ['Schick mir den polnischen Lebenslauf', DE, [DE, EN], true],
+  ] as const)('%s', (question, page, documents, unavailable) => {
+    const request = cvRequest(question, page);
+    expect(request?.documents).toEqual(documents);
+    expect(Boolean(request?.unavailable)).toBe(unavailable);
+    expect(request?.fact).toBeUndefined();
+  });
+
+  it.each([
+    'polished',
+    'polite',
+    'finished',
+    'tonight',
+    'tongues',
+    'danger',
+    'polierte',
+    'italienische Küche',
+    'Englischlehrer',
+    'Deutschland',
+    'Spanner',
+    'Gerichte',
+  ])('the ordinary word "%s" names no language', (word) => {
+    expect(cvRequest(`Send me the ${word} CV`, EN)).toEqual({
+      documents: [EN, DE],
+    });
+  });
+
+  it.each([
+    [
+      'index',
+      'Please send the CV for our German team in English',
+      DE,
+      [EN, DE],
+      false,
+    ],
+    [
+      'local',
+      'Für eine englische Firma hätte ich gern den deutschen Lebenslauf',
+      EN,
+      [DE, EN],
+      false,
+    ],
+    [
+      'index',
+      'Can I have the English CV for our French team?',
+      DE,
+      [EN, DE],
+      false,
+    ],
+    ['local', 'A polished copy of your English CV', DE, [EN, DE], false],
+    [
+      'local',
+      'Can I have the German CV for our Spanish office?',
+      EN,
+      [DE, EN],
+      false,
+    ],
+    [
+      'index',
+      'Can I have the CV for our French team in Danish?',
+      EN,
+      [EN, DE],
+      true,
+    ],
+  ] as const)(
+    '%s: "%s" links in order, right notice, no gateway',
+    async (mode, question, page, documents, notice) => {
+      const { window, ask, gateway, contentLoads } = chat(page, mode);
+      try {
+        const reply = await ask(question);
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(reply.text.endsWith(ONLY_EN_DE[page])).toBe(notice);
+        expect(reply.text).not.toContain('Offline.');
+        expect(gateway).toEqual([]);
+        expect(contentLoads).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+});

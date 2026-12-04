@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { normalize } from './catalog';
+import {
+  namesUnrecordedTechnology,
+  technologiesNamed,
+} from './technology-lexicon';
+
+const names = (question: string) =>
+  technologiesNamed(question).map(({ name }) => name);
+const vocabulary = (text: string) => normalize(text).split(' ');
+
+describe('technologiesNamed', () => {
+  it.each([
+    ['Has Timo used Flask-Login?', ['Flask-Login']],
+    ['Hat Timo Flask Login benutzt?', ['Flask-Login']],
+    ['Did Timo write C++ plug-ins at Stadler?', ['C++']],
+    ['Hat Timo bei Stadler C++-Plug-ins geschrieben?', ['C++']],
+    ['Did Timo write C# plug-ins?', ['C#']],
+    ['Did Timo write C plug-ins?', ['C']],
+    ['Did Timo use Java Swing?', ['Java Swing']],
+    ['Did Timo use JavaScript?', ['JavaScript']],
+    ['Did Timo use Spring Boot?', ['Spring Boot']],
+    ['Did Timo use Flask and Django?', ['Flask', 'Django']],
+    ['Did Timo use ASP.NET?', ['ASP.NET']],
+    ['Did Timo use Node.js?', ['Node.js']],
+    ['Did Timo use Go for it?', ['Go']],
+    ['Does Timo know Python, Go and Rust?', ['Python', 'Go', 'Rust']],
+    ['Is Timo fluent in R?', ['R']],
+    ['Hat Timo mit Swift gearbeitet?', ['Swift']],
+    ['Did Timo write Rust code?', ['Rust']],
+    ['Did Timo write Go code?', ['Go']],
+  ])('finds the technologies of %j', (question, expected) => {
+    expect(names(question)).toEqual(expected);
+  });
+
+  it.each([
+    'Did Timo write the CV himself?',
+    'Did he use a camera?',
+    'Did Timo go to Stadler?',
+    'Will he go there?',
+    'Is there a rust stain on the camera?',
+    'Did Timo spring into action?',
+    'Is it an express delivery?',
+    'Is Plan C ready?',
+    'Did he swiftly answer?',
+    'Hat Timo viel Rost gesehen?',
+    'What does the R in R&D stand for?',
+  ])('finds no technology in %j', (question) => {
+    expect(names(question)).toEqual([]);
+  });
+
+  it('keeps the longer name over the parent it contains', () => {
+    expect(names('Has Timo used Flask-Login?')).not.toContain('Flask');
+    expect(names('Did Timo use Java Swing?')).not.toContain('Java');
+  });
+});
+
+describe('namesUnrecordedTechnology', () => {
+  const python = vocabulary('Python Flask SQLite SpotifyTracker');
+  const csharp = vocabulary('C# SQL plug-ins Outlook Stadler');
+
+  it.each([
+    ['Has Timo used Flask-Login?', python],
+    ['Did Timo use Django for SpotifyTracker?', python],
+    ['Did Timo write C++ plug-ins at Stadler?', csharp],
+    ['Hat Timo bei Stadler C++-Plug-ins geschrieben?', csharp],
+    ['Did Timo write C plug-ins at Stadler?', csharp],
+    ['Did Timo write F# plug-ins at Stadler?', csharp],
+  ])('flags %j', (question, recorded) => {
+    expect(namesUnrecordedTechnology(question, recorded)).toBe(true);
+  });
+
+  it.each([
+    ['Has Timo used Flask?', python],
+    ['Did Timo use Python for SpotifyTracker?', python],
+    ['Has Timo used Python and Flask?', python],
+    ['Did Timo write C# plug-ins at Stadler?', csharp],
+    ['Hat Timo bei Stadler C#-Plug-ins geschrieben?', csharp],
+    ['Did Timo write the CV himself?', python],
+    ['Did he use a camera?', python],
+  ])('leaves %j covered', (question, recorded) => {
+    expect(namesUnrecordedTechnology(question, recorded)).toBe(false);
+  });
+});

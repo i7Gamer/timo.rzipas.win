@@ -1,3 +1,4 @@
+import { namesUnrecordedTechnology } from './technology-lexicon.ts';
 import { facts, normalize, normalizeCoordinated, sources } from './catalog.ts';
 import type { Fact } from './catalog.ts';
 import { datesOnlyThePage, unrecordedDetail } from './recorded-details.ts';
@@ -264,6 +265,9 @@ export function coversRequest(
     (!reason && namesUnrecordedConcept(terms, ids)) ||
     namesOnlyLookalike(question, ids) ||
     namesUnrecordedScope(normalizeCoordinated(question), [
+      ...supportedVocabulary(idsOfSameSources(ids)),
+    ]) ||
+    namesUnrecordedTechnology(question, [
       ...supportedVocabulary(idsOfSameSources(ids)),
     ]) ||
     datesOnlyThePage(terms, ids) ||

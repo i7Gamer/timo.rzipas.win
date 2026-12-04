@@ -545,6 +545,17 @@ export function setupAskWork(panel: HTMLElement) {
     rememberSubjects(reply, [...confirmed.values()]);
   };
 
+  /** The collapsed supporting excerpts of an answer, still empty. */
+  const evidenceBlock = (label: string) => {
+    const evidence = document.createElement('details');
+    evidence.setAttribute('data-ask-evidence', '');
+    evidence.className = 'text-muted text-xs';
+    const summary = document.createElement('summary');
+    summary.textContent = label;
+    summary.className = 'cursor-pointer';
+    evidence.append(summary);
+    return evidence;
+  };
   const showSite = (
     reply: HTMLElement,
     answer: SiteAnswer,
@@ -582,15 +593,7 @@ export function setupAskWork(panel: HTMLElement) {
       section.className = 'space-y-1';
       const supporting = excerpts.filter((text) => text !== lead);
       const evidence =
-        lead && supporting.length ? document.createElement('details') : null;
-      if (evidence) {
-        evidence.setAttribute('data-ask-evidence', '');
-        evidence.className = 'text-muted text-xs';
-        const summary = document.createElement('summary');
-        summary.textContent = messages.evidence;
-        summary.className = 'cursor-pointer';
-        evidence.append(summary);
-      }
+        lead && supporting.length ? evidenceBlock(messages.evidence) : null;
       for (const text of supporting) {
         const spec =
           (subject ?? answer.subjects?.[0])?.heading &&
@@ -664,6 +667,14 @@ export function setupAskWork(panel: HTMLElement) {
   /** Presents an earlier answer again: text language, sources, files, facts. */
   const replayPresented = (reply: HTMLElement, turn: PresentedTurn) => {
     showCitations(reply, turn.citations);
+    if (turn.evidence.length) {
+      const evidence = evidenceBlock(
+        (turn.answerLang === siteLocale ? siteMessages : otherMessages)
+          .evidence,
+      );
+      for (const text of turn.evidence) addParagraph(evidence, text);
+      reply.append(evidence);
+    }
     reply.lang = turn.answerLang;
     showDocuments(
       reply,

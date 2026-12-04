@@ -530,7 +530,8 @@
             "wiederholungen",
             "wiedergabe",
             "wiedergaben"
-          ]
+          ],
+          "metric": "repeat-plays"
         }
       ],
       "sourceId": "spotify",
@@ -988,7 +989,8 @@
       "amounts": [
         {
           "count": 4,
-          "unit": ["project", "projects", "projekt", "projekte", "projekten"]
+          "unit": ["project", "projects", "projekt", "projekte", "projekten"],
+          "metric": "projects-listed"
         }
       ],
       "explicitOnly": true,
@@ -1006,7 +1008,8 @@
       "amounts": [
         {
           "count": [1, 4],
-          "unit": ["player", "players", "spieler", "mitspieler"]
+          "unit": ["player", "players", "spieler", "mitspieler"],
+          "metric": "local-capacity"
         }
       ],
       "sourceId": "hearthcoil",
@@ -1041,7 +1044,8 @@
             "perspektive",
             "perspektiven",
             "kameraperspektive"
-          ]
+          ],
+          "metric": "camera-angles"
         }
       ],
       "sourceId": "hearthcoil",
@@ -1541,10 +1545,15 @@
     {
       "id": "spotify-compare-performance",
       "amounts": [
-        { "count": 3, "unit": ["user", "users", "nutzer", "benutzer"] },
+        {
+          "count": 3,
+          "unit": ["user", "users", "nutzer", "benutzer"],
+          "metric": "benchmark-users"
+        },
         {
           "count": [31, 68],
-          "unit": ["percent", "prozent", "faster", "schneller"]
+          "unit": ["percent", "prozent", "faster", "schneller"],
+          "metric": "speedup"
         }
       ],
       "sourceId": "spotify-compare-pr",
@@ -1622,7 +1631,8 @@
             "cases",
             "integrationstest",
             "integrationstests"
-          ]
+          ],
+          "metric": "tests-passed"
         }
       ],
       "sourceId": "tutto-compatibility-pr",
@@ -1646,7 +1656,13 @@
     },
     {
       "id": "about.cats",
-      "amounts": [{ "count": 3, "unit": ["cat", "cats", "katze", "katzen"] }],
+      "amounts": [
+        {
+          "count": 3,
+          "unit": ["cat", "cats", "katze", "katzen"],
+          "metric": "cats-owned"
+        }
+      ],
       "sourceId": "portfolio-pets",
       "facet": "number of pet cats",
       "aliases": [],
@@ -1702,7 +1718,13 @@
     },
     {
       "id": "about.cats.sex",
-      "amounts": [{ "count": 3, "unit": ["cat", "cats", "katze", "katzen"] }],
+      "amounts": [
+        {
+          "count": 3,
+          "unit": ["cat", "cats", "katze", "katzen"],
+          "metric": "cats-owned"
+        }
+      ],
       "sourceId": "portfolio-pets",
       "facet": "The three cats are male",
       "aliases": [],

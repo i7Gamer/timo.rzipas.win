@@ -5,8 +5,10 @@ import { questionClauses } from './reviewed-questions';
 
 const cv =
   /\b(?:cvs?|resumes?|lebenslauf(?:e?s)?|lebenslaeufe\w*|curriculum vitae)\b/;
-const english = /\b(?:english|englisch\w*)\b/;
-const german = /\b(?:german|deutsch\w*)\b/;
+/** The adjective endings of a German language name ("deutsch" + "en"). */
+const INFLECTION = '(?:e|en|er|es|em)?';
+const english = new RegExp(String.raw`\b(?:english|englisch${INFLECTION})\b`);
+const german = new RegExp(String.raw`\b(?:german|deutsch${INFLECTION})\b`);
 /** "in both languages": the offer's own wording, not a question about languages. */
 const editionOfAll =
   /\b(?:in|auf)\s+(?:both|all|beiden?|allen?)\s+(?:languages|sprachen)\b/;
@@ -65,7 +67,9 @@ const UNAVAILABLE_LANGUAGES = [
   'vietnamese|vietnamesisch\\w*',
   'indonesian|indonesisch\\w*',
   'latin|lateinisch\\w*',
-].join('|');
+]
+  .join('|')
+  .replaceAll(String.raw`\w*`, INFLECTION);
 /**
  * Every ISO 639-1 language name, in English and German, from the browser's own
  * locale data. English names double as the adjective ("the Nepali CV"); a
@@ -79,6 +83,7 @@ const LETTER_CODES = Array.from({ length: 26 }, (_, index) =>
 const isEditionName = (name: string) => english.test(name) || german.test(name);
 const regexEscape = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+/** German names take the adjective endings; English names are the adjective. */
 const iso6391Names = LANGUAGE_NAME_LOCALES.flatMap((locale) => {
   const display = new Intl.DisplayNames(locale, {
     type: 'language',
@@ -86,26 +91,89 @@ const iso6391Names = LANGUAGE_NAME_LOCALES.flatMap((locale) => {
   });
   return LETTER_CODES.flatMap((first) =>
     LETTER_CODES.map((second) => display.of(first + second)),
-  );
+  ).map((name) => ({ locale, name }));
 })
   // "Norwegian (Bokmål)": the qualifier is not part of what a visitor types.
-  .map((name) =>
-    normalize(name ?? '')
+  .map(({ locale, name }) => ({
+    locale,
+    name: normalize(name ?? '')
       .replace(/\s*\(.*$/, '')
       .trim(),
-  )
-  .filter((name) => name && !isEditionName(name));
-const unavailableLanguage = new RegExp(
-  String.raw`\b(?:${[
-    UNAVAILABLE_LANGUAGES,
-    ...new Set(iso6391Names.map((name) => regexEscape(name) + String.raw`\w*`)),
-  ].join('|')})\b`,
+  }))
+  .filter(({ name }) => name && !isEditionName(name));
+const otherLanguage = [
+  UNAVAILABLE_LANGUAGES,
+  ...new Set(
+    iso6391Names.map(
+      ({ locale, name }) =>
+        regexEscape(name) + (locale === 'de' ? INFLECTION : ''),
+    ),
+  ),
+].join('|');
+const languageMention = new RegExp(
+  String.raw`\b(?:(?<other>${otherLanguage})|(?<en>english|englisch${INFLECTION})|(?<de>german|deutsch${INFLECTION}))\b`,
+  'g',
 );
-const unavailableEverywhere = new RegExp(unavailableLanguage.source, 'g');
-/** The text with every language that is not an edition blanked. */
-const withoutUnavailable = (text: string) =>
-  text.replace(unavailableEverywhere, ' ');
-const hasUnavailable = (text: string) => unavailableLanguage.test(text);
+
+type LanguageKind = Locale | 'other';
+type LanguageMention = { start: number; end: number; kind: LanguageKind };
+const mentionsOf = (text: string): LanguageMention[] =>
+  [...text.matchAll(languageMention)].map((match) => ({
+    start: match.index,
+    end: match.index + match[0].length,
+    kind: match.groups?.other ? 'other' : match.groups?.en ? 'en' : 'de',
+  }));
+
+/** Words that join languages into one slot: "English and the German". */
+const LANGUAGE_JOINER =
+  /^(?:[\s,&]|and|und|or|oder|the|a|an|den|die|das|der|dem|ein|eine|einen)*$/;
+/** "in German", "auf Dänisch": the language is what the file is in. */
+const slotBefore = /\b(?:in|auf)\s+$/;
+/** "the German CV/one/version…": the language is the file's edition. */
+const EDITION_NOUN = String.raw`(?:cvs?|resumes?|lebenslauf(?:e?s)?|lebenslaeufe\w*|curriculum vitae|ones?|versions?|editions?|copy|copies|files?|pdfs?|ausgabe\w*|fassung\w*|variante\w*|kopie\w*|datei\w*|exemplar\w*|version\w*)`;
+const EDITION_MODIFIER = String.raw`(?:pdf|word|full|short|latest|current|new|updated|complete|aktuell\w*|neu\w*|kurz\w*|vollstaendig\w*|komplett\w*|ausfuehrlich\w*)`;
+const slotAfter = new RegExp(
+  String.raw`^\s+(?:${EDITION_MODIFIER}\s+)?${EDITION_NOUN}\b`,
+);
+
+/**
+ * The languages that fill an edition slot. A language that describes an
+ * audience ("our German team", "eine englische Firma", "French office") fills
+ * none. With `everything` every mention is a slot: a fragment made only of
+ * edition filler ("The German one, please") has nothing else to describe.
+ */
+const editionSlots = (text: string, everything = false): LanguageMention[] => {
+  const mentions = mentionsOf(text);
+  const groups: LanguageMention[][] = [];
+  for (const mention of mentions) {
+    const group = groups.at(-1);
+    const previous = group?.at(-1);
+    if (
+      group &&
+      previous &&
+      LANGUAGE_JOINER.test(text.slice(previous.end, mention.start))
+    )
+      group.push(mention);
+    else groups.push([mention]);
+  }
+  return groups
+    .filter((group) => {
+      if (everything) return true;
+      const before = text.slice(0, group[0].start);
+      const after = text.slice(group.at(-1)!.end);
+      return slotBefore.test(before) || slotAfter.test(after);
+    })
+    .flat();
+};
+const editionOrder = (slots: readonly LanguageMention[]): Locale[] => {
+  const seen: Locale[] = [];
+  for (const { kind } of slots)
+    if (kind !== 'other' && !seen.includes(kind)) seen.push(kind);
+  return seen;
+};
+const hasOther = (slots: readonly LanguageMention[]) =>
+  slots.some(({ kind }) => kind === 'other');
+const withoutLanguages = (text: string) => text.replace(languageMention, ' ');
 /** "which languages can I download it in": a question about the files, not the CV's content. */
 const editionNoun =
   /\b(?:languages?|sprachen?|editions?|versions?|ausgaben?|fassungen?|varianten?)\b/;
@@ -196,18 +264,6 @@ const resolveFileReference = (clause: string) => {
   return clause.replace(itEn, 'the CV');
 };
 
-/** The editions named in the text, in the order they appear. */
-const namedEditions = (text: string): Locale[] => {
-  const rest = withoutUnavailable(text);
-  return ALL_FILES.map((file) => ({
-    file,
-    at: rest.search(file === 'en' ? english : german),
-  }))
-    .filter(({ at }) => at >= 0)
-    .sort((a, b) => a.at - b.at)
-    .map(({ file }) => file);
-};
-
 /**
  * What a turn that mentions the CV offers: both files (the named edition
  * first, else the page's) plus the fact clauses that are not about the file.
@@ -222,8 +278,8 @@ export function cvRequest(
     part.split(sentenceBreak).flatMap((sentence) => sentence.split(extraBreak)),
   );
   const asked: string[] = [];
-  const offerText: string[] = [];
-  const requestText: string[] = [];
+  const slots: LanguageMention[] = [];
+  const requestSlots: LanguageMention[] = [];
   let asksLanguages = false;
   const factTexts: string[] = [];
   let previousWasFile: boolean = false;
@@ -240,8 +296,10 @@ export function cvRequest(
           (english.test(text) || german.test(text)) &&
           onlyFragmentFiller(text)
         );
-    if (mentionsCv || !isFact) offerText.push(text);
-    if (!isFact) requestText.push(text);
+    // A fragment of edition filler ("the German one") has no audience to bind.
+    const clauseSlots = editionSlots(text, !mentionsCv && !isFact);
+    if (mentionsCv || !isFact) slots.push(...clauseSlots);
+    if (!isFact) requestSlots.push(...clauseSlots);
     if (
       mentionsCv &&
       !isFact &&
@@ -258,8 +316,7 @@ export function cvRequest(
     asked.push(text);
   }
   if (!asked.some((text) => cv.test(text))) return null;
-  const mentioned = offerText.join(' ');
-  const named = namedEditions(mentioned);
+  const named = editionOrder(slots);
   const first = named.length ? named : [pageLocale];
   const documents = [
     ...first,
@@ -272,9 +329,7 @@ export function cvRequest(
     .join(' ');
   return {
     documents,
-    ...(hasUnavailable(requestText.join(' '))
-      ? { unavailable: true as const }
-      : {}),
+    ...(hasOther(requestSlots) ? { unavailable: true as const } : {}),
     ...(asksLanguages ? { languages: true as const } : {}),
     ...(fact ? { fact } : {}),
   };
@@ -291,9 +346,10 @@ export function editionFollowUp(
   pageLocale: Locale,
 ): CvRequest | null {
   const text = normalize(question).replace(/[^\p{L}\s]/gu, ' ');
-  const rest = withoutUnavailable(text);
-  const named = namedEditions(text);
-  const unavailable = hasUnavailable(text);
+  const rest = withoutLanguages(text);
+  const slots = editionSlots(text, true);
+  const named = editionOrder(slots);
+  const unavailable = hasOther(slots);
   if (!named.length && !unavailable) return null;
   if (!onlyFragmentFiller(rest, true)) return null;
   const first = named.length ? named : [pageLocale];
