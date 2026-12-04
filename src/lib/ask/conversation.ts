@@ -58,6 +58,45 @@ const countQuestion =
   /^(?:how many (?:letters? )?["'“‘]?(\p{L})["'”’]?s? (?:are |are there )?in|wie viele (?:buchstaben )?["'„]?(\p{L})["'“]? (?:sind |gibt es )?in)(?: the word| dem wort| im wort)?\s+["'“‘„]?(\p{L}+)["'”’“]?[?.!]*$/iu;
 const ambiguousShortFragment = /^[\p{L}\p{N}_-]{1,4}$/u;
 
+const LANGUAGE_WORD = String.raw`(english|englisch\w*|german|deutsch\w*)`;
+const ASK_FOR_EN = String.raw`(?:(?:please|bitte) )?(?:(?:can|could|would|will) you (?:please )?)?`;
+const ASK_FOR_DE = String.raw`(?:(?:bitte|ab jetzt|jetzt) )*(?:(?:kannst|koenntest|wuerdest|magst) du (?:bitte )?)?`;
+const AFTER = String.raw`(?: (?:please|bitte|now|jetzt|from now on|ab jetzt|weiter))*`;
+/** "Answer in German", "Antworte auf Englisch": a reply-language preference. */
+const replySwitchEn = new RegExp(
+  String.raw`^${ASK_FOR_EN}(?:answer|reply|respond|speak|write|talk|continue|switch|go)(?: back)?(?: to me)?(?: (?:now|from now on))?(?: (?:in|to))? ${LANGUAGE_WORD}${AFTER}$`,
+);
+const replySwitchDe = new RegExp(
+  String.raw`^${ASK_FOR_DE}(?:antworte|antworten|schreib|schreibe|schreiben|sprich|sprechen|rede|wechsle|wechsel)(?: mir)?(?: bitte)?(?: ab jetzt| jetzt)? (?:auf|in|zu|zum) ${LANGUAGE_WORD}${AFTER}$`,
+);
+const replySwitchDeVerbLast = new RegExp(
+  String.raw`^(?:(?:kannst|koenntest|wuerdest|magst) du )(?:bitte )?(?:ab jetzt )?(?:auf|in) ${LANGUAGE_WORD} (?:antworten|schreiben|sprechen)${AFTER}$`,
+);
+const replySwitchBare = new RegExp(
+  String.raw`^(?:(?:ab jetzt|from now on) )?(?:in|auf) ${LANGUAGE_WORD}${AFTER}$`,
+);
+const targetLanguage = /^(?:english|englisch)/;
+
+/**
+ * The language a question only asks the replies to be in ("Answer in
+ * German"), or null when it asks for anything else.
+ */
+export function replyLanguageSwitch(question: string): Locale | null {
+  const text = normalize(question)
+    .replace(/[^\p{L}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const match =
+    replySwitchEn.exec(text) ??
+    replySwitchDe.exec(text) ??
+    replySwitchDeVerbLast.exec(text) ??
+    (AFTER_REQUIRED.test(text) ? replySwitchBare.exec(text) : null);
+  if (!match) return null;
+  return targetLanguage.test(match[1]) ? 'en' : 'de';
+}
+/** A bare "in German" only counts as a switch when it is asked politely. */
+const AFTER_REQUIRED = /\b(?:please|bitte)$/;
+
 export function questionLocale(question: string, fallback: Locale): Locale {
   const text = normalize(question);
   const pitchLocale = pitchQuestionLocale(text);

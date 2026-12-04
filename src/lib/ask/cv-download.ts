@@ -1,8 +1,10 @@
 import type { Locale } from '../../i18n';
 import { normalize } from './catalog';
+import { replyLanguageSwitch } from './conversation';
 import { questionClauses } from './reviewed-questions';
 
-const cv = /\b(?:cvs?|resumes?|lebenslauf|lebenslaeufe\w*|curriculum vitae)\b/;
+const cv =
+  /\b(?:cvs?|resumes?|lebenslauf(?:e?s)?|lebenslaeufe\w*|curriculum vitae)\b/;
 const english = /\b(?:english|englisch\w*)\b/;
 const german = /\b(?:german|deutsch\w*)\b/;
 /** "in both languages": the offer's own wording, not a question about languages. */
@@ -69,9 +71,9 @@ const unavailableLanguage = new RegExp(
 const unavailableEverywhere = new RegExp(unavailableLanguage.source, 'g');
 /** "which languages can I download it in": a question about the files, not the CV's content. */
 const editionNoun =
-  /\b(?:languages?|sprachen|editions?|versions?|ausgaben?|fassungen?|varianten?)\b/;
+  /\b(?:languages?|sprachen?|editions?|versions?|ausgaben?|fassungen?|varianten?)\b/;
 const fileAvailability =
-  /\b(?:download\w*|herunterlad\w*|herunter|available|verfuegbar\w*|offer\w*|anbiet\w*|angebot\w*|gibt es|exist\w*|erhaeltlich|get|receive|bekomme\w*)\b/;
+  /\b(?:download\w*|herunterlad\w*|herunter|available|verfuegbar\w*|offer\w*|anbiet\w*|angebot\w*|gibt es|exist\w*|erhaeltlich|get|receive|bekomme\w*|come|comes|written|geschrieben|vorhanden)\b/;
 const contentWording =
   /\b(?:listed|aufgefuehrt|says|steht|stehen|mention\w*|speaks?|spricht|skills?|level|niveau|kenntnisse|fluent|fliessend)\b/;
 const asksFileAvailability = (text: string) =>
@@ -81,12 +83,19 @@ const asksFileAvailability = (text: string) =>
 /** A word an edition fragment ("in German", "but not the English one") may consist of. */
 const FRAGMENT_FILLER_WORD =
   /^(?:in|auf|the|die|den|das|der|and|und|one|version|please|bitte|but|not|nor|only|aber|nicht|weder|noch|nur|pdf|english|englisch\w*|german|deutsch\w*|thanks|thank|you|danke|gern|gerne|ones|file|datei|edition|ausgabe|fassung|variante|okay|ok|then|dann|mal|lieber|rather)$/;
+/** The extra words of a polite or pronominal follow-up ("Can I get it in German?"). */
+const FOLLOW_UP_FILLER_WORD =
+  /^(?:can|could|may|might|would|do|i|me|we|you|get|have|it|that|this|as|a|an|also|too|still|instead|actually|just|kann|kannst|koennte|koennten|darf|ich|mir|du|sie|haben|hast|bekommen|ihn|es|diesen|diese|dieses|als|ein|eine|einen|auch|doch|stattdessen|noch|eigentlich|vielleicht|moechte|haette|wuerde|zu)$/;
 /** True when every word of the text is edition-fragment filler. */
-const onlyFragmentFiller = (text: string) =>
+const onlyFragmentFiller = (text: string, polite = false) =>
   text
     .split(/\s+/)
     .filter(Boolean)
-    .every((word) => FRAGMENT_FILLER_WORD.test(word));
+    .every(
+      (word) =>
+        FRAGMENT_FILLER_WORD.test(word) ||
+        (polite && FOLLOW_UP_FILLER_WORD.test(word)),
+    );
 /** Sentences are separate requests: "Send me the CV. What does Timo do?" */
 const sentenceBreak = /(?<=[.!?])\s+(?=\p{L})/u;
 /** A second request after "and" that the shared clause split does not know. */
@@ -101,7 +110,7 @@ const factSignal =
   /\b(?:what|which|who|why|when|does|did|tell|summari[sz]e|summary|zusammenfassung|laut|according|study|studied|studiert|holes|gaps|luecken|weakness\w*|strength\w*|schwaech\w*|staerken|anything|was|wer|welche\w*|warum|wann|erzaehl\w*|fass\w*|\w*(?:level|niveau|languages|sprachen|sprachkenntnisse|kenntnisse|skills|erfahrung|experience|education|ausbildung|listed|aufgefuehrt|says|steht|stehen))\b/;
 /** "the projects on your CV": the CV is where the content is. */
 const contentOfCv =
-  /\b(?:projects?|projekte\w*|certificates?|zertifikate?|internships?|praktika|degrees?|abschluesse?)\s+(?:on|in|from|of|auf|aus|im)\s+(?:(?:your|his|timo s|the|deinem|seinem|timos|dem)\s+)?(?:cv|resume|lebenslauf)\b/;
+  /\b(?:projects?|projekte\w*|certificates?|zertifikate?|internships?|praktika|degrees?|abschluesse?)\s+(?:on|in|from|of|auf|aus|im)\s+(?:(?:your|his|timo s|the|deinem|seinem|timos|dem)\s+)?(?:cv|resume|lebenslauf(?:e?s)?)\b/;
 /** "…, sag mir: spricht Timo Englisch?": the lead-in is not part of the question. */
 const questionLeadIn =
   /^(?:(?:please|bitte) )?(?:sag(?:e)? mir|tell me|let me know)\s*[,:]?\s+(?=(?:who|what|which|where|how|when|why|did|does|do|is|are|can|wer|was|wie|wo|wann|warum|welch\w*|spricht|sprichst|hat|ist|kann)\b)/i;
@@ -163,6 +172,8 @@ export function cvRequest(
   const factTexts: string[] = [];
   let previousWasFile: boolean = false;
   for (const clause of parts) {
+    // A reply-language preference inside the turn is neither a file nor a fact.
+    if (replyLanguageSwitch(clause)) continue;
     const text = normalize(clause);
     const mentionsCv = cv.test(text);
     const isFact: boolean = mentionsCv
@@ -221,7 +232,7 @@ export function editionFollowUp(
   const named = namedEditions(text);
   const unavailable = unavailableLanguage.test(text);
   if (!named.length && !unavailable) return null;
-  if (!onlyFragmentFiller(rest)) return null;
+  if (!onlyFragmentFiller(rest, true)) return null;
   const first = named.length ? named : [pageLocale];
   return {
     documents: [...first, ...ALL_FILES.filter((file) => !first.includes(file))],

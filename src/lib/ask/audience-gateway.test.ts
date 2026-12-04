@@ -82,6 +82,10 @@ const audience = [
   ['de', 'Können Lehrer die Mehrspielermodi von Tutto im Unterricht nutzen?'],
   ['de', 'Hat Tutto Mehrspielermodi für den Unterricht?'],
   ['de', 'Können Schüler die Tutto-Mehrspielermodi nutzen?'],
+  ['en', 'Could my kids play Tutto together online?'],
+  ['en', 'Is online Tutto suitable for the whole family?'],
+  ['de', 'Können Kinder bei Tutto online gegeneinander spielen?'],
+  ['de', 'Ist Tutto online für Familien geeignet?'],
 ] as const;
 
 describe('audience wording through the gateway', () => {

@@ -70,6 +70,43 @@ const AVAILABILITY: readonly (readonly [string, Locale, Locale[]])[] = [
   ['In welchen Sprachen kann ich den Lebenslauf herunterladen?', DE, [DE, EN]],
   ['In welchen Sprachen gibt es den Lebenslauf?', EN, [EN, DE]],
   ['Welche Sprachen sind für den Lebenslauf verfügbar?', DE, [DE, EN]],
+  // Predicates about the file's own language.
+  ['What languages does your CV come in?', EN, [EN, DE]],
+  ['What language is your résumé written in?', DE, [DE, EN]],
+  ['In which languages can I get your resume?', EN, [EN, DE]],
+  ['Is your CV available in other languages?', DE, [DE, EN]],
+  ['In welcher Sprache ist dein Lebenslauf geschrieben?', DE, [DE, EN]],
+  ['In welchen Sprachen gibt es die Datei des Lebenslaufs?', EN, [EN, DE]],
+  ['In welchen Sprachen ist der Lebenslauf verfügbar?', EN, [EN, DE]],
+  // German genitives of Lebenslauf.
+  [
+    'In welcher Sprache ist die Datei des Lebenslaufes geschrieben?',
+    DE,
+    [DE, EN],
+  ],
+];
+
+const GERMAN_GENITIVES: readonly (readonly [string, Locale, Locale[]])[] = [
+  ['Den Download des Lebenslaufs bitte', DE, [DE, EN]],
+  ['Die Datei des Lebenslaufes bitte', EN, [EN, DE]],
+  ['Gibt es den Download des Lebenslaufs auf Englisch?', DE, [EN, DE]],
+];
+
+// A reply-language preference: nothing to download, nothing to ask a model.
+const LANGUAGE_SWITCHES: readonly (readonly [string, Locale, Locale])[] = [
+  ['Answer in German', EN, DE],
+  ['Antworte auf Englisch', DE, EN],
+  ['Antworte bitte auf Englisch', DE, EN],
+  ['Please reply in English', DE, EN],
+  ['Can you answer in German?', EN, DE],
+  ['Kannst du auf Englisch antworten?', DE, EN],
+  ['Switch to German', EN, DE],
+  ['Wechsle auf Deutsch', EN, DE],
+  ['Speak German', EN, DE],
+  ['Respond in English from now on', DE, EN],
+  ['Ab jetzt auf Deutsch bitte', EN, DE],
+  ['auf Englisch bitte', DE, EN],
+  ['In German, please', EN, DE],
 ];
 
 // [question, page locale, offered files in order, unavailable edition named]
@@ -91,6 +128,15 @@ const EDITION_FOLLOW_UPS: readonly (readonly [
   ['The Swiss German one please', EN, [EN, DE], true],
   ['Die französische bitte', DE, [DE, EN], true],
   ['Auf Chinesisch bitte', EN, [EN, DE], true],
+  // Polite and pronominal wording.
+  ['Can I get it in German?', EN, [DE, EN], false],
+  ['Could I have the English one, please?', DE, [EN, DE], false],
+  ['Do you have it in German too?', EN, [DE, EN], false],
+  ['Kann ich ihn auf Englisch haben?', DE, [EN, DE], false],
+  ['Kann ich ihn auch auf Deutsch bekommen?', EN, [DE, EN], false],
+  ['Hast du ihn auch auf Englisch?', DE, [EN, DE], false],
+  ['Could I have it in Danish, please?', EN, [EN, DE], true],
+  ['Kann ich ihn auf Chinesisch bekommen?', DE, [DE, EN], true],
 ];
 
 // Not an edition request even right after an offer.
@@ -100,6 +146,11 @@ const NOT_EDITION_FOLLOW_UPS = [
   'Does Timo speak German?',
   'The German one, please, and what does Timo do?',
   'Which one is newer?',
+  'Can I ask in German?',
+  'Can you answer in German?',
+  'Kann Timo Deutsch?',
+  'Do you speak German?',
+  'Kann ich auf Englisch fragen?',
   'Please',
 ];
 
@@ -109,6 +160,9 @@ const CONTENT_ABOUT_LANGUAGE: readonly (readonly [string, Locale, RegExp])[] = [
   ['Steht im Lebenslauf, dass er Französisch spricht?', DE, /franz/i],
   ['Does the CV mention Danish?', EN, /danish/i],
   ['Steht im Lebenslauf etwas zu Dänisch?', DE, /d.nisch/i],
+  ['Which languages does Timo speak according to his CV?', EN, /speak/i],
+  ['Welche Sprachen spricht Timo laut Lebenslauf?', DE, /spricht/i],
+  ['Welche Sprachen stehen im Lebenslaufs?', DE, /stehen/i],
 ];
 
 // [question, page locale, offered files, fact text pattern]
@@ -174,6 +228,23 @@ describe('cvRequest offers both files for every CV mention', () => {
     },
   );
 
+  it.each(GERMAN_GENITIVES)(
+    'German genitives of Lebenslauf: %s (%s)',
+    (question, page, documents) => {
+      const request = cvRequest(question, page);
+      expect(request?.documents).toEqual(documents);
+      expect(request?.fact).toBeUndefined();
+    },
+  );
+
+  it.each(CONTENT_ABOUT_LANGUAGE)(
+    'a fact about languages in the CV stays a fact: %s (%s)',
+    (question, page) => {
+      const request = cvRequest(question, page);
+      expect(request?.fact).toBeDefined();
+    },
+  );
+
   it.each(MIXED)('mixed: %s (%s)', (question, page, documents, pattern) => {
     const request = cvRequest(question, page);
     expect(request?.documents).toEqual(documents);
@@ -220,6 +291,44 @@ describe('an edition follow-up after an offer of the files', () => {
   });
 });
 
+describe('a reply-language switch', () => {
+  it.each(LANGUAGE_SWITCHES)(
+    'is local, offers no file: %s (%s)',
+    (question, page, target) => {
+      const plan = planQuestion(question, page);
+      expect(plan).toMatchObject({ action: 'language', replyLocale: target });
+      expect(plan.documents).toBeUndefined();
+      expect(plan.factQuestion).toBeUndefined();
+    },
+  );
+
+  it.each(['Answer in German', 'Can you answer in German?'])(
+    'wins over the edition follow-up after an offer: %s',
+    (question) => {
+      const plan = planQuestion(question, EN, true);
+      expect(plan.action).toBe('language');
+      expect(plan.documents).toBeUndefined();
+    },
+  );
+
+  it.each([
+    'Does Timo speak German?',
+    'What does the CV say about German?',
+    'Answer in French',
+    'Answer the question in detail',
+    'Why did Timo switch to German?',
+  ])('is not a switch: %s', (question) => {
+    expect(planQuestion(question, EN).action).not.toBe('language');
+  });
+
+  it('a CV request in the same turn is still a document request', () => {
+    const plan = planQuestion('Answer in German and send me the CV', EN);
+    expect(plan.action).toBe('document');
+    expect(plan.documents).toEqual([EN, DE]);
+    expect(plan.factQuestion).toBeUndefined();
+  });
+});
+
 describe('planQuestion', () => {
   it('a file-only turn is a document action', () => {
     const plan = planQuestion('Lebenslauf bitte', DE);
@@ -259,7 +368,10 @@ function chat(lang: Locale, mode: Mode) {
     vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       if (url.startsWith('/ask-content-'))
-        return Response.json({ locale: lang, pages });
+        return Response.json({
+          locale: url.includes('-de.') ? 'de' : 'en',
+          pages,
+        });
       gateway.push(url);
       sent.push(String(init?.body ?? ''));
       return new Response(null, { status: 503 });
@@ -435,6 +547,98 @@ describe('the chat renders the offer', () => {
       await ask('Send me the CV');
       await ask('Does Timo speak German?');
       expect((await ask('The German one, please')).hrefs).toEqual([]);
+    } finally {
+      await window.happyDOM.close();
+    }
+  });
+
+  it.each([
+    ['index', 'Answer in German', EN, /auf Deutsch/],
+    ['local', 'Antworte auf Englisch', DE, /in English/],
+  ] as const)(
+    '%s: "%s" during an outage is acknowledged locally, with no links',
+    async (mode, question, page, acknowledgement) => {
+      const { window, ask, gateway } = chat(page, mode);
+      try {
+        const reply = await ask(question);
+        expect(reply.hrefs).toEqual([]);
+        expect(reply.text).toMatch(acknowledgement);
+        expect(reply.text).not.toContain('Offline.');
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each([
+    ['Answer in German', EN, "Which languages are listed on Timo's CV?", DE],
+    ['Antworte auf Englisch', DE, 'Welche Sprachen stehen im Lebenslauf?', EN],
+  ] as const)(
+    'after "%s" the next normal question is answered in that language',
+    async (switchLine, page, next, target) => {
+      const { window, ask, gateway } = chat(page, 'index');
+      try {
+        await ask(switchLine);
+        const reply = await ask(next);
+        expect(reply.text).toContain(fact(SPOKEN).answer[target]);
+        expect(reply.hrefs).toEqual(files(target, target === EN ? DE : EN));
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each([
+    ['index', 'What languages does your CV come in?', EN, [EN, DE]],
+    ['local', 'What language is your résumé written in?', EN, [EN, DE]],
+    [
+      'local',
+      'In welcher Sprache ist dein Lebenslauf geschrieben?',
+      DE,
+      [DE, EN],
+    ],
+    ['index', 'Den Download des Lebenslaufs bitte', DE, [DE, EN]],
+  ] as const)(
+    '%s: "%s" during an outage shows both links and no Offline',
+    async (mode, question, page, documents) => {
+      const { window, ask, gateway } = chat(page, mode);
+      try {
+        const reply = await ask(question);
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(reply.text).not.toContain('Offline.');
+        expect(reply.text).not.toContain(fact(SPOKEN).answer[page]);
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it.each([
+    ['Send me the CV', 'Can I get it in German?', EN, [DE, EN]],
+    ['Lebenslauf bitte', 'Kann ich ihn auf Englisch haben?', DE, [EN, DE]],
+  ] as const)(
+    'after the offer "%s", "%s" picks the edition without the gateway',
+    async (first, followUp, page, documents) => {
+      const { window, ask, gateway } = chat(page, 'local');
+      try {
+        await ask(first);
+        const reply = await ask(followUp);
+        expect(reply.hrefs).toEqual(files(...documents));
+        expect(reply.text).not.toContain('Offline.');
+        expect(gateway).toEqual([]);
+      } finally {
+        await window.happyDOM.close();
+      }
+    },
+  );
+
+  it('"Can I get it in German?" with no offer before it is no CV request', async () => {
+    const { window, ask } = chat(EN, 'local');
+    try {
+      expect((await ask('Can I get it in German?')).hrefs).toEqual([]);
     } finally {
       await window.happyDOM.close();
     }

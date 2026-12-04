@@ -1,5 +1,5 @@
 import type { Locale } from '../../i18n';
-import { questionLocale } from './conversation.ts';
+import { questionLocale, replyLanguageSwitch } from './conversation.ts';
 import { cvRequest, editionFollowUp } from './cv-download.ts';
 import { canonicalSubjects } from './subjects.ts';
 import { normalize } from './catalog.ts';
@@ -13,7 +13,7 @@ export { canonicalSubjects } from './subjects.ts';
  * can reuse this intent as it is.
  */
 export type QuestionPlan = {
-  action: 'document' | 'fact';
+  action: 'document' | 'fact' | 'language';
   /** The language the reply is written in. */
   replyLocale: Locale;
   /** Both CV files, the named edition first; set by any turn naming the CV. */
@@ -38,6 +38,13 @@ export function planQuestion(
   const request =
     cvRequest(question, fallback) ??
     (offeredFiles ? editionFollowUp(question, fallback) : null);
+  const switched = request ? null : replyLanguageSwitch(question);
+  if (switched)
+    return {
+      action: 'language',
+      replyLocale: switched,
+      subjects: [],
+    };
   return {
     action: request && !request.fact ? 'document' : 'fact',
     replyLocale: questionLocale(question, fallback),

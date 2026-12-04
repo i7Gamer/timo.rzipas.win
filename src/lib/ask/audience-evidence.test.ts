@@ -21,6 +21,17 @@ const audience = [
   ['Können Schüler die Tutto-Mehrspielermodi nutzen?', 'de'],
   ['Können Lehrer die Mehrspielermodi von Tutto nutzen?', 'de'],
   ['Gibt es bei Tutto Mehrspielermodi für Schulklassen?', 'de'],
+  ['Could my kids play Tutto together online?', 'en'],
+  ['Can children play Tutto online against each other?', 'en'],
+  ['Is Tutto fun for the whole family online?', 'en'],
+  ['Are the Tutto multiplayer modes suitable for young players?', 'en'],
+  ['Are the Tutto online modes age appropriate?', 'en'],
+  ['Können Kinder bei Tutto online gegeneinander spielen?', 'de'],
+  ['Können meine Kinder Tutto online zusammen spielen?', 'de'],
+  ['Können Jugendliche Tutto online spielen?', 'de'],
+  ['Ist Tutto online für die ganze Familie geeignet?', 'de'],
+  ['Sind die Tutto Spielmodi kindgerecht?', 'de'],
+  ['Sind die Tutto Online Modi altersgerecht?', 'de'],
 ] as const;
 
 /** The same requests without an audience stay complete. */
@@ -29,6 +40,8 @@ const plain = [
   ['Can people play Tutto multiplayer modes together?', 'en'],
   ['Hat Tutto Mehrspielermodi?', 'de'],
   ['Können mehrere Leute Tutto zusammen spielen?', 'de'],
+  ['Can friends play Tutto online together?', 'en'],
+  ['Können Freunde bei Tutto online gegeneinander spielen?', 'de'],
 ] as const;
 
 const run = (question: string, locale: 'en' | 'de') =>

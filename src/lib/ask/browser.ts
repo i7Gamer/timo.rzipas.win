@@ -103,6 +103,12 @@ const cvLead: Record<Locale, string> = {
   de: 'Hier ist der Lebenslauf:',
 };
 
+/** A reply-language preference was taken: answered locally, in that language. */
+const languageSwitched: Record<Locale, string> = {
+  en: 'Okay, I’ll answer in English from now on.',
+  de: 'Alles klar, ich antworte ab jetzt auf Deutsch.',
+};
+
 /** The CV exists in English and German only; both files are still offered. */
 const cvUnavailable: Record<Locale, string> = {
   en: 'The CV exists in English and German only.',
@@ -209,6 +215,8 @@ export function setupAskWork(panel: HTMLElement) {
     HTMLElement,
     { files: Locale[]; labelLocale: Locale; unavailable?: true }
   >();
+  /** The language the visitor asked the replies to be in, until they change it. */
+  let replyPreference: Locale | undefined;
   let subjects: SiteSubject[] = [];
   let pending:
     { question: string; subjects: SiteSubject[]; spelling?: true } | undefined;
@@ -721,7 +729,10 @@ export function setupAskWork(panel: HTMLElement) {
       locale,
       (transcript.at(-1)?.documents.length ?? 0) > 0,
     );
-    locale = plan.replyLocale;
+    locale =
+      plan.action === 'language'
+        ? plan.replyLocale
+        : (replyPreference ?? plan.replyLocale);
     messages = locale === siteLocale ? siteMessages : otherMessages;
     clearInvalid();
     input.value = '';
@@ -755,6 +766,14 @@ export function setupAskWork(panel: HTMLElement) {
     outputObserver?.observe(reply);
     observedReplies.add(reply);
     scrollToLatest();
+
+    if (plan.action === 'language') {
+      replyPreference = plan.replyLocale;
+      reply.textContent = languageSwitched[locale];
+      pending = undefined;
+      rememberReply(line, reply);
+      return;
+    }
 
     const social = socialReply(line, locale);
     if (social) {

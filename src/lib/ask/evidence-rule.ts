@@ -262,7 +262,7 @@ export function coversRequest(
       !establishesRelation(terms, ids)) ||
     (!reason && namesUnrecordedConcept(terms, ids)) ||
     namesOnlyLookalike(question, ids) ||
-    namesUnrecordedScope(terms, [
+    namesUnrecordedScope(normalize(question.replaceAll(',', ' and ')), [
       ...supportedVocabulary(idsOfSameSources(ids)),
     ]) ||
     datesOnlyThePage(terms, ids) ||

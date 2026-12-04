@@ -239,17 +239,26 @@ export function namesLookalikeOnly(
   });
 }
 
+/** Words that coordinate scopes: "Python and Rust", "Python sowie Rust". */
+const CONJUNCTIONS = 'and|und|sowie|or|oder|as well as|plus';
+/**
+ * A scope word with the words coordinated to it ("Python and Rust"). Every
+ * coordinated word is a scope of its own, so each needs its own evidence.
+ */
+const COORDINATED = String.raw`\w+(?: (?:${CONJUNCTIONS}) \w+)*`;
+const coordination = new RegExp(String.raw` (?:${CONJUNCTIONS}) `);
+
 /** Participles after which the scope follows: "built with Rust", "written in Rust". */
 const scopeParticiple =
   'built|written|developed|coded|programmed|implemented|based';
 /** German participles that follow their scope: "mit Rust gebaut", "in Rust geschriebene". */
 const trailingParticiple = String.raw`gebaut\w*|gearbeitet\w*|gecodet\w*|genutzt\w*|geschrieben\w*|entwickelt\w*|programmiert\w*|umgesetzt\w*|basier\w*`;
 const scopeAfterParticiple = new RegExp(
-  String.raw`\b(?:${scopeParticiple}) (?:(?:with|in|on|using|around) )?(\w+)`,
+  String.raw`\b(?:${scopeParticiple}) (?:(?:with|in|on|using|around) )?(${COORDINATED})`,
   'g',
 );
 const scopeBeforeParticiple = new RegExp(
-  String.raw`\b(?:mit|in|auf) (\w+) (?:${trailingParticiple})\b`,
+  String.raw`\b(?:mit|in|auf) (${COORDINATED}) (?:${trailingParticiple})\b`,
   'g',
 );
 /** "for schools", "für Schulen": a scope that only an existence or capability question names. */
@@ -263,7 +272,7 @@ const asksExistence =
  * qualifier that only a fact stating it can cover.
  */
 const scopeAfterSkill = new RegExp(
-  String.raw`\b(?:(?:experience|background|skills?|knowledge|expertise|worked|work|working|used|using|use) (?:with|in|of|using) |(?:wrote|write|writes|coded?|programmed?) (?:in|with) |(?:erfahrung|erfahrungen|kenntnisse|hintergrund|expertise) (?:mit|in|von) )(\w+)`,
+  String.raw`\b(?:(?:experience|background|skills?|knowledge|expertise|worked|work|working|used|using|use) (?:with|in|of|using) |(?:wrote|write|writes|coded?|programmed?) (?:in|with) |(?:erfahrung|erfahrungen|kenntnisse|hintergrund|expertise) (?:mit|in|von) )(${COORDINATED})`,
   'g',
 );
 /**
@@ -274,12 +283,12 @@ const scopeAfterSkill = new RegExp(
 const scopeAfterWrite =
   /\b(?:wrote|write|writes|coded?|programmed?) (\w+)(?= (?:code|at|for|in|on|bei|fuer)\b|$)/g;
 /**
- * Audience and use-context words ("in the classroom", "for teachers", "im
- * Unterricht"): they scope a request wherever they stand, with or without a
- * preposition, so a fact about the subject alone never covers them.
+ * Audience, suitability and use-context words ("in the classroom", "for kids",
+ * "für Familien", "suitable", "im Unterricht"): they scope a request
+ * wherever they stand, with or without a preposition, so a fact about the subject alone never covers them.
  */
 const audienceWord =
-  /\b(?:classrooms?|class|students?|pupils?|teachers?|educators?|unterricht\w*|schueler\w*|schulklasse\w*|klassenzimmer\w*|lehrer\w*|lehrkraefte|lehrkraft)\b/g;
+  /\b(?:classrooms?|class|students?|pupils?|teachers?|educators?|unterricht\w*|schueler\w*|schulklasse\w*|klassenzimmer\w*|lehrer\w*|lehrkraefte|lehrkraft|kids?|child|children|kinder\w*|kindgerecht\w*|jugendliche\w*|teenagers?|famil(?:y|ies|ie|ien)|suitable|suitability|geeignet\w*|age appropriate|age range|age groups?|ages|alters\w+)\b/g;
 /** Words after a scope marker that open an example, not a scope. */
 const exampleWords = new Set('example instance beispiel'.split(' '));
 
@@ -300,7 +309,7 @@ export function namesUnrecordedScope(
     ...terms.matchAll(scopeAfterSkill),
     ...terms.matchAll(scopeAfterWrite),
     ...terms.matchAll(audienceWord),
-  ].map((match) => match[1] ?? match[0]);
+  ].flatMap((match) => (match[1] ?? match[0]).split(coordination));
   return scopes.some(
     (scope) =>
       !eventFunctionWords.has(scope) &&
