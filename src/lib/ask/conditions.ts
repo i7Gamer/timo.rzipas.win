@@ -4,27 +4,39 @@
 // A question that names a condition is answered only by an amount that records
 // the same one.
 
-/** Words for an old / a new version of a side, EN and DE (normalized text). */
+/** Words for an old / a new version of a side, EN and DE (single normalized words). */
 const OLD = String.raw`(?:old|older|previous|legacy|archived|unchanged|alt\w*|aelter\w*|frueher\w*|archiviert\w*)`;
 const NEW = String.raw`(?:new|newer|current|latest|updated|neu\w*|aktuell\w*)`;
+const word = (cues: string) => new RegExp(String.raw`^${cues}$`);
 
-/** A version word, at most one word, then the side it describes. */
-const side = (version: string, name: string) =>
-  new RegExp(String.raw`\b${version}(?: \w+)? ${name}\w*\b`);
+/** The two roles a version binds to; the noun names the role. */
+const ROLE_NOUN = /^(client|server)\w*$/;
+/** Words before a role noun that can still carry its version ("old and new Tutto clients"). */
+const ROLE_WINDOW = 4;
+/** Words that end one role's phrase and open the other's ("… against an old server"). */
+const ROLE_BREAKS = new Set(
+  'against vs versus with mit gegen on auf to zu from von for fuer'.split(' '),
+);
 
-/** Words that switch a cache off. */
-const OFF = String.raw`(?:disabled|off|cleared|flushed|deaktiviert\w*|ausgeschaltet\w*|geleert\w*)`;
+/** Words that switch a cache off, before or after the cache word. */
+const OFF = String.raw`(?:without|ohne|no|kein\w*|disabled|off|cleared|flushed|empty|leer\w*|deaktiviert\w*|ausgeschaltet\w*|geleert\w*)`;
+/** The cache itself, as noun or gerund ("cache", "caching", "Caching"). */
+const CACHE = String.raw`cach(?:e|es|ed|ing)`;
+/** Words allowed between a switch-off word and the cache ("turned off", "is"). */
+const OFF_GAP = 2;
 
 /** Cues match normalized text (lowercase, umlauts spelled out, no punctuation). */
 export const CONDITIONS = {
-  client: { new: side(NEW, 'client'), old: side(OLD, 'client') },
-  server: { new: side(NEW, 'server'), old: side(OLD, 'server') },
+  // Version words, matched per word and bound to a role by `namedConditions`
+  client: { new: word(NEW), old: word(OLD) },
+  server: { new: word(NEW), old: word(OLD) },
   cache: {
+    // "with cache" is warm unless the cache is switched off right after it
     warm: new RegExp(
-      String.raw`\b(?:warm\w*|cached|(?:with|mit) (?:a |einem )?cache(?! ${OFF}))\b`,
+      String.raw`\b(?:warm\w*|cached|(?:with|mit) (?:a |einem )?${CACHE}(?!(?: \w+){0,1} ${OFF}\b))\b`,
     ),
     cold: new RegExp(
-      String.raw`\b(?:cold|uncached|kalt\w*|(?:without|ohne|no|kein\w*) (?:a |einen? )?cache|empty cache|leer\w* cache|cache ${OFF}|${OFF} cache)\b`,
+      String.raw`\b(?:cold|uncached|kalt\w*|${OFF}(?: \w+){0,${OFF_GAP}} ${CACHE}|${CACHE}(?: \w+){0,${OFF_GAP}} ${OFF})\b`,
     ),
   },
   // What the number was measured on: a benchmark run, not the live site
@@ -45,13 +57,39 @@ export type NamedConditions = { [K in ConditionKey]?: string[] };
 
 const KEYS = Object.keys(CONDITIONS) as ConditionKey[];
 
+/**
+ * The versions bound to each role: the version words right before a role noun,
+ * back to the previous role noun or a break word. "An old server with a new
+ * client" and "old and new clients" bind each version to its own role.
+ */
+function roleVersions(words: readonly string[]) {
+  const found: Record<'client' | 'server', Set<string>> = {
+    client: new Set(),
+    server: new Set(),
+  };
+  words.forEach((noun, index) => {
+    const role = ROLE_NOUN.exec(noun)?.[1] as 'client' | 'server' | undefined;
+    if (!role) return;
+    for (let at = index - 1; at >= Math.max(0, index - ROLE_WINDOW); at--) {
+      if (ROLE_NOUN.test(words[at]) || ROLE_BREAKS.has(words[at])) break;
+      for (const [value, cues] of Object.entries(CONDITIONS[role]))
+        if (cues.test(words[at])) found[role].add(value);
+    }
+  });
+  return found;
+}
+
 /** The condition values a normalized text names; "warm and cold" names both. */
 export function namedConditions(text: string) {
   const found: NamedConditions = {};
+  const roles = roleVersions(text.split(' '));
   for (const key of KEYS) {
-    const values = Object.entries(CONDITIONS[key])
-      .filter(([, cues]) => cues.test(text))
-      .map(([value]) => value);
+    const values =
+      key === 'client' || key === 'server'
+        ? Object.keys(CONDITIONS[key]).filter((value) => roles[key].has(value))
+        : Object.entries(CONDITIONS[key])
+            .filter(([, cues]) => cues.test(text))
+            .map(([value]) => value);
     if (values.length) found[key] = values;
   }
   return found;

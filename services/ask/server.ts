@@ -31,6 +31,10 @@ import {
 } from './health.ts';
 import { modelRuntime } from './llama.ts';
 import { graniteLocal, localPorts, LOOPBACK } from './local-profile.ts';
+import {
+  parseSelectorTimeout,
+  RELEASE_SELECTOR_TIMEOUT_MS,
+} from './selector-timeout.ts';
 import { connectRanker, parseRankerUrl, rankerMode } from './ranker-url.ts';
 import {
   MODEL,
@@ -56,9 +60,8 @@ const LOCAL_ORIGINS = [localPorts.en, localPorts.de].map(
 );
 const MAX_BYTES = 8 * 1024;
 const MINUTE = 60_000;
-const UPSTREAM_TIMEOUT = 6_000;
+const UPSTREAM_TIMEOUT = RELEASE_SELECTOR_TIMEOUT_MS;
 const SUMMARY_TIMEOUT = 8_000;
-const EXPERIMENTAL_SELECTOR_TIMEOUT_MS = 8_000;
 const SELECTOR_SETTLE_MS = 350;
 const SETTLE_DEADLINE_DIVISOR = 4;
 const INFERENCE_LIMIT = 60;
@@ -661,18 +664,7 @@ export function createGateway({
   return server;
 }
 
-/**
- * The selector deadline the gateway accepts: unset (its default), the reviewed
- * 6,000 ms, or the experimental 8,000 ms. A release attests exactly 6,000 ms
- * separately, in its receipt.
- */
-export function parseSelectorTimeout(value: string | undefined) {
-  if (!value) return undefined;
-  const allowed = [UPSTREAM_TIMEOUT, EXPERIMENTAL_SELECTOR_TIMEOUT_MS];
-  if (!allowed.map(String).includes(value))
-    throw new Error('ASK_SELECTOR_TIMEOUT_MS must be 6000 or 8000');
-  return Number(value);
-}
+export { parseSelectorTimeout };
 
 if (import.meta.main) {
   const { ASK_ORIGIN } = process.env;

@@ -42,6 +42,39 @@ describe('namedConditions', () => {
     ['in production', { environment: ['production'] }],
     ['on the live system', { environment: ['production'] }],
     ['im Produktivbetrieb', { environment: ['production'] }],
+    // Cache paraphrases
+    ['with caching disabled', { cache: ['cold'] }],
+    ['without caching', { cache: ['cold'] }],
+    ['with the cache turned off', { cache: ['cold'] }],
+    ['ohne Caching', { cache: ['cold'] }],
+    ['Caching deaktiviert', { cache: ['cold'] }],
+    ['bei deaktiviertem Caching', { cache: ['cold'] }],
+    ['with caching', { cache: ['warm'] }],
+    ['with cache', { cache: ['warm'] }],
+    ['mit Caching', { cache: ['warm'] }],
+    // Versions bind to their own role, whatever the order
+    ['an old server with a new client', { client: ['new'], server: ['old'] }],
+    [
+      'der alte Server mit dem neuen Client',
+      { client: ['new'], server: ['old'] },
+    ],
+    [
+      'old and new Tutto clients against an old server',
+      { client: ['new', 'old'], server: ['old'] },
+    ],
+    [
+      'alte und neue Tutto-Clients gegen einen alten Server',
+      { client: ['new', 'old'], server: ['old'] },
+    ],
+    [
+      'an old client against a new server',
+      { client: ['old'], server: ['new'] },
+    ],
+    ['the new client', { client: ['new'] }],
+    // A break word or a distant version never binds to the noun
+    ['the new tests pass against an old server', { server: ['old'] }],
+    ['a new, very very long way to the server', {}],
+    ['an old server, the client', { server: ['old'] }],
     ['how many tests passed', {}],
     ['the client talks to the server', {}],
     ['it can play live music', {}],

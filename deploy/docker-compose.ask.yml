@@ -44,6 +44,41 @@ services:
     cap_drop:
       - ALL
 
+  # Release evaluation, one-off: `run --rm --no-deps ask-eval` against a running
+  # stack. The image has no tests, so the checkout is mounted read-only; the
+  # report goes to a dedicated writable bind (ASK_EVAL_RESULTS_DIR, default
+  # ./eval-results next to this file) that only this service can write. It
+  # shares the gateway's network namespace to reach the model and the ranker.
+  ask-eval:
+    profiles: [eval]
+    build:
+      context: ..
+      dockerfile: services/ask/Dockerfile
+    network_mode: service:ollama
+    working_dir: /repo
+    entrypoint: [node, tests/ask/evaluate.ts]
+    command:
+      - --release
+      - --health-url
+      - http://127.0.0.1:4513/api/ask/health
+      - --report
+      - /results/release.json
+    environment:
+      ASK_MODEL_RUNTIME: ollama
+      ASK_SELECTOR_TIMEOUT_MS: ${ASK_SELECTOR_TIMEOUT_MS:-6000}
+      ASK_RANKER_URL: ${ASK_RANKER_URL:-http://ask-ranker:4515}
+    read_only: true
+    cap_drop:
+      - ALL
+    volumes:
+      - type: bind
+        source: ..
+        target: /repo
+        read_only: true
+      - type: bind
+        source: ${ASK_EVAL_RESULTS_DIR:-./eval-results}
+        target: /results
+
   # Optional Granite ranker. Not started without `--profile ranker`, so CI and
   # the plain smoke stack need no model weights. The weights directory on this
   # host is mounted read-only; nothing is baked into the image or downloaded.

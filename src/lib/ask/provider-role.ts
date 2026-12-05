@@ -1,4 +1,8 @@
 import { facts, normalize } from './catalog.ts';
+import {
+  eventFunctionWords,
+  supportedVocabulary,
+} from './requested-attribute.ts';
 import { technologiesNamed } from './technology-lexicon.ts';
 
 /**
@@ -41,11 +45,41 @@ const NOT_PROVIDERS = new Set(
   (
     'anbieter lieferant genre genres speedtest speedtests frontend backend ' +
     'datenbank datenbanken dienst service engine api messung messungen ' +
-    'timo spotify'
+    'timo'
   ).split(' '),
 );
 /** A capitalised word, with the dots and plus signs of names like Last.fm. */
 const CAPITALISED = /\p{Lu}[\p{L}\p{N}]*(?:[.+#][\p{L}\p{N}]+)*/gu;
+
+/** Lowercase words a provider question carries besides the names it asks about. */
+const PROVIDER_FUNCTION_WORDS = new Set([
+  ...eventFunctionWords,
+  ...(
+    'both beide beides sowohl auch either provide provides provided providing ' +
+    'provider providers supply supplies supplier liefert liefern lieferant ' +
+    'stellt bereit bereitgestellt anbieter genre genres speedtest speedtests ' +
+    'geschwindigkeitstest messung messungen test tests speed front back end ' +
+    'frontend backend database databases datenbank datenbanken dienst service ' +
+    'engine api use used uses does did ist sind'
+  ).split(' '),
+]);
+
+/** Every word any reviewed fact states; a name outside it is unrecorded. */
+const catalogWords = new Set(supportedVocabulary(facts.map(({ id }) => id)));
+
+/**
+ * The names the reviewed answers capitalise inside a sentence ("Last.fm",
+ * "Spotify Connect"), as normalised phrases: a question may write them in
+ * lowercase.
+ */
+const catalogNames = new Set(
+  facts.flatMap(({ answer }) =>
+    answer.en
+      .split(/(?<=[.!?])\s+/)
+      .flatMap((sentence) => [...sentence.matchAll(CAPITALISED)].slice(1))
+      .map(({ 0: name }) => normalize(name)),
+  ),
+);
 
 /** The names a question puts forward as providers, as normalised phrases. */
 function candidates(question: string) {
@@ -70,9 +104,28 @@ function candidates(question: string) {
     end = index + word.length;
   }
   flush();
-  // "SpotifyTracker's" is a possessive subject, never the provider asked for.
-  return [...names].filter(
+  // The same names in lowercase, and words no fact has ever stated ("discogs").
+  const terms = ` ${normalize(question)} `;
+  for (const name of catalogNames)
+    if (terms.includes(` ${name} `) && !NOT_PROVIDERS.has(name))
+      names.add(name);
+  for (const word of terms.trim().split(' '))
+    if (
+      word.length > 1 &&
+      !catalogWords.has(word) &&
+      !PROVIDER_FUNCTION_WORDS.has(word)
+    )
+      names.add(word);
+  // "SpotifyTracker's" is a possessive subject, never the provider asked for;
+  // a name inside a longer one ("Spotify" in "Spotify Connect") is its part.
+  const all = [...names].filter(
     (name) => !name.split(' ').every((word) => NOT_PROVIDERS.has(word)),
+  );
+  return all.filter(
+    (name) =>
+      !all.some(
+        (other) => other !== name && ` ${other} `.includes(` ${name} `),
+      ),
   );
 }
 
@@ -104,14 +157,16 @@ export function namesUnboundProvider(question: string, ids: readonly string[]) {
       .flatMap((fact) => [fact.answer.en, fact.answer.de])
       .map((answer) => normalize(answer).split(' ')[0]),
   );
+  // Every provider must be recorded in every requested role.
   return candidates(question).some(
     (name) =>
       !subjects.has(name) &&
-      !cited.some(
-        ({ clause, facet }) =>
-          ` ${clause} `.includes(` ${name} `) &&
-          roles.some(
-            ({ recorded }) => recorded.test(clause) || recorded.test(facet),
+      roles.some(
+        ({ recorded }) =>
+          !cited.some(
+            ({ clause, facet }) =>
+              ` ${clause} `.includes(` ${name} `) &&
+              (recorded.test(clause) || recorded.test(facet)),
           ),
       ),
   );

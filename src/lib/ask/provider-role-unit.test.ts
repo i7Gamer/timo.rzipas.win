@@ -20,6 +20,25 @@ describe('namesUnboundProvider', () => {
     ['Does Discogs provide anything?', ['spotify-enrichment'], false],
     ['Does Timo provide the genres?', ['spotify-enrichment'], false],
     ['Is React the speed test provider?', ['unknown-id'], true],
+    [
+      'Is Spotify the genre provider for SpotifyTracker?',
+      ['spotify-enrichment'],
+      true,
+    ],
+    ['Is spotify connect the genre provider?', ['spotify-enrichment'], true],
+    ['Is discogs the genre provider?', ['spotify-enrichment'], true],
+    ['is last.fm the genre provider?', ['spotify-enrichment'], false],
+    [
+      'Does React provide both the frontend and the backend?',
+      ['myspeed-stack'],
+      true,
+    ],
+    [
+      'Does React provide the frontend and Express the backend?',
+      ['myspeed-stack'],
+      true,
+    ],
+    ['Does Express provide the backend?', ['myspeed-stack'], false],
   ])('"%s" with %j -> %s', (question, ids, expected) => {
     expect(namesUnboundProvider(question, ids)).toBe(expected);
   });

@@ -179,6 +179,10 @@ const STACK_QUESTION = new Set(
     'benötigt braucht enthält läuft laeuft'
   ).split(' '),
 );
+/** The words after a lowercase name that open its place in a stack ("rust in its stack"). */
+const STACK_SLOT_OPENING = new Set('in im part teil of von'.split(' '));
+/** The words that name a stack. */
+const STACK_NOUNS = new Set('stack techstack'.split(' '));
 /** How many words on either side of a name can carry its usage context. */
 const USAGE_WINDOW = 4;
 /** The words after a name that mark it as a technology ("Go code", "Rust-Projekte"). */
@@ -255,6 +259,13 @@ function inTechnologyContext(
     ) ||
     left.some((word) => USAGE_BEFORE.has(word)) ||
     right.some((word) => CONTEXT_AFTER.has(word) || USAGE_AFTER.has(word))
+  )
+    return true;
+  // "have rust in its stack", "is rust part of the stack", "rust im Stack".
+  if (
+    lowercase &&
+    STACK_SLOT_OPENING.has(right[0] ?? '') &&
+    right.some((word) => STACK_NOUNS.has(word))
   )
     return true;
   const joiner = LIST_JOINER.exec(before);

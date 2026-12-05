@@ -223,6 +223,40 @@ const CONDITION_NEGATIVES = [
     'tutto-online-compatibility',
     'Wie viele Tutto-Integrationstests bestanden mit dem neuen Client gegen den alten Server und mit dem alten Client gegen den neuen Server?',
   ],
+  // Cache paraphrases that switch the cache off
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with caching disabled?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark without caching?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark ohne Caching?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark bei Caching deaktiviert?',
+  ],
+  // Old and new clients, or the reverse direction, in either phrasing
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed with old and new clients against an old server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden mit alten und neuen Clients gegen einen alten Server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed with a new server and an old client?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden mit dem neuen Server und dem alten Client?',
+  ],
 ] as const;
 
 /** Compound counts of which only one metric is recorded. */
@@ -394,6 +428,22 @@ const BOUND = [
   [
     'spotify-compare-performance',
     'How much faster is the SpotifyTracker compare benchmark with a warm cache in the offline benchmark?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with caching?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark mit Caching?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed with an old server and a new client?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden mit dem alten Server und dem neuen Client?',
   ],
 ] as const;
 

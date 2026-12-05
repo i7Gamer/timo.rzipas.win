@@ -15,7 +15,9 @@
 // Suites: --original --paraphrases --routing --misses --answers (default: all
 // built-in suites). --questions <file> appends a reviewed question set,
 // --report <file> writes the rows as JSON, --rank-port <port> picks the ranker,
-// --baseline ignores approved-answers.json.
+// --baseline ignores approved-answers.json, --health-url <url> refuses a gateway whose
+// /health reports another commit or model alias. The report records the commit,
+// model alias and selector deadline (ASK_SELECTOR_TIMEOUT_MS, as the gateway reads it).
 //
 // Release: --release runs exactly the pinned suites (dev-questions, held-out,
 // original, paraphrases; see release-suites.ts) through the gateway in one run
@@ -27,6 +29,7 @@ import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { execFileSync } from 'node:child_process';
 import { basename, extname } from 'node:path';
 import type { Locale } from '../../src/i18n';
 import {
@@ -38,6 +41,7 @@ import {
 import { assertRoutingExpectations } from '../../src/lib/ask/routing-gate.ts';
 import { corpusVersion } from '../../src/lib/ask/version.ts';
 import { parseRankerUrl } from '../../services/ask/ranker-url.ts';
+import { effectiveSelectorTimeout } from '../../services/ask/selector-timeout.ts';
 import {
   graniteLocal,
   localPorts,
@@ -53,6 +57,11 @@ import {
   approvedAnswers,
   approvedExpectation,
 } from './approved-expectations.ts';
+import {
+  healthMismatches,
+  releaseRunProblems,
+  runIdentity,
+} from './run-identity.ts';
 import { missReason, missReasonCounts } from './miss-reason.ts';
 import {
   DEV_QUESTIONS_FILE,
@@ -129,6 +138,40 @@ if (release) {
   const problems = releaseSuiteProblems(RELEASE_SUITES);
   if (problems.length)
     throw new Error('release suites are inconsistent: ' + problems.join('; '));
+}
+// The deadline and build this run is measured under, shared with the gateway.
+const selectorTimeout = effectiveSelectorTimeout(
+  process.env.ASK_SELECTOR_TIMEOUT_MS,
+);
+const identity = runIdentity({
+  env: process.env,
+  gitHead: () => {
+    try {
+      return execFileSync('git', ['rev-parse', 'HEAD'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch {
+      return undefined;
+    }
+  },
+  modelAlias: model?.MODEL ?? 'none',
+  selectorTimeoutMs: selectorTimeout,
+});
+if (release) {
+  const problems = releaseRunProblems(identity);
+  if (problems.length) throw new Error(problems.join('; '));
+}
+const healthUrl = valueOf('--health-url');
+if (healthUrl) {
+  const mismatches = healthMismatches(
+    identity,
+    await fetch(healthUrl, { signal: AbortSignal.timeout(LEXICAL_TIMEOUT_MS) })
+      .then((response) => response.json())
+      .catch(() => null),
+  );
+  if (mismatches.length)
+    throw new Error('--health-url: ' + mismatches.join('; '));
 }
 const baseline = has('--baseline');
 const reportPath = valueOf('--report');
@@ -240,6 +283,7 @@ async function runGateway(
   const { createGateway, selectWithOllama } = model!;
   const server = createGateway({
     rank: rankWithGranite,
+    selectorTimeout,
     select: (...args) => {
       selectorEvidenceIds = args[2].map(({ id }) => id);
       return selectWithOllama(...args);
@@ -458,6 +502,7 @@ if (reportPath)
       {
         mode,
         release,
+        ...identity,
         certified: report.certified,
         corpusVersion,
         failures: report.failures,

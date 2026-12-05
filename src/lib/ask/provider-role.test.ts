@@ -103,6 +103,26 @@ describe('provider role binding through the gateway', () => {
     [STACK, 'de', 'Ist React der Speedtest-Anbieter von MySpeed?'],
     [STACK, 'de', 'Liefert React die Speedtests von MySpeed?'],
     [STACK, 'en', 'Does Vue provide the frontend of MySpeed?'],
+    [ENRICHMENT, 'en', 'Is Spotify the genre provider for SpotifyTracker?'],
+    [ENRICHMENT, 'de', 'Ist Spotify der Genre-Anbieter von SpotifyTracker?'],
+    [ENRICHMENT, 'en', 'Is discogs the genre provider for SpotifyTracker?'],
+    [ENRICHMENT, 'de', 'Liefert discogs die Genres von SpotifyTracker?'],
+    [
+      ENRICHMENT,
+      'en',
+      'Does spotify connect provide the genres in SpotifyTracker?',
+    ],
+    [
+      STACK,
+      'en',
+      'Does React provide both the frontend and the backend of MySpeed?',
+    ],
+    [
+      STACK,
+      'de',
+      'Liefert React sowohl das Frontend als auch das Backend von MySpeed?',
+    ],
+    [STACK, 'en', 'does react provide the speed test of MySpeed?'],
   ] as const)(
     '%s %s: "%s" is partial and keeps the fact as context',
     async (id, locale, question) => {
@@ -120,6 +140,8 @@ describe('provider role binding through the gateway', () => {
     [TARGETS, 'en', 'Is iperf3 a speed test provider in MySpeed?'],
     [TARGETS, 'de', 'Ist iperf3 ein Speedtest-Anbieter in MySpeed?'],
     [STACK, 'en', 'Does React provide the frontend of MySpeed?'],
+    [ENRICHMENT, 'en', 'is last.fm the genre provider for spotifytracker?'],
+    [STACK, 'en', 'Does Express provide the backend of MySpeed?'],
     [STACK, 'de', 'Liefert React das Frontend von MySpeed?'],
   ] as const)('%s %s: "%s" stays answered', async (id, locale, question) => {
     const { status, body } = await ask1(id, locale, question);

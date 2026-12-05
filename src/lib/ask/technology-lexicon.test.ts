@@ -178,3 +178,23 @@ describe('round 20 lexicon edges', () => {
     },
   );
 });
+
+describe('lowercase technologies in a stack slot', () => {
+  it.each([
+    ['Does SpotifyTracker have rust in its stack?', ['Rust']],
+    ['Is rust part of the stack?', ['Rust']],
+    ['Hat SpotifyTracker rust im Stack?', ['Rust']],
+    ['Does the project use go in its tech stack?', ['Go']],
+  ])('"%s" names %j', (question, expected) => {
+    expect(names(question)).toEqual(expected);
+  });
+
+  it.each([
+    'Is there rust on the old car?',
+    'Does the stack of rust bother him?',
+    'Did the rust stack up in the garage?',
+    'Hat das Auto rust im Garten?',
+  ])('ordinary prose "%s" names nothing', (question) => {
+    expect(names(question)).toEqual([]);
+  });
+});

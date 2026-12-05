@@ -118,7 +118,13 @@ const languageMention = new RegExp(
 );
 
 type LanguageKind = Locale | 'other';
-type LanguageMention = { start: number; end: number; kind: LanguageKind };
+type LanguageMention = {
+  start: number;
+  end: number;
+  kind: LanguageKind;
+  /** The language a translation request asks for, not the one it starts from. */
+  destination?: true;
+};
 const mentionsOf = (text: string): LanguageMention[] =>
   [...text.matchAll(languageMention)].map((match) => ({
     start: match.index,
@@ -163,23 +169,32 @@ const editionSlots = (text: string, everything = false): LanguageMention[] => {
       group.push(mention);
     else groups.push([mention]);
   }
-  return groups
-    .filter((group) => {
-      if (everything) return true;
-      const before = text.slice(0, group[0].start);
-      const after = text.slice(group.at(-1)!.end);
-      return (
-        slotBefore.test(before) ||
-        slotAfter.test(after) ||
-        (TRANSLATION.test(text) &&
-          (translatedInto.test(before) || translationOf.test(after)))
-      );
-    })
-    .flat();
+  const translating = TRANSLATION.test(text);
+  return groups.flatMap((group) => {
+    const before = text.slice(0, group[0].start);
+    const after = text.slice(group.at(-1)!.end);
+    const destination =
+      translating && (translatedInto.test(before) || translationOf.test(after));
+    const slot =
+      everything ||
+      destination ||
+      slotBefore.test(before) ||
+      slotAfter.test(after);
+    return slot
+      ? group.map((mention) =>
+          destination ? { ...mention, destination: true as const } : mention,
+        )
+      : [];
+  });
 };
+/** The named editions in order of mention; a translation's destination first. */
 const editionOrder = (slots: readonly LanguageMention[]): Locale[] => {
   const seen: Locale[] = [];
-  for (const { kind } of slots)
+  const ordered = [
+    ...slots.filter(({ destination }) => destination),
+    ...slots.filter(({ destination }) => !destination),
+  ];
+  for (const { kind } of ordered)
     if (kind !== 'other' && !seen.includes(kind)) seen.push(kind);
   return seen;
 };
@@ -219,15 +234,22 @@ const FRAGMENT_FILLER_WORD =
 /** The extra words of a polite or pronominal follow-up ("Can I get it in German?"). */
 const FOLLOW_UP_FILLER_WORD =
   /^(?:can|could|may|might|would|do|i|me|we|you|get|have|it|that|this|as|a|an|also|too|still|instead|actually|just|kann|kannst|koennte|koennten|darf|ich|mir|du|sie|haben|hast|bekommen|ihn|es|diesen|diese|dieses|als|ein|eine|einen|auch|doch|stattdessen|noch|eigentlich|vielleicht|moechte|haette|wuerde|zu|send|give|copy|mail|email|forward|share|provide|schick\w*|send\w*|geb\w*|gib\w*|kopie|exemplar|zukommen|lassen)$/;
+/** The words of a translation request itself: "translate it into", "ins … uebersetzen". */
+const TRANSLATION_WORD = /^(?:translat\w*|uebersetz\w*|into|to|ins|nach)$/;
 /** True when every word of the text is edition-fragment filler. */
-const onlyFragmentFiller = (text: string, polite = false) =>
+const onlyFragmentFiller = (
+  text: string,
+  polite = false,
+  translation = false,
+) =>
   text
     .split(/\s+/)
     .filter(Boolean)
     .every(
       (word) =>
         FRAGMENT_FILLER_WORD.test(word) ||
-        (polite && FOLLOW_UP_FILLER_WORD.test(word)),
+        (polite && FOLLOW_UP_FILLER_WORD.test(word)) ||
+        (translation && TRANSLATION_WORD.test(word)),
     );
 /** Sentences are separate requests: "Send me the CV. What does Timo do?" */
 const sentenceBreak = /(?<=[.!?])\s+(?=\p{L})/u;
@@ -363,7 +385,7 @@ export function editionFollowUp(
   const named = editionOrder(slots);
   const unavailable = hasOther(slots);
   if (!named.length && !unavailable) return null;
-  if (!onlyFragmentFiller(rest, true)) return null;
+  if (!onlyFragmentFiller(rest, true, TRANSLATION.test(text))) return null;
   const first = named.length ? named : [pageLocale];
   return {
     documents: [...first, ...ALL_FILES.filter((file) => !first.includes(file))],
