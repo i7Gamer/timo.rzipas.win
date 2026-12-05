@@ -1,0 +1,174 @@
+# Loopback-only smoke stack. The ordinary website image defaults to Ask off.
+services:
+  website:
+    build:
+      context: ..
+      args:
+        ASK_WORK: local
+    ports:
+      - '127.0.0.1:18093:80'
+    volumes:
+      - ./ask-proxy.conf:/etc/nginx/snippets/ask-proxy.conf:ro
+    networks:
+      - edge
+      - inference
+
+  ask:
+    build:
+      context: ..
+      dockerfile: services/ask/Dockerfile
+    depends_on:
+      ollama:
+        condition: service_healthy
+        restart: true
+      # Only when the `ranker` profile (or the public example) starts it: the
+      # gateway's startup corpus probe then finds the model loaded.
+      ask-ranker:
+        condition: service_healthy
+        required: false
+    network_mode: service:ollama
+    environment:
+      ASK_ORIGIN: http://127.0.0.1:18093
+      # This stack ships its own Ollama; llama-server is the gateway default.
+      ASK_MODEL_RUNTIME: ollama
+      ASK_SUMMARIES: 'off'
+      ASK_WARMUP: ${ASK_WARMUP:-on}
+      ASK_KEEP_MODEL_WARM: ${ASK_KEEP_MODEL_WARM:-on}
+      ASK_SELECTOR_TIMEOUT_MS: ${ASK_SELECTOR_TIMEOUT_MS:-6000}
+      ASK_TIMINGS: ${ASK_TIMINGS:-off}
+      ASK_OLLAMA_THREADS: ${ASK_OLLAMA_THREADS:-4}
+      # Empty: no ranker (the CI smoke path). With the `ranker` profile, set
+      # ASK_RANKER_URL=http://ask-ranker:4515; the gateway checks its corpus.
+      ASK_RANKER_URL: ${ASK_RANKER_URL:-}
+    read_only: true
+    cap_drop:
+      - ALL
+
+  # Release evaluation, one-off: `run --rm --no-deps ask-eval` against a running
+  # stack. Its image is built from `tests/ask/eval-manifest.ts export` of one
+  # commit (ASK_EVAL_CONTEXT, see "Manual release checklist" in
+  # services/ask/README.md); the build refuses a context that differs from the
+  # manifest. It is stamped with the same GIT_REVISION as the gateway, so the score is for
+  # that revision, not for a bind-mounted checkout. It must test the layout it
+  # runs in: this one shares the packaged Ollama's network namespace; the
+  # remote and public layouts override its runtime, network and health URL.
+  # The report goes to a dedicated writable bind (ASK_EVAL_RESULTS_DIR, default
+  # ./eval-results next to this file) that only this service can write.
+  ask-eval:
+    profiles: [eval]
+    build:
+      context: ${ASK_EVAL_CONTEXT:-./eval-context}
+      dockerfile: services/ask/Dockerfile.eval
+      args:
+        GIT_REVISION: ${GIT_REVISION:-}
+    network_mode: service:ollama
+    command:
+      - --release
+      - --profile
+      - container
+      - --health-url
+      - http://127.0.0.1:4513/api/ask/health
+      - --report
+      - /results/release.json
+    environment:
+      ASK_MODEL_RUNTIME: ollama
+      ASK_SELECTOR_TIMEOUT_MS: ${ASK_SELECTOR_TIMEOUT_MS:-6000}
+      ASK_RANKER_URL: ${ASK_RANKER_URL:-http://ask-ranker:4515}
+    read_only: true
+    cap_drop:
+      - ALL
+    volumes:
+      - type: bind
+        source: ${ASK_EVAL_RESULTS_DIR:-./eval-results}
+        target: /results
+
+  # Optional Granite ranker. Not started without `--profile ranker`, so CI and
+  # the plain smoke stack need no model weights. The weights directory on this
+  # host is mounted read-only; nothing is baked into the image or downloaded.
+  # It sits on the internal `inference` network only and publishes no port.
+  ask-ranker:
+    profiles: [ranker]
+    build:
+      context: ..
+      dockerfile: services/ask/Dockerfile.ranker
+    volumes:
+      - type: bind
+        source: ${ASK_GRANITE_DIR:-/srv/ask/granite}
+        target: /models/granite
+        read_only: true
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+    # The worker listens only after the model is loaded, so /health answering
+    # means ready. start_period covers the cold load; failures within it do not
+    # count.
+    healthcheck:
+      test:
+        [
+          CMD,
+          python,
+          -c,
+          "import urllib.request as u; u.urlopen('http://127.0.0.1:4515/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 6
+    networks:
+      - inference
+
+  ollama:
+    image: &ollama-image ollama/ollama:0.40.16@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
+    environment: &ollama-environment
+      OLLAMA_HOST: 127.0.0.1:11435
+      OLLAMA_NO_CLOUD: '1'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      OLLAMA_NUM_PARALLEL: '1'
+      OLLAMA_MAX_QUEUE: '1'
+      OLLAMA_NOPRUNE: '1'
+      OLLAMA_DEBUG_LOG_REQUESTS: 'false'
+    volumes:
+      - model-store:/root/.ollama
+    healthcheck:
+      test: [CMD, ollama, list]
+      interval: 5s
+      timeout: 2s
+      retries: 6
+    networks:
+      - inference
+
+  model-setup:
+    profiles: [setup]
+    image: *ollama-image
+    environment: *ollama-environment
+    volumes:
+      - model-store:/root/.ollama
+    # Seed the model volume in a one-off container with outbound access.
+    entrypoint: ['/bin/sh', '-ec']
+    command:
+      - |
+        ollama serve &
+        server=$$!
+        trap 'kill "$$server"' EXIT
+        ready=0
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+          if ollama list >/dev/null 2>&1; then
+            ready=1
+            break
+          fi
+          sleep 1
+        done
+        test "$$ready" = 1
+        ollama pull qwen3:1.7b
+    networks:
+      - edge
+
+networks:
+  edge: {}
+  inference:
+    internal: true
+
+volumes:
+  model-store: {}

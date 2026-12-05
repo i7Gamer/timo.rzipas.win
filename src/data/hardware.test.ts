@@ -3,7 +3,12 @@ import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { LOCALES, t, ui } from '../i18n';
-import { MACHINES, RAM_TOTAL, STORAGE_TOTAL } from './hardware';
+import {
+  MACHINES,
+  RAM_TOTAL,
+  STORAGE_TOTAL,
+  WORKSTATION_RAM,
+} from './hardware';
 import { SERVICES } from './services';
 
 const SRC_DIR = join(import.meta.dirname, '..');
@@ -125,5 +130,24 @@ describe('RAM_TOTAL', () => {
 
   it('is the only place the figure is written down', () => {
     expect(filesQuoting(RAM_TOTAL)).toEqual([]);
+  });
+});
+
+describe('WORKSTATION_RAM', () => {
+  const workstation = MACHINES.find((machine) => machine.id === 'workstation');
+  const specValue = (labelKey: string) =>
+    workstation?.specs.find((spec) => spec.labelKey === labelKey)?.value;
+
+  it('is a plain memory figure', () => {
+    expect(WORKSTATION_RAM).toMatch(/^\d+ GB DDR5$/);
+  });
+
+  it('is what the workstation spec sheet quotes', () => {
+    expect(specValue('homelab.hw.ram')).toBe(WORKSTATION_RAM);
+  });
+
+  it('is the system memory, not the GPU memory', () => {
+    const [ramFigure] = WORKSTATION_RAM.split(' DDR');
+    expect(specValue('homelab.hw.gpu')).not.toContain(ramFigure);
   });
 });

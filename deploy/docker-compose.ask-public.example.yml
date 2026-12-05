@@ -1,0 +1,65 @@
+# OPT-IN example for a public HTTPS site with a private model host. Copy it,
+# replace the placeholders, and layer it over the loopback smoke profile:
+#   docker compose -f deploy/docker-compose.ask.yml \
+#     -f deploy/docker-compose.ask-remote.yml \
+#     -f deploy/docker-compose.ask-public.example.yml up --build -d
+# docker-compose.ask.yml stays the loopback smoke profile; this file never
+# replaces it. Every name below is a placeholder (RFC 5737 / RFC 2606).
+#
+# The revision label is org.opencontainers.image.revision from the built
+# image (docker image inspect by image ID), never from a container label. Both
+# Dockerfiles write the build arg below to that label. Set GIT_REVISION to the
+# full commit SHA you built from, in the same shell as `up --build`; a missing
+# value fails the config on purpose. Image tags stay unpinned.
+services:
+  website:
+    build:
+      args:
+        ASK_WORK: local
+        PUBLIC_BUILD_SHA: ${GIT_REVISION:?set GIT_REVISION}
+    ports:
+      !override # Terminate TLS in your own reverse proxy and forward to this port.
+      - '127.0.0.1:8080:80'
+    volumes:
+      # Behind your own TLS proxy, copy deploy/ask-real-ip.example.conf to
+      # deploy/ask-real-ip.conf and replace the proxy address, so each visitor
+      # (not the proxy) gets a quota bucket.
+      - ./ask-real-ip.conf:/etc/nginx/snippets/ask-real-ip.conf:ro
+
+  ask:
+    build:
+      args:
+        GIT_REVISION: ${GIT_REVISION:?set GIT_REVISION}
+    environment:
+      # Only behind a proxy that OVERWRITES X-Forwarded-For with the client
+      # address (proxy_set_header X-Forwarded-For $remote_addr;), never appends.
+      ASK_TRUST_PROXY: 'on'
+      # The public site origin the gateway accepts requests from.
+      ASK_ORIGIN: https://ask.example.org
+      ASK_MODEL_RUNTIME: llama-server
+      # Private model host on a documentation-range address; never a real LAN IP
+      # in a public repository. Open only this port to the gateway.
+      ASK_LLAMA_URL: http://192.0.2.50:8091
+      ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:?set the reviewed alias}
+      # The Granite ranker service below (internal network, no published port).
+      # If it is down or serves another catalogue, the gateway runs without it.
+      ASK_RANKER_URL: http://ask-ranker:4515
+
+  # The release evaluator for this layout: the same revision, runtime, model
+  # host and alias as `ask` above (placeholders, as there).
+  ask-eval:
+    build:
+      args:
+        GIT_REVISION: ${GIT_REVISION:?set GIT_REVISION}
+    environment:
+      ASK_MODEL_RUNTIME: llama-server
+      ASK_LLAMA_URL: http://192.0.2.50:8091
+      ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:?set the reviewed alias}
+      ASK_RANKER_URL: http://ask-ranker:4515
+
+  # Always started here (the base file keeps it behind the `ranker` profile).
+  # Set ASK_GRANITE_DIR to the host directory holding the three pinned weight
+  # files; it is mounted read-only. See "Granite ranker service" in
+  # services/ask/README.md.
+  ask-ranker:
+    profiles: !override []

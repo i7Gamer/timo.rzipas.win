@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "qwen3-1.7b",
+  "backend": "llama-server",
+  "ggufFile": "models/qwen3-1.7b.gguf",
+  "ggufSha256": "3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6",
+  "alias": "qwen3-1.7b@sha256-3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6",
+  "template": "qwen3-1.7b-ollama.jinja",
+  "templateSha256": "e265dbe5e1420cdf06dc56a3439cf8e1c8e494a82ada910b38a6fa0eef7d7952",
+  "contextTokens": 2048,
+  "parallelSlots": 1,
+  "gpuLayers": 99,
+  "priority": "High"
+}
