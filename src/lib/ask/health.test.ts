@@ -14,7 +14,17 @@ import { corpusVersion } from './version.ts';
 const SHA = 'a'.repeat(40);
 const HTTP_OK = 200;
 const HTTP_NOT_ALLOWED = 405;
-const HEALTH_KEYS = ['corpusVersion', 'gitSha', 'modelAlias', 'modelRuntime'];
+const HEALTH_KEYS = [
+  'corpusVersion',
+  'gitSha',
+  'modelAlias',
+  'modelRuntime',
+  'profile',
+  'ranker',
+  'selectorTimeoutMs',
+];
+const RELEASE_MS = 6000;
+const EXPERIMENT_MS = 8000;
 
 describe('gitShaFromEnv', () => {
   it('reads the build SHA from ASK_GIT_SHA', () => {
@@ -32,11 +42,14 @@ describe('gitShaFromEnv', () => {
 });
 
 describe('healthBody', () => {
-  it('has exactly the four public fields', () => {
+  it('has exactly the public fields', () => {
     const body = healthBody({
       gitSha: SHA,
       modelRuntime: 'llama-server',
       modelAlias: 'gemma4-e4b@sha256-x',
+      selectorTimeoutMs: RELEASE_MS,
+      profile: 'container',
+      ranker: 'service',
     });
     expect(Object.keys(body).sort()).toEqual(HEALTH_KEYS);
     expect(body).toEqual({
@@ -44,6 +57,9 @@ describe('healthBody', () => {
       corpusVersion,
       modelRuntime: 'llama-server',
       modelAlias: 'gemma4-e4b@sha256-x',
+      selectorTimeoutMs: RELEASE_MS,
+      profile: 'container',
+      ranker: 'service',
     });
   });
 });
@@ -72,7 +88,47 @@ describe('GET /api/ask/health on the gateway', () => {
     const body = (await response.json()) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(HEALTH_KEYS);
     expect(body.corpusVersion).toBe(corpusVersion);
-    expect(JSON.stringify(body)).not.toMatch(/https?:|key|token|:\d{2,5}/i);
+    expect(JSON.stringify(body)).not.toMatch(/https?:|key|token|\w:\d{2,5}/i);
+  });
+
+  it('reports the effective deadline, the profile and the ranker state', async () => {
+    const body = (await (
+      await fetch((await base()) + HEALTH_PATH)
+    ).json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      selectorTimeoutMs: RELEASE_MS,
+      profile: 'native',
+      ranker: 'none',
+    });
+  });
+
+  it.each([
+    [
+      'a configured 8,000 ms',
+      { selectorTimeout: EXPERIMENT_MS },
+      { selectorTimeoutMs: EXPERIMENT_MS },
+    ],
+    [
+      'a service ranker',
+      {
+        rank: async () => [],
+        rankerKind: 'service' as const,
+        profile: 'container' as const,
+      },
+      { ranker: 'service', profile: 'container' },
+    ],
+    ['a loopback ranker', { rank: async () => [] }, { ranker: 'loopback' }],
+  ])('reports %s', async (_name, options, expected) => {
+    gateway = createGateway({ local: false, ...options });
+    await new Promise<void>((resolve) =>
+      gateway!.listen(0, '127.0.0.1', resolve),
+    );
+    const address = gateway.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const body = await (
+      await fetch('http://127.0.0.1:' + port + HEALTH_PATH)
+    ).json();
+    expect(body).toMatchObject(expected);
   });
 
   it('refuses a POST', async () => {

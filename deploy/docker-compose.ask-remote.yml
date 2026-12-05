@@ -48,6 +48,35 @@ services:
           - ollama
       remote-model: {}
 
+  # The release evaluator for this layout (see ask-eval in docker-compose.ask.yml).
+  # It must use the gateway's model runtime and endpoint, so it takes the same
+  # settings and key file as `ask`, joins the same networks, and asks the
+  # gateway by its service name. /health must match, or the run is refused.
+  ask-eval:
+    network_mode: !reset null
+    command: !override
+      - --release
+      - --health-url
+      - http://ask:4513/api/ask/health
+      - --report
+      - /results/release.json
+    environment:
+      ASK_MODEL_RUNTIME: ${ASK_MODEL_RUNTIME:-llama-server}
+      ASK_OLLAMA_URL: ${ASK_OLLAMA_URL:-}
+      ASK_OLLAMA_MODEL: ${ASK_OLLAMA_MODEL:-qwen3:1.7b}
+      ASK_OLLAMA_MODEL_DIGEST: ${ASK_OLLAMA_MODEL_DIGEST:-}
+      ASK_LLAMA_URL: ${ASK_LLAMA_URL:-}
+      ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:-}
+      ASK_LLAMA_API_KEY_FILE: ${ASK_LLAMA_API_KEY_FILE_HOST:+/run/secrets/llama-key}
+    volumes:
+      - type: bind
+        source: ${ASK_LLAMA_API_KEY_FILE_HOST:-/dev/null}
+        target: /run/secrets/llama-key
+        read_only: true
+    networks:
+      - inference
+      - remote-model
+
   # Not started in this variant (activate with --profile local-model).
   ollama:
     profiles: [local-model]

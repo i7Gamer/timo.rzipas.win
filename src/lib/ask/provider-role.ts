@@ -15,8 +15,15 @@ import { technologiesNamed } from './technology-lexicon.ts';
  */
 
 /** Words that make a question ask who or what provides something. */
-const PROVIDER_CUE =
-  /\b(?:provid\w*|suppl(?:y|ies|ier)|anbieter|lieferant|liefert|liefern|stellt|bereitgestellt|engine)\b/;
+const PROVIDER_CUE = new RegExp(
+  [
+    String.raw`\b(?:provid\w*|suppl(?:y|ies|ier)|anbieter|lieferant|liefert|liefern|stellt|bereitgestellt|engine)\b`,
+    // "get X from Y", "X come from Y"
+    String.raw`\b(?:get|gets|got|getting|take|takes|taken|come|comes|came|coming|derive[sd]?|obtain\w*|fetch\w*|pull\w*|sourced?)\b.*\b(?:from|via|through)\b`,
+    // "bezieht X von Y", "X kommen aus Y"
+    String.raw`\b(?:bezieht|beziehen|bezogen|kommen|kommt|stammen|stammt|holt|holen|erhaelt|erhalten|bekommt|bekommen)\b.*\b(?:von|aus|bei|via)\b`,
+  ].join('|'),
+);
 
 /** A requested role and the words that evidence it in a fact. */
 interface Role {
@@ -50,6 +57,21 @@ const NOT_PROVIDERS = new Set(
 );
 /** A capitalised word, with the dots and plus signs of names like Last.fm. */
 const CAPITALISED = /\p{Lu}[\p{L}\p{N}]*(?:[.+#][\p{L}\p{N}]+)*/gu;
+
+/**
+ * The words a provider slot opens with ("is discogs the provider", "from
+ * discogs", "liefert discogs"): only there may a name no fact states stand
+ * without a capital. Elsewhere an unknown lowercase word is plain prose
+ * ("actually").
+ */
+const PROVIDER_SLOT_OPENING = new Set(
+  (
+    'is are does do did ist sind from von aus bei by via liefert liefern ' +
+    'bezieht beziehen nutzt'
+  ).split(' '),
+);
+/** Where a coordinated request splits into one provider-and-role clause each. */
+const CLAUSE_JOIN = /\b(?:and|und|als auch)\b|,/;
 
 /** Lowercase words a provider question carries besides the names it asks about. */
 const PROVIDER_FUNCTION_WORDS = new Set([
@@ -109,13 +131,16 @@ function candidates(question: string) {
   for (const name of catalogNames)
     if (terms.includes(` ${name} `) && !NOT_PROVIDERS.has(name))
       names.add(name);
-  for (const word of terms.trim().split(' '))
+  const words = terms.trim().split(' ');
+  words.forEach((word, index) => {
     if (
       word.length > 1 &&
+      PROVIDER_SLOT_OPENING.has(words[index - 1] ?? '') &&
       !catalogWords.has(word) &&
       !PROVIDER_FUNCTION_WORDS.has(word)
     )
       names.add(word);
+  });
   // "SpotifyTracker's" is a possessive subject, never the provider asked for;
   // a name inside a longer one ("Spotify" in "Spotify Connect") is its part.
   const all = [...names].filter(
@@ -129,16 +154,50 @@ function candidates(question: string) {
   );
 }
 
+/** The providers and roles one clause of the question puts together. */
+interface Request {
+  names: string[];
+  roles: Role[];
+}
+
+/**
+ * The provider-and-role pairs a question asks about. "React the frontend and
+ * Express the backend" are two requests; "React the frontend and the backend"
+ * is one provider in two roles, because a clause without a name continues the
+ * one before it. A clause without a role takes the next one's.
+ */
+function requests(question: string, names: readonly string[]) {
+  const clauses = question
+    .split(CLAUSE_JOIN)
+    .map((text) => {
+      const terms = normalize(text);
+      return {
+        names: names.filter((name) => ` ${terms} `.includes(` ${name} `)),
+        roles: ROLES.filter(({ asked }) => asked.test(terms)),
+      };
+    })
+    .filter((clause) => clause.names.length + clause.roles.length > 0);
+  const all = ROLES.filter(({ asked }) => asked.test(normalize(question)));
+  return clauses.map(({ names, roles }, index): Request => {
+    const before = clauses.slice(0, index).findLast((c) => c.names.length > 0);
+    const after = clauses.slice(index + 1).find((c) => c.roles.length > 0);
+    return {
+      names: names.length > 0 ? names : (before?.names ?? []),
+      roles: roles.length > 0 ? roles : (after?.roles ?? all),
+    };
+  });
+}
+
 /**
  * Whether a provider question names a provider that no cited fact records in
- * the requested role. Questions without a provider cue or a known role are
- * not provider questions here.
+ * the role it is asked to fill. A provider is bound to the role of its own
+ * clause, or to every role it is asked to fill together. Questions without a
+ * provider cue or a known role are not provider questions here.
  */
 export function namesUnboundProvider(question: string, ids: readonly string[]) {
   const terms = normalize(question);
   if (!PROVIDER_CUE.test(terms)) return false;
-  const roles = ROLES.filter(({ asked }) => asked.test(terms));
-  if (roles.length === 0) return false;
+  if (!ROLES.some(({ asked }) => asked.test(terms))) return false;
   const cited = facts
     .filter(({ id }) => ids.includes(id))
     .flatMap((fact) => {
@@ -157,10 +216,9 @@ export function namesUnboundProvider(question: string, ids: readonly string[]) {
       .flatMap((fact) => [fact.answer.en, fact.answer.de])
       .map((answer) => normalize(answer).split(' ')[0]),
   );
-  // Every provider must be recorded in every requested role.
-  return candidates(question).some(
-    (name) =>
-      !subjects.has(name) &&
+  const named = candidates(question).filter((name) => !subjects.has(name));
+  return requests(question, named).some(({ names, roles }) =>
+    names.some((name) =>
       roles.some(
         ({ recorded }) =>
           !cited.some(
@@ -169,5 +227,6 @@ export function namesUnboundProvider(question: string, ids: readonly string[]) {
               (recorded.test(clause) || recorded.test(facet)),
           ),
       ),
+    ),
   );
 }

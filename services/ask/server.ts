@@ -27,6 +27,8 @@ import {
   gitShaFromEnv,
   healthBody,
   HEALTH_PATH,
+  type GatewayProfile,
+  type RankerState,
   serveHealth,
 } from './health.ts';
 import { modelRuntime } from './llama.ts';
@@ -67,12 +69,6 @@ const SETTLE_DEADLINE_DIVISOR = 4;
 const INFERENCE_LIMIT = 60;
 /** Response header with the number of model calls the request made. */
 export const MODEL_CALLS_HEADER = 'X-Ask-Model-Calls';
-const health = () =>
-  healthBody({
-    gitSha: gitShaFromEnv(process.env),
-    modelRuntime: modelRuntime(process.env),
-    modelAlias: MODEL,
-  });
 /** Response headers with the selector and the ranker/embedding calls, counted apart. */
 export const SELECTOR_CALLS_HEADER = 'X-Ask-Selector-Calls';
 export const RANKER_CALLS_HEADER = 'X-Ask-Ranker-Calls';
@@ -365,6 +361,8 @@ export function createGateway({
   rank,
   timeout,
   selectorTimeout = UPSTREAM_TIMEOUT,
+  profile = 'native',
+  rankerKind = 'loopback',
   local = true,
   origins = LOCAL_ORIGINS,
   privatePets,
@@ -377,6 +375,10 @@ export function createGateway({
   rank?: RankFacts;
   timeout?: number;
   selectorTimeout?: number;
+  /** Reported by /health: how this gateway is deployed. */
+  profile?: GatewayProfile;
+  /** Reported by /health when `rank` is set: a ranker service or the loopback worker. */
+  rankerKind?: Exclude<RankerState, 'none'>;
   local?: boolean;
   origins?: readonly string[];
   privatePets?: LocalPets;
@@ -386,6 +388,15 @@ export function createGateway({
   /** Source of deadlines and waits; real time unless a test passes its own. */
   clock?: GatewayClock;
 } = {}) {
+  const health = () =>
+    healthBody({
+      gitSha: gitShaFromEnv(process.env),
+      modelRuntime: modelRuntime(process.env),
+      modelAlias: MODEL,
+      selectorTimeoutMs: selectorTimeout,
+      profile,
+      ranker: rank ? rankerKind : 'none',
+    });
   const siteOrigins = new Map(
     origins.map((origin) => {
       const site = new URL(origin);
@@ -699,6 +710,8 @@ if (import.meta.main) {
     rank,
     privatePets: privatePets ?? undefined,
     selectorTimeout: configuredTimeout,
+    profile: container ? 'container' : 'native',
+    rankerKind: mode === 'service' ? 'service' : 'loopback',
     warmup: process.env.ASK_WARMUP === 'on' ? warmSelector : undefined,
   }).listen(localPorts.gateway, bind, () =>
     console.log('Ask gateway on http://' + bind + ':' + localPorts.gateway),

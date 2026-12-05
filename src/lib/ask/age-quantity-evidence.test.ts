@@ -257,6 +257,65 @@ const CONDITION_NEGATIVES = [
     'tutto-online-compatibility',
     'Wie viele Tutto-Integrationstests bestanden mit dem neuen Server und dem alten Client?',
   ],
+  // A version stated after the nouns binds to every noun it follows
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed when both the client and the server were new?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden, als Client und Server beide neu waren?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed when the server and the client were both new?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden, als Server und Client beide neu waren?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed with a new client and server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden mit neuem Client und Server?',
+  ],
+  // A version qualifier that binds to no role never falls back to "no condition"
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed with a client that was somewhat new?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden mit einem Client, der ziemlich neu war?',
+  ],
+  // Cache misses are their own condition, recorded on no fact
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with cache misses?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark on cache misses?',
+  ],
+  [
+    'spotify-compare-performance',
+    'How much faster is the SpotifyTracker compare benchmark with a warm cache and cache misses?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark bei Cache Misses?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark bei Cache-Fehlzugriffen?',
+  ],
+  [
+    'spotify-compare-performance',
+    'Wie viel schneller ist der Vergleichsansicht Benchmark bei warmem Cache mit Cache Misses?',
+  ],
 ] as const;
 
 /** Compound counts of which only one metric is recorded. */
@@ -444,6 +503,30 @@ const BOUND = [
   [
     'tutto-online-compatibility',
     'Wie viele Tutto-Integrationstests bestanden mit dem alten Server und dem neuen Client?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed when the client was new and the server was old?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden, als der Client neu und der Server alt war?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed with a client that is new and a server that is old?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Although it is an alternative setup, how many Tutto integration tests passed for the client and server?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden für Client und Server, obwohl es eine Alternative ist?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden mit dem alternativen Client und Server?',
   ],
 ] as const;
 

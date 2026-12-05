@@ -71,9 +71,55 @@ describe('namedConditions', () => {
       { client: ['old'], server: ['new'] },
     ],
     ['the new client', { client: ['new'] }],
+    // A shared qualifier after the nouns binds to every noun it follows
+    [
+      'when both the client and the server were new',
+      { client: ['new'], server: ['new'] },
+    ],
+    [
+      'when the server and the client were both new',
+      { client: ['new'], server: ['new'] },
+    ],
+    [
+      'als Client und Server beide neu waren',
+      { client: ['new'], server: ['new'] },
+    ],
+    ['with a new client and server', { client: ['new'], server: ['new'] }],
+    ['mit neuem Client und Server', { client: ['new'], server: ['new'] }],
+    [
+      'when the client was new and the server was old',
+      { client: ['new'], server: ['old'] },
+    ],
+    [
+      'als der Client neu und der Server alt war',
+      { client: ['new'], server: ['old'] },
+    ],
+    ['a client that is new', { client: ['new'] }],
+    // A version no role claims is kept, so no condition is never assumed
+    ['a client that was somewhat new', { client: ['unbound'] }],
+    ['einem Client, der ziemlich neu war', { client: ['unbound'] }],
+    ['the server and the latest run', { server: ['unbound'] }],
+    // Words that merely start like a version never name one
+    ['although the client passed the server tests', {}],
+    ['an alternative client and the server', {}],
+    ['obwohl der Client die Server Tests bestand', {}],
+    ['die Alternative zum Client und Server', {}],
+    ['ein alternativer Client und die Altersgrenze des Servers', {}],
+    ['the neutral server and the newsletter client', {}],
+    [
+      'der alte Client und der neue Server',
+      { client: ['old'], server: ['new'] },
+    ],
+    // Cache misses are their own value, not a warm cache
+    ['with cache misses', { cache: ['miss'] }],
+    ['on cache misses', { cache: ['miss'] }],
+    ['bei Cache Misses', { cache: ['miss'] }],
+    ['bei Cache-Fehlzugriffen', { cache: ['miss'] }],
+    ['with a warm cache and cache misses', { cache: ['warm', 'miss'] }],
+    ['bei warmem Cache mit Cache Misses', { cache: ['warm', 'miss'] }],
     // A break word or a distant version never binds to the noun
     ['the new tests pass against an old server', { server: ['old'] }],
-    ['a new, very very long way to the server', {}],
+    ['a new, very very long way to the server', { server: ['unbound'] }],
     ['an old server, the client', { server: ['old'] }],
     ['how many tests passed', {}],
     ['the client talks to the server', {}],

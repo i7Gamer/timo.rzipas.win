@@ -31,3 +31,4 @@ deploy/status/
 *.local.md
 .local-ask/
 deploy/eval-results/
+deploy/eval-context/

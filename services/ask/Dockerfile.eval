@@ -1,0 +1,17 @@
+# The release evaluator, built from one pinned revision: the build context is
+# an export of that commit (git archive), never a live working tree, and the
+# image is stamped with the same full SHA as the gateway under test.
+FROM node:24-alpine
+ARG GIT_REVISION=""
+# Refuse an unstamped or malformed revision: a full lowercase hexadecimal SHA.
+RUN test "${#GIT_REVISION}" -eq 40 && ! printf %s "$GIT_REVISION" | grep -q '[^0-9a-f]' \
+    || { echo "set GIT_REVISION to the full 40-character commit SHA" >&2; exit 1; }
+LABEL org.opencontainers.image.revision=$GIT_REVISION
+ENV ASK_GIT_SHA=$GIT_REVISION
+WORKDIR /app
+COPY package.json ./
+COPY services/ask services/ask
+COPY src src
+COPY tests/ask tests/ask
+USER node
+ENTRYPOINT ["node", "tests/ask/evaluate.ts"]

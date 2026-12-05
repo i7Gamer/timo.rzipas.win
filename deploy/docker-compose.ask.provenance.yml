@@ -1,5 +1,5 @@
 # Provenance only: bakes the candidate's commit into both images' revision
-# label, which the release checklist compares with /api/ask/health. It adds nothing else; the
+# label (and the release evaluator's), which the release checklist compares with /api/ask/health. It adds nothing else; the
 # ordinary deployment stays Ask-off. Layer it on the local smoke stack and set
 # GIT_REVISION to the full commit SHA in the same shell as `up --build`:
 #
@@ -12,6 +12,10 @@ services:
       args:
         PUBLIC_BUILD_SHA: ${GIT_REVISION:?set GIT_REVISION to the full commit SHA}
   ask:
+    build:
+      args:
+        GIT_REVISION: ${GIT_REVISION:?set GIT_REVISION to the full commit SHA}
+  ask-eval:
     build:
       args:
         GIT_REVISION: ${GIT_REVISION:?set GIT_REVISION to the full commit SHA}

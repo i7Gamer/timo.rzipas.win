@@ -124,6 +124,8 @@ type LanguageMention = {
   kind: LanguageKind;
   /** The language a translation request asks for, not the one it starts from. */
   destination?: true;
+  /** The language a translation request starts from: it never leads the files. */
+  source?: true;
 };
 const mentionsOf = (text: string): LanguageMention[] =>
   [...text.matchAll(languageMention)].map((match) => ({
@@ -145,8 +147,14 @@ const slotAfter = new RegExp(
 );
 /** A translation request names the file's language: "translate it into Japanese", "ins Japanische". */
 const TRANSLATION = /\b(?:translat\w*|uebersetz\w*)\b/;
-const translatedInto =
-  /\b(?:into|to|ins|in|auf|nach|zu)\s+(?:(?:a|an|eine[nrms]?)\s+)?$/;
+const ARTICLE = String.raw`(?:(?:a|an|the|eine[nrms]?|die|das|den|dem|der)\s+)?`;
+const translatedInto = new RegExp(
+  String.raw`\b(?:into|to|ins|in|auf|nach|zu)\s+${ARTICLE}$`,
+);
+/** "from English", "von Englisch", "aus dem Englischen": where the translation starts. */
+const translatedFrom = new RegExp(
+  String.raw`\b(?:from|von|vom|aus)\s+${ARTICLE}$`,
+);
 const translationOf = /^\s+(?:translations?|uebersetzung\w*)\b/;
 
 /**
@@ -175,15 +183,19 @@ const editionSlots = (text: string, everything = false): LanguageMention[] => {
     const after = text.slice(group.at(-1)!.end);
     const destination =
       translating && (translatedInto.test(before) || translationOf.test(after));
+    const source = translating && !destination && translatedFrom.test(before);
     const slot =
       everything ||
       destination ||
+      source ||
       slotBefore.test(before) ||
       slotAfter.test(after);
     return slot
-      ? group.map((mention) =>
-          destination ? { ...mention, destination: true as const } : mention,
-        )
+      ? group.map((mention) => ({
+          ...mention,
+          ...(destination ? { destination: true as const } : {}),
+          ...(source ? { source: true as const } : {}),
+        }))
       : [];
   });
 };
@@ -192,7 +204,7 @@ const editionOrder = (slots: readonly LanguageMention[]): Locale[] => {
   const seen: Locale[] = [];
   const ordered = [
     ...slots.filter(({ destination }) => destination),
-    ...slots.filter(({ destination }) => !destination),
+    ...slots.filter(({ destination, source }) => !destination && !source),
   ];
   for (const { kind } of ordered)
     if (kind !== 'other' && !seen.includes(kind)) seen.push(kind);
@@ -235,7 +247,8 @@ const FRAGMENT_FILLER_WORD =
 const FOLLOW_UP_FILLER_WORD =
   /^(?:can|could|may|might|would|do|i|me|we|you|get|have|it|that|this|as|a|an|also|too|still|instead|actually|just|kann|kannst|koennte|koennten|darf|ich|mir|du|sie|haben|hast|bekommen|ihn|es|diesen|diese|dieses|als|ein|eine|einen|auch|doch|stattdessen|noch|eigentlich|vielleicht|moechte|haette|wuerde|zu|send|give|copy|mail|email|forward|share|provide|schick\w*|send\w*|geb\w*|gib\w*|kopie|exemplar|zukommen|lassen)$/;
 /** The words of a translation request itself: "translate it into", "ins … uebersetzen". */
-const TRANSLATION_WORD = /^(?:translat\w*|uebersetz\w*|into|to|ins|nach)$/;
+const TRANSLATION_WORD =
+  /^(?:translat\w*|uebersetz\w*|into|to|ins|nach|from|von|vom|aus|dem)$/;
 /** True when every word of the text is edition-fragment filler. */
 const onlyFragmentFiller = (
   text: string,
@@ -384,7 +397,8 @@ export function editionFollowUp(
   const slots = editionSlots(text, true);
   const named = editionOrder(slots);
   const unavailable = hasOther(slots);
-  if (!named.length && !unavailable) return null;
+  // A translation's source alone ("from English") still names the file.
+  if (!slots.length) return null;
   if (!onlyFragmentFiller(rest, true, TRANSLATION.test(text))) return null;
   const first = named.length ? named : [pageLocale];
   return {

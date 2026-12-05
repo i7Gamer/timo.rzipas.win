@@ -23,10 +23,19 @@ export function gitShaFromEnv(env: Record<string, string | undefined>) {
     : UNKNOWN_SHA;
 }
 
+/** Which deployment shape the gateway runs in. */
+export type GatewayProfile = 'native' | 'container';
+/** The ranker the gateway actually uses: a service, the loopback worker, or none. */
+export type RankerState = 'service' | 'loopback' | 'none';
+
 export function healthBody(identity: {
   gitSha: string;
   modelRuntime: string;
   modelAlias: string;
+  /** The selector deadline in force, in ms. */
+  selectorTimeoutMs: number;
+  profile: GatewayProfile;
+  ranker: RankerState;
 }) {
   return { ...identity, corpusVersion };
 }

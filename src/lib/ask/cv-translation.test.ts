@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Locale } from '../../i18n';
 import { CV_DOWNLOADS } from '../../data/cv';
 import { setupAskWork } from './browser';
+import { planQuestion } from './clause-plan';
 import { cvRequest, editionFollowUp } from './cv-download';
 
 const GATEWAY_DOWN = 503;
@@ -205,5 +206,124 @@ describe('cvRequest orders a translation by its destination', () => {
     ['Send me the CV in English', 'de', ['en', 'de']],
   ] as const)('%j', (question, page, documents) => {
     expect(cvRequest(question, page)?.documents).toEqual(documents);
+  });
+});
+
+const DIRECTION = {
+  en: {
+    destinationLast: 'Can you translate it from English into German?',
+    destinationFirst: 'Can you translate it into German from English?',
+    reversed: 'Can you translate it from German into English?',
+    direct: 'Translate the CV from English to the German version',
+    unsupportedDestination: 'Can you translate it from English into Japanese?',
+    unsupportedSource: 'Can you translate it from Japanese into German?',
+    sourceOnly: 'Can you translate it from English?',
+  },
+  de: {
+    destinationLast: 'Kannst du ihn von Englisch ins Deutsche übersetzen?',
+    destinationFirst: 'Kannst du ihn ins Deutsche vom Englischen übersetzen?',
+    reversed: 'Kannst du ihn aus dem Deutschen ins Englische übersetzen?',
+    direct: 'Übersetze deinen Lebenslauf vom Englischen auf Deutsch',
+    unsupportedDestination:
+      'Kannst du ihn von Englisch ins Japanische übersetzen?',
+    unsupportedSource:
+      'Kannst du ihn aus dem Japanischen ins Deutsche übersetzen?',
+    sourceOnly: 'Kannst du ihn aus dem Englischen übersetzen?',
+  },
+} as const;
+
+describe('a translation names its source and its destination', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page the shared planner leads with the destination and keeps both files',
+    (page) => {
+      const d = DIRECTION[page];
+      const plan = (question: string, offered = true) =>
+        planQuestion(question, page, offered);
+      for (const question of [
+        d.destinationLast,
+        d.destinationFirst,
+        d.direct,
+      ]) {
+        expect(plan(question)).toMatchObject({
+          action: 'document',
+          documents: ['de', 'en'],
+        });
+        expect(plan(question).unavailable).toBeUndefined();
+      }
+      expect(plan(d.reversed)).toMatchObject({ documents: ['en', 'de'] });
+      expect(plan(d.unsupportedDestination)).toMatchObject({
+        action: 'document',
+        unavailable: true,
+      });
+      expect(plan(d.unsupportedSource)).toMatchObject({
+        documents: ['de', 'en'],
+        unavailable: true,
+      });
+      expect(plan(d.sourceOnly)).toMatchObject({
+        action: 'document',
+        documents: page === 'en' ? ['en', 'de'] : ['de', 'en'],
+      });
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page the same request without a CV offer is left alone',
+    (page) => {
+      const d = DIRECTION[page];
+      for (const question of [
+        d.destinationLast,
+        d.destinationFirst,
+        d.reversed,
+        d.unsupportedDestination,
+      ])
+        expect(planQuestion(question, page, false)).toMatchObject({
+          action: 'fact',
+        });
+    },
+  );
+
+  describe.each(MODES)('in %s mode', (mode) => {
+    it.each(['en', 'de'] as const)(
+      'on a %s page the follow-up shows the destination edition first and calls no gateway',
+      async (page) => {
+        const d = DIRECTION[page];
+        const { window, ask, gateway } = await chat(page, mode);
+        try {
+          await ask(SCRIPT[page].offer);
+          const calls = gateway.length;
+          for (const [question, order] of [
+            [d.destinationLast, DE_FIRST],
+            [d.destinationFirst, DE_FIRST],
+            [d.reversed, [CV_DOWNLOADS.en, CV_DOWNLOADS.de]],
+          ] as const) {
+            const reply = await ask(question);
+            expect(files(reply)).toEqual(order);
+            expect(reply.textContent).not.toContain(UNAVAILABLE_NOTE[page]);
+          }
+          const unsupported = await ask(d.unsupportedDestination);
+          expect(files(unsupported).sort()).toEqual(CV_HREFS);
+          expect(unsupported.textContent).toContain(UNAVAILABLE_NOTE[page]);
+          expect(gateway).toHaveLength(calls);
+        } finally {
+          await window.happyDOM.close();
+        }
+      },
+    );
+
+    it.each(['en', 'de'] as const)(
+      'on a %s page a direct source-and-destination request lists the destination first',
+      async (page) => {
+        const { window, ask, gateway } = await chat(page, mode);
+        try {
+          const reply = await ask(DIRECTION[page].direct);
+          expect(files(reply)).toEqual(DE_FIRST);
+          expect(gateway).toHaveLength(0);
+        } finally {
+          await window.happyDOM.close();
+        }
+      },
+    );
   });
 });

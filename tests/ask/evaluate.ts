@@ -15,9 +15,10 @@
 // Suites: --original --paraphrases --routing --misses --answers (default: all
 // built-in suites). --questions <file> appends a reviewed question set,
 // --report <file> writes the rows as JSON, --rank-port <port> picks the ranker,
-// --baseline ignores approved-answers.json, --health-url <url> refuses a gateway whose
-// /health reports another commit or model alias. The report records the commit,
-// model alias and selector deadline (ASK_SELECTOR_TIMEOUT_MS, as the gateway reads it).
+// --baseline ignores approved-answers.json, --health-url <url> compares the gateway
+// under test (its /health: commit, runtime, model alias, corpus, selector deadline,
+// profile, ranker) with this run and refuses any difference. The report records
+// that identity. --release requires --health-url and a clean tree at one commit.
 //
 // Release: --release runs exactly the pinned suites (dev-questions, held-out,
 // original, paraphrases; see release-suites.ts) through the gateway in one run
@@ -40,6 +41,7 @@ import {
 } from '../../src/lib/ask/catalog.ts';
 import { assertRoutingExpectations } from '../../src/lib/ask/routing-gate.ts';
 import { corpusVersion } from '../../src/lib/ask/version.ts';
+import { modelRuntime } from '../../services/ask/llama.ts';
 import { parseRankerUrl } from '../../services/ask/ranker-url.ts';
 import { effectiveSelectorTimeout } from '../../services/ask/selector-timeout.ts';
 import {
@@ -60,7 +62,8 @@ import {
 import {
   healthMismatches,
   releaseRunProblems,
-  runIdentity,
+  resolveCommit,
+  type RunIdentity,
 } from './run-identity.ts';
 import { missReason, missReasonCounts } from './miss-reason.ts';
 import {
@@ -139,30 +142,46 @@ if (release) {
   if (problems.length)
     throw new Error('release suites are inconsistent: ' + problems.join('; '));
 }
-// The deadline and build this run is measured under, shared with the gateway.
+// The deadline, build and gateway this run is measured under. The revision is
+// the image stamp and/or the git checkout; they must agree, and a release
+// needs a clean tree and the gateway's own /health to match exactly.
 const selectorTimeout = effectiveSelectorTimeout(
   process.env.ASK_SELECTOR_TIMEOUT_MS,
 );
-const identity = runIdentity({
-  env: process.env,
-  gitHead: () => {
-    try {
-      return execFileSync('git', ['rev-parse', 'HEAD'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-    } catch {
-      return undefined;
-    }
-  },
-  modelAlias: model?.MODEL ?? 'none',
-  selectorTimeoutMs: selectorTimeout,
+const git = (...args: string[]) => {
+  try {
+    return execFileSync('git', args, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return undefined;
+  }
+};
+const head = git('rev-parse', 'HEAD');
+const status = head === undefined ? undefined : git('status', '--porcelain');
+const { commit, problems: commitProblems } = resolveCommit(process.env, {
+  head,
+  dirty: status === undefined ? undefined : status.trim() !== '',
 });
+const identity: RunIdentity = {
+  commit,
+  modelRuntime: model ? modelRuntime(process.env) : 'none',
+  modelAlias: model?.MODEL ?? 'none',
+  corpusVersion,
+  selectorTimeoutMs: selectorTimeout,
+  profile: rankerUrl ? 'container' : 'native',
+  ranker: rankerUrl ? 'service' : mode === 'gateway' ? 'loopback' : 'none',
+};
+const healthUrl = valueOf('--health-url');
 if (release) {
-  const problems = releaseRunProblems(identity);
+  const problems = releaseRunProblems({
+    identity,
+    commitProblems,
+    healthChecked: healthUrl !== undefined,
+  });
   if (problems.length) throw new Error(problems.join('; '));
 }
-const healthUrl = valueOf('--health-url');
 if (healthUrl) {
   const mismatches = healthMismatches(
     identity,
@@ -503,6 +522,7 @@ if (reportPath)
         mode,
         release,
         ...identity,
+        healthChecked: healthUrl !== undefined,
         certified: report.certified,
         corpusVersion,
         failures: report.failures,

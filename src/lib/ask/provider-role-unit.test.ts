@@ -36,8 +36,52 @@ describe('namesUnboundProvider', () => {
     [
       'Does React provide the frontend and Express the backend?',
       ['myspeed-stack'],
+      false,
+    ],
+    [
+      'Does React provide the frontend and the backend?',
+      ['myspeed-stack'],
       true,
     ],
+    [
+      'Liefert React sowohl das Frontend als auch das Backend?',
+      ['myspeed-stack'],
+      true,
+    ],
+    [
+      'Does Express provide the backend and React the frontend?',
+      ['myspeed-stack'],
+      false,
+    ],
+    [
+      'Does Express provide the frontend and React the backend?',
+      ['myspeed-stack'],
+      true,
+    ],
+    [
+      'Do Last.fm and Discogs provide the genres?',
+      ['spotify-enrichment'],
+      true,
+    ],
+    [
+      'Does SpotifyTracker get genres from Discogs?',
+      ['spotify-enrichment'],
+      true,
+    ],
+    [
+      'Does SpotifyTracker get genres from Last.fm?',
+      ['spotify-enrichment'],
+      false,
+    ],
+    ['Where do the genres come from?', ['spotify-enrichment'], false],
+    [
+      'Bezieht SpotifyTracker Genres von Discogs?',
+      ['spotify-enrichment'],
+      true,
+    ],
+    ['Does Last.fm actually provide genres?', ['spotify-enrichment'], false],
+    ['Is discogs the genre provider?', ['spotify-enrichment'], true],
+    ['Does it get the genres from discogs?', ['spotify-enrichment'], true],
     ['Does Express provide the backend?', ['myspeed-stack'], false],
   ])('"%s" with %j -> %s', (question, ids, expected) => {
     expect(namesUnboundProvider(question, ids)).toBe(expected);

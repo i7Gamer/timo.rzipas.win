@@ -45,18 +45,22 @@ services:
       - ALL
 
   # Release evaluation, one-off: `run --rm --no-deps ask-eval` against a running
-  # stack. The image has no tests, so the checkout is mounted read-only; the
-  # report goes to a dedicated writable bind (ASK_EVAL_RESULTS_DIR, default
-  # ./eval-results next to this file) that only this service can write. It
-  # shares the gateway's network namespace to reach the model and the ranker.
+  # stack. Its image is built from an export of one pinned commit
+  # (ASK_EVAL_CONTEXT, see "Manual release checklist" in services/ask/README.md)
+  # and stamped with the same GIT_REVISION as the gateway, so the score is for
+  # that revision, not for a bind-mounted checkout. It must test the layout it
+  # runs in: this one shares the packaged Ollama's network namespace; the
+  # remote and public layouts override its runtime, network and health URL.
+  # The report goes to a dedicated writable bind (ASK_EVAL_RESULTS_DIR, default
+  # ./eval-results next to this file) that only this service can write.
   ask-eval:
     profiles: [eval]
     build:
-      context: ..
-      dockerfile: services/ask/Dockerfile
+      context: ${ASK_EVAL_CONTEXT:-..}
+      dockerfile: services/ask/Dockerfile.eval
+      args:
+        GIT_REVISION: ${GIT_REVISION:-}
     network_mode: service:ollama
-    working_dir: /repo
-    entrypoint: [node, tests/ask/evaluate.ts]
     command:
       - --release
       - --health-url
@@ -71,10 +75,6 @@ services:
     cap_drop:
       - ALL
     volumes:
-      - type: bind
-        source: ..
-        target: /repo
-        read_only: true
       - type: bind
         source: ${ASK_EVAL_RESULTS_DIR:-./eval-results}
         target: /results

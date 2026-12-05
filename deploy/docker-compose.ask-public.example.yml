@@ -45,6 +45,18 @@ services:
       # If it is down or serves another catalogue, the gateway runs without it.
       ASK_RANKER_URL: http://ask-ranker:4515
 
+  # The release evaluator for this layout: the same revision, runtime, model
+  # host and alias as `ask` above (placeholders, as there).
+  ask-eval:
+    build:
+      args:
+        GIT_REVISION: ${GIT_REVISION:?set GIT_REVISION}
+    environment:
+      ASK_MODEL_RUNTIME: llama-server
+      ASK_LLAMA_URL: http://192.0.2.50:8091
+      ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:?set the reviewed alias}
+      ASK_RANKER_URL: http://ask-ranker:4515
+
   # Always started here (the base file keeps it behind the `ranker` profile).
   # Set ASK_GRANITE_DIR to the host directory holding the three pinned weight
   # files; it is mounted read-only. See "Granite ranker service" in

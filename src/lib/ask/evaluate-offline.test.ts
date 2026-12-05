@@ -1,6 +1,6 @@
 // The evaluator's model-free diagnostics run in a clean shell: the runtime
 // settings are read only by the modes that call a model.
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { corpusVersion } from './version';
 import { describe, expect, it } from 'vitest';
 
 const SMOKE_TIMEOUT_MS = 60_000;
@@ -68,11 +69,13 @@ describe('evaluator in a clean environment', () => {
 
 describe('evaluator selector deadline and run identity', () => {
   const SHA = 'b4e1db7a1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f';
-  const modelEnv = {
-    ASK_MODEL_RUNTIME: 'ollama',
-    ASK_GRANITE: 'local',
-    ASK_GIT_SHA: SHA,
-  };
+  const HEAD = execFileSync('git', ['rev-parse', 'HEAD'], {
+    encoding: 'utf8',
+  }).trim();
+  const RELEASE_MS = 6000;
+  const EXPERIMENT_MS = 8000;
+  const HEALTH_PATH = '/api/ask/health';
+  const modelEnv = { ASK_MODEL_RUNTIME: 'ollama', ASK_GRANITE: 'local' };
 
   it('refuses an invalid deadline the gateway would refuse', () => {
     const run = evaluate(['--release'], {
@@ -92,7 +95,21 @@ describe('evaluator selector deadline and run identity', () => {
     expect(run.stderr).toMatch(/--release needs the 6000 ms selector deadline/);
   });
 
-  describe('report', () => {
+  it('refuses --release without --health-url: development-only', () => {
+    const run = evaluate(['--release'], modelEnv);
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toMatch(
+      /--release needs --health-url.*development-only/,
+    );
+  });
+
+  it('refuses --release when the image stamp contradicts the checkout', () => {
+    const run = evaluate(['--release'], { ...modelEnv, ASK_GIT_SHA: SHA });
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toMatch(/stamp .* and the checkout .* disagree/);
+  });
+
+  describe('report and gateway health', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ask-eval-'));
     const reportOf = (extra: Record<string, string>, name: string) => {
       const file = join(dir, name);
@@ -100,19 +117,53 @@ describe('evaluator selector deadline and run identity', () => {
       expect(run.stderr).toBe('');
       return JSON.parse(readFileSync(file, 'utf8'));
     };
+    /** What an --index run expects of a gateway: no model, no ranker. */
+    const matching = {
+      gitSha: HEAD,
+      modelRuntime: 'none',
+      modelAlias: 'none',
+      corpusVersion,
+      selectorTimeoutMs: RELEASE_MS,
+      profile: 'native',
+      ranker: 'none',
+    };
+    const against = async (health: object) => {
+      const server = createServer((_request, response) =>
+        response.end(JSON.stringify(health)),
+      );
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const { port } = server.address() as AddressInfo;
+      const result = await evaluateAsync(
+        [
+          '--index',
+          '--original',
+          '--health-url',
+          'http://127.0.0.1:' + port + HEALTH_PATH,
+        ],
+        {},
+      );
+      server.close();
+      return result;
+    };
 
     it(
-      'records the commit, the model alias and the deadline in a diagnostic run',
+      'records the identity, the deadline and the health check in a diagnostic run',
       () => {
         const report = reportOf(
-          { ASK_GIT_SHA: SHA, ASK_SELECTOR_TIMEOUT_MS: '8000' },
+          { ASK_SELECTOR_TIMEOUT_MS: '8000' },
           'experimental.json',
         );
         expect(report).toMatchObject({
           release: false,
-          commit: SHA,
+          commit: HEAD,
+          modelRuntime: 'none',
           modelAlias: 'none',
-          selectorTimeoutMs: 8000,
+          corpusVersion,
+          selectorTimeoutMs: EXPERIMENT_MS,
+          profile: 'native',
+          ranker: 'none',
+          healthChecked: false,
         });
       },
       SMOKE_TIMEOUT_MS,
@@ -121,39 +172,44 @@ describe('evaluator selector deadline and run identity', () => {
     it(
       'records the reviewed default deadline when none is set',
       () => {
-        expect(
-          reportOf({ ASK_GIT_SHA: SHA }, 'default.json').selectorTimeoutMs,
-        ).toBe(6000);
+        expect(reportOf({}, 'default.json').selectorTimeoutMs).toBe(RELEASE_MS);
       },
       SMOKE_TIMEOUT_MS,
     );
 
     it(
-      'refuses a gateway whose /health names another commit',
+      'accepts a gateway whose /health matches exactly',
       async () => {
-        const server = createServer((_request, response) =>
-          response.end(
-            JSON.stringify({ gitSha: 'f'.repeat(40), modelAlias: 'none' }),
-          ),
+        const run = await against(matching);
+        expect(run.stderr).not.toMatch(/--health-url/);
+      },
+      SMOKE_TIMEOUT_MS,
+    );
+
+    it(
+      'refuses a gateway configured with 8,000 ms against a 6,000 ms run',
+      async () => {
+        const run = await against({
+          ...matching,
+          selectorTimeoutMs: EXPERIMENT_MS,
+        });
+        expect(run.failed).toBe(true);
+        expect(run.stderr).toMatch(
+          /--health-url: selector deadline differs: run 6000, gateway 8000/,
         );
-        server.listen(0, '127.0.0.1');
-        await once(server, 'listening');
-        const { port } = server.address() as AddressInfo;
-        const url = 'http://127.0.0.1:' + port + '/api/ask/health';
-        const mismatch = await evaluateAsync(
-          ['--index', '--original', '--health-url', url],
-          { ASK_GIT_SHA: SHA },
-        );
-        const match = await evaluateAsync(
-          ['--index', '--original', '--health-url', url],
-          {
-            ASK_GIT_SHA: 'f'.repeat(40),
-          },
-        );
-        server.close();
-        expect(mismatch.failed).toBe(true);
-        expect(mismatch.stderr).toMatch(/--health-url: commit differs/);
-        expect(match.stderr).not.toMatch(/--health-url/);
+      },
+      SMOKE_TIMEOUT_MS,
+    );
+
+    it(
+      'refuses a gateway whose /health names another commit or lacks fields',
+      async () => {
+        const other = await against({ ...matching, gitSha: 'f'.repeat(40) });
+        expect(other.failed).toBe(true);
+        expect(other.stderr).toMatch(/--health-url: commit differs/);
+        const old = await against({ gitSha: HEAD, modelAlias: 'none' });
+        expect(old.failed).toBe(true);
+        expect(old.stderr).toMatch(/lacks or mistypes/);
       },
       SMOKE_TIMEOUT_MS,
     );
