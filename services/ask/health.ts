@@ -1,6 +1,8 @@
 // What the gateway reports about itself, for the release checklist: which
 // build, which corpus and which model. Public by design, so it never carries a
-// secret, a URL or a host.
+// secret or credential. The ranker's address is an internal origin (a service
+// name or the loopback port), given so a release run can confirm it scored
+// through the same ranker.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { corpusVersion } from '../../src/lib/ask/version.ts';
 
@@ -36,6 +38,8 @@ export function healthBody(identity: {
   selectorTimeoutMs: number;
   profile: GatewayProfile;
   ranker: RankerState;
+  /** Where that ranker is reached; "none" without one. */
+  rankerAddress: string;
 }) {
   return { ...identity, corpusVersion };
 }

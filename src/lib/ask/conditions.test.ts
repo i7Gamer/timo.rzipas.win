@@ -99,6 +99,37 @@ describe('namedConditions', () => {
     ['a client that was somewhat new', { client: ['unbound'] }],
     ['einem Client, der ziemlich neu war', { client: ['unbound'] }],
     ['the server and the latest run', { server: ['unbound'] }],
+    // A joined version phrase binds whole to its role, in either order
+    [
+      'against the old server for clients both new and old',
+      { client: ['new', 'old'], server: ['old'] },
+    ],
+    [
+      'against the old server for clients both old and new',
+      { client: ['new', 'old'], server: ['old'] },
+    ],
+    [
+      'with the new client for servers both new and old',
+      { client: ['new'], server: ['new', 'old'] },
+    ],
+    ['for clients that are new and old', { client: ['new', 'old'] }],
+    ['for clients that are new or old', { client: ['new', 'old'] }],
+    [
+      'gegen den alten Server fuer Clients sowohl neue als auch alte',
+      { client: ['new', 'old'], server: ['old'] },
+    ],
+    ['fuer Clients sowohl alte als auch neue', { client: ['new', 'old'] }],
+    ['fuer Clients die neu und alt sind', { client: ['new', 'old'] }],
+    ['fuer Server die neu oder alt sind', { server: ['new', 'old'] }],
+    // A version before the next role noun belongs to that noun, not the phrase
+    [
+      'the server was new and old clients failed',
+      { client: ['old'], server: ['new'] },
+    ],
+    [
+      'the client was new and the server was old',
+      { client: ['new'], server: ['old'] },
+    ],
     // Words that merely start like a version never name one
     ['although the client passed the server tests', {}],
     ['an alternative client and the server', {}],

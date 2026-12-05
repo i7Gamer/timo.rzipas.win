@@ -251,8 +251,11 @@ remote and public: `ask`'s `inference` and `remote-model` networks, the same
 llama-server URL, alias and key file), so it can never score another backend,
 and checks `http://<gateway>:4513/api/ask/health`. It uses `ASK_RANKER_URL`
 (never `--rank-port` or `ASK_GRANITE=local`; both fail with a message). Its
-image is built from an export of one commit, not a bind-mounted checkout, and
-stamped with the same `GIT_REVISION` as the gateway. The report goes to its own
+image is built from an export of one commit (`tests/ask/eval-manifest.ts`, which reads
+git objects and writes a manifest of every file hash), not a bind-mounted
+checkout: the build fails if the context differs from the manifest or
+`GIT_REVISION` is not the manifest commit. It is stamped with the same
+`GIT_REVISION` as the gateway, and the compose command passes `--profile container`. The report goes to its own
 writable bind `ASK_EVAL_RESULTS_DIR` (default `deploy/eval-results`,
 git-ignored; create it first, writable by the container user). `run --rm`
 keeps no other output, so check the exit status and that the report was written:
@@ -262,7 +265,7 @@ $rev = git rev-parse HEAD
 if (git status --porcelain) { throw "dirty working tree" }
 Remove-Item -Recurse -Force deploy/eval-context -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force deploy/eval-context
-git archive $rev | tar -x -C deploy/eval-context
+node tests/ask/eval-manifest.ts export $rev deploy/eval-context
 New-Item -ItemType Directory -Force deploy/eval-results
 Remove-Item deploy/eval-results/release.json -ErrorAction SilentlyContinue
 $env:GIT_REVISION = $rev
@@ -282,18 +285,22 @@ The run refuses `ASK_SELECTOR_TIMEOUT_MS` other than 6000. `--release`
 needs `--health-url` and certifies only when the deployed gateway's
 `/health` matches the run in every field: `gitSha`, `modelRuntime`,
 `modelAlias`, `corpusVersion`, `selectorTimeoutMs`, `profile` (`native` or
-`container`) and `ranker` (`service`, `loopback` or `none`). A gateway at
+`container`) and `ranker` (`service`, `loopback` or `none`) and `rankerAddress`. A gateway at
 8,000 ms, an old gateway lacking a field or any mismatch fails the run. Without
 `--health-url` a run is development-only. The evaluator's own commit must be
-known, clean and, for a release, a full 40-character SHA: the `ASK_GIT_SHA` stamp
-and the checkout's HEAD must agree (either alone is accepted; a conflict or
-neither is an error), and `--release` refuses a dirty tree. The report records
+known, clean and, for a release, a full 40-character SHA, and the stamp alone
+proves nothing: `ASK_GIT_SHA`, a git checkout's HEAD and a verified source
+manifest (the image has no git) must agree where present, and at least one of
+the last two must exist. A checkout whose cleanliness git cannot tell, a dirty
+tree, a manifest whose files differ, or any conflict fails the run. The report records
 the full identity and `healthChecked`. `--index` and `--lexical` do not use a
 ranker. It checks the service's corpus version first.
 
 `GET /api/ask/health` on the gateway port (not routed by nginx) returns
 `gitSha`, `corpusVersion`, `modelRuntime`, `modelAlias`, `selectorTimeoutMs`,
-`profile` and `ranker`. The SHA comes from the `GIT_REVISION` build arg
+`profile`, `ranker` and `rankerAddress`. `ranker` is the ranker the gateway uses at that
+moment: `none` once a later check refused its corpus. `rankerAddress` is the
+ranker's internal origin (`none` without one), no secret. The SHA comes from the `GIT_REVISION` build arg
 (`ASK_GIT_SHA` in the image; start a native gateway with
 `ASK_GIT_SHA=$(git rev-parse HEAD)`, otherwise it reports `unknown` and the
 release fails).
@@ -303,7 +310,7 @@ Manual release checklist (Ask stays off until every step passes):
 1. Build the images with `--build-arg GIT_REVISION=$(git rev-parse HEAD)` and tag them with that SHA.
 2. Start the stack; `/api/ask/health` shows the expected SHA, corpus version and model alias.
    With the ranker service, the log reads `Ask ranker service serves the current facts`; anything else means lexical-only.
-3. Run the release evaluation (one run covers the dev and old sets), by the ranker the stack uses; never both options together. Native ranker (`ASK_GRANITE=local`): `ASK_GRANITE=local ASK_GIT_SHA=<full-sha> node tests/ask/evaluate.ts --release --rank-port <port> --health-url http://127.0.0.1:4523/api/ask/health --report <file>` (start the native gateway with the same `ASK_GIT_SHA=$(git rev-parse HEAD)`). Container stack (`ASK_RANKER_URL`, no `--rank-port`): the `ask-eval` one-off above, which writes `deploy/eval-results/release.json`. It exits 0 and prints `RELEASE thresholds passed`. A diagnostic run does not count. Every suite in a run passes on its own: at least 90% of its questions (dev: 108 of 120), never pooled with another suite, so 100/120 dev plus 88/88 old fails. The report lists each suite as passed or FAILED (`suites` in the `--report` JSON); one failing suite fails the run.
+3. Run the release evaluation (one run covers the dev and old sets), by the ranker the stack uses; never both options together. Native ranker (`ASK_GRANITE=local`): `ASK_GRANITE=local ASK_GIT_SHA=<full-sha> node tests/ask/evaluate.ts --release --rank-port 4535 --health-url http://127.0.0.1:4523/api/ask/health --report <file>`. Start the native gateway with the same ranker worker and revision: `ASK_GRANITE=local ASK_RANK_PORT=4535 ASK_GIT_SHA=$(git rev-parse HEAD)`. `ASK_RANK_PORT` (1 to 65535, native `ASK_GRANITE=local` only, default 4515) is the worker the gateway asks; the health check then confirms the running gateway is configured like the scored one (same revision, deadline, ranker and ranker address). Scoring itself stays in the evaluator process, because of the model quotas. `--profile native` is the default; the container compose command sets `--profile container`, independent of how the ranker is reached. Container stack (`ASK_RANKER_URL`, no `--rank-port`): the `ask-eval` one-off above, which writes `deploy/eval-results/release.json`. It exits 0 and prints `RELEASE thresholds passed`. A diagnostic run does not count. Every suite in a run passes on its own: at least 90% of its questions (dev: 108 of 120), never pooled with another suite, so 100/120 dev plus 88/88 old fails. The report lists each suite as passed or FAILED (`suites` in the `--report` JSON); one failing suite fails the run.
 4. Warm p95 is under 2 s and no model call takes over 6 s (the evaluator prints both). At most one selector call per question, counted from the gateway's own `X-Ask-Selector-Calls` header: every dispatch attempt counts, including a failed one, and an abstention that reached no model counts 0. Ranker calls (`X-Ask-Ranker-Calls`) are counted apart and never against the limit; the evaluator's own wrapper calls are not counted.
 5. Open the EN and DE pages in local mode; ask one question each.
 6. Run `node services/ask/smoke.ts <gateway url>` for the online answers.

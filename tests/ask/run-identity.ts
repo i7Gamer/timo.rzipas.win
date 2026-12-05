@@ -3,6 +3,10 @@
 // deployed gateway.
 import type { GatewayProfile, RankerState } from '../../services/ask/health.ts';
 import { gitShaFromEnv, UNKNOWN_SHA } from '../../services/ask/health.ts';
+import {
+  loopbackRankerOrigin,
+  NO_RANKER_ADDRESS,
+} from '../../services/ask/ranker-url.ts';
 import { RELEASE_SELECTOR_TIMEOUT_MS } from '../../services/ask/selector-timeout.ts';
 
 export type RunIdentity = {
@@ -14,6 +18,8 @@ export type RunIdentity = {
   selectorTimeoutMs: number;
   profile: GatewayProfile;
   ranker: RankerState;
+  /** Where the ranker is reached (origin), or "none". */
+  rankerAddress: string;
 };
 
 const HEX_SHA = /^[0-9a-f]{7,64}$/i;
@@ -22,36 +28,62 @@ const FULL_SHA = /^[0-9a-f]{40}$/;
 export type CommitEvidence = {
   /** The checkout's HEAD, when the run has a git checkout. */
   head: string | undefined;
-  /** Uncommitted changes in that checkout, when there is one. */
+  /** Uncommitted changes in that checkout; undefined when it cannot be told. */
   dirty: boolean | undefined;
+  /**
+   * The source manifest shipped with an exported build context (see
+   * eval-manifest.ts), checked against the files on disk; undefined when the
+   * run has none.
+   */
+  manifest?: { commit: string | undefined; problems: readonly string[] };
 };
 
 /**
- * The revision of this run. Both the image stamp (ASK_GIT_SHA) and a git
- * checkout are evidence; neither overrides the other, and a stamp alone is
- * no proof of a clean tree. A supplied label is never a fallback.
+ * The revision of this run. The image stamp (ASK_GIT_SHA) only says what the
+ * builder claimed; it is bound to the code by one of two sources: a git
+ * checkout (clean, so HEAD is what runs) or a source manifest that matches the
+ * files on disk. All the evidence present must agree. A stamp with neither
+ * source, a checkout whose cleanliness cannot be told, and a supplied label
+ * never make a known commit.
  */
 export function resolveCommit(
   env: Record<string, string | undefined>,
-  { head, dirty }: CommitEvidence,
+  { head, dirty, manifest }: CommitEvidence,
 ) {
   const stamped = gitShaFromEnv(env);
   const stamp = stamped === UNKNOWN_SHA ? undefined : stamped.toLowerCase();
-  const checkout = head?.trim().toLowerCase();
-  const known = checkout && HEX_SHA.test(checkout) ? checkout : undefined;
-  const problems: string[] = [];
-  let commit = UNKNOWN_SHA;
-  if (stamp && known && stamp !== known)
-    problems.push(
-      `the build stamp ${stamp} and the checkout ${known} disagree (ASK_GIT_SHA)`,
-    );
-  else if (stamp ?? known) commit = (stamp ?? known)!;
-  else
-    problems.push(
-      'the commit is unknown: no ASK_GIT_SHA stamp and no git checkout',
-    );
+  const trimmed = head?.trim().toLowerCase();
+  const checkout = trimmed && HEX_SHA.test(trimmed) ? trimmed : undefined;
+  const source = manifest?.commit?.toLowerCase();
+  const problems = (manifest?.problems ?? []).map(
+    (problem) => `the source manifest: ${problem}`,
+  );
+  if (checkout && dirty === undefined)
+    problems.push('git cannot tell whether the working tree is clean');
   if (dirty) problems.push('the working tree has uncommitted changes');
-  return { commit, problems };
+  const evidence = [stamp, checkout, source].filter(
+    (value): value is string => value !== undefined,
+  );
+  const bound = checkout !== undefined || manifest !== undefined;
+  if (new Set(evidence).size > 1) {
+    problems.push(
+      `the build stamp, checkout and source manifest disagree (${evidence.join(', ')})`,
+    );
+    return { commit: UNKNOWN_SHA, problems };
+  }
+  if (!evidence.length) {
+    problems.push(
+      'the commit is unknown: no ASK_GIT_SHA stamp, git checkout or source manifest',
+    );
+    return { commit: UNKNOWN_SHA, problems };
+  }
+  if (!bound) {
+    problems.push(
+      'the ASK_GIT_SHA stamp is not bound to the code: no git checkout and no source manifest',
+    );
+    return { commit: UNKNOWN_SHA, problems };
+  }
+  return { commit: evidence[0]!, problems };
 }
 
 /** What a release run refuses: another deadline, a doubtful commit, no health check. */
@@ -86,6 +118,7 @@ const HEALTH_FIELDS = [
   ['selectorTimeoutMs', 'selector deadline'],
   ['profile', 'profile'],
   ['ranker', 'ranker'],
+  ['rankerAddress', 'ranker address'],
 ] as const;
 
 /** Every difference between this run and a gateway's /health response. */
@@ -102,6 +135,7 @@ export function healthMismatches(identity: RunIdentity, health: unknown) {
     selectorTimeoutMs: identity.selectorTimeoutMs,
     profile: identity.profile,
     ranker: identity.ranker,
+    rankerAddress: identity.rankerAddress,
   };
   const missing = HEALTH_FIELDS.filter(
     ([field]) => typeof body[field] !== typeof expected[field],
@@ -112,4 +146,37 @@ export function healthMismatches(identity: RunIdentity, health: unknown) {
     ([field, label]) =>
       `${label} differs: run ${expected[field]}, gateway ${body[field]}`,
   );
+}
+
+const PROFILES: readonly GatewayProfile[] = ['native', 'container'];
+
+/**
+ * The deployment shape being certified (--profile). It is its own setting: how
+ * the ranker is reached (ASK_RANKER_URL or the loopback worker) says nothing
+ * about it, since a native gateway may use an HTTP ranker.
+ */
+export function parseProfile(value: string | undefined): GatewayProfile {
+  if (value === undefined) return 'native';
+  const profile = PROFILES.find((known) => known === value);
+  if (!profile) throw new Error(`--profile must be ${PROFILES.join(' or ')}`);
+  return profile;
+}
+
+/** The ranker a run scores through, as /health states it for a gateway. */
+export function evaluatorRanker({
+  url,
+  gateway,
+  rankPort,
+}: {
+  url: string | undefined;
+  gateway: boolean;
+  rankPort: number | undefined;
+}): { ranker: RankerState; rankerAddress: string } {
+  if (gateway && url) return { ranker: 'service', rankerAddress: url };
+  if (gateway)
+    return {
+      ranker: 'loopback',
+      rankerAddress: loopbackRankerOrigin(rankPort),
+    };
+  return { ranker: 'none', rankerAddress: NO_RANKER_ADDRESS };
 }

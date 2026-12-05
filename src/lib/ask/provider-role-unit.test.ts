@@ -27,6 +27,44 @@ describe('namesUnboundProvider', () => {
     ],
     ['Is spotify connect the genre provider?', ['spotify-enrichment'], true],
     ['Is discogs the genre provider?', ['spotify-enrichment'], true],
+    [
+      'Does it get the genres from last.fm and discogs?',
+      ['spotify-enrichment'],
+      true,
+    ],
+    [
+      'Does it get the genres from discogs and last.fm?',
+      ['spotify-enrichment'],
+      true,
+    ],
+    [
+      'Does it get the genres from Spotify Connect and discogs?',
+      ['spotify-enrichment'],
+      true,
+    ],
+    ['Does it get the genres through discogs?', ['spotify-enrichment'], true],
+    ['Bezieht es die Genres über discogs?', ['spotify-enrichment'], true],
+    [
+      'Bezieht es die Genres von last.fm und discogs?',
+      ['spotify-enrichment'],
+      true,
+    ],
+    ['Does it get the genres from last.fm?', ['spotify-enrichment'], false],
+    [
+      'Does it get the genres from last.fm and actually more?',
+      ['spotify-enrichment'],
+      false,
+    ],
+    [
+      'Does it get the genres from last.fm, and really often?',
+      ['spotify-enrichment'],
+      false,
+    ],
+    [
+      'Does last.fm really and actually provide the genres?',
+      ['spotify-enrichment'],
+      false,
+    ],
     ['is last.fm the genre provider?', ['spotify-enrichment'], false],
     [
       'Does React provide both the frontend and the backend?',

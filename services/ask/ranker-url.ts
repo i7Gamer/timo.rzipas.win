@@ -1,5 +1,6 @@
 import { corpusVersion } from '../../src/lib/ask/version.ts';
-import type { RankFacts } from './granite.ts';
+import { DEFAULT_RANK_PORT, type RankFacts } from './granite.ts';
+import { LOOPBACK } from './local-profile.ts';
 import {
   RANKER_PROBE_TIMEOUT_MS,
   RANKER_RETRY,
@@ -31,6 +32,27 @@ export function parseRankerUrl(value: string | undefined) {
   return url.origin;
 }
 
+const MAX_TCP_PORT = 65_535;
+const DIGITS = /^\d{1,5}$/;
+/** What /health and the evaluator's identity say when there is no ranker. */
+export const NO_RANKER_ADDRESS = 'none';
+
+/**
+ * A TCP port for the loopback ranker worker (ASK_RANK_PORT, --rank-port);
+ * undefined falls back to the worker's default.
+ */
+export function parseRankPort(value: string | undefined, name: string) {
+  if (value === undefined) return undefined;
+  const port = DIGITS.test(value) ? Number(value) : NaN;
+  if (!Number.isInteger(port) || port < 1 || port > MAX_TCP_PORT)
+    throw new Error(`${name} must be a TCP port from 1 to ${MAX_TCP_PORT}`);
+  return port;
+}
+
+/** The loopback worker's origin on `port` (default port when unset). */
+export const loopbackRankerOrigin = (port = DEFAULT_RANK_PORT) =>
+  `http://${LOOPBACK}:${port}`;
+
 export type RankerMode = 'none' | 'loopback' | 'service';
 
 /**
@@ -57,6 +79,11 @@ type Log = Pick<Console, 'log' | 'error'>;
 export type RankerConnection = {
   /** The ranker to hand to the gateway; undefined once its corpus is refused. */
   rank: RankFacts | undefined;
+  /**
+   * Whether the ranker is still in use: false once its corpus was refused,
+   * at startup or by a later check. Read at the moment it is needed.
+   */
+  active: () => boolean;
   /** Settles when the background corpus check has finished (for tests and shutdown). */
   settled: Promise<void>;
 };
@@ -82,11 +109,11 @@ export async function connectRanker(
   );
   if (first.status === 'ok') {
     log.log(`Ask ranker service serves the current facts (${corpusVersion})`);
-    return { rank, settled: Promise.resolve() };
+    return { rank, active: () => true, settled: Promise.resolve() };
   }
   if (first.status === 'mismatch') {
     refuse(first.reason);
-    return { rank: undefined, settled: Promise.resolve() };
+    return { rank: undefined, active: () => false, settled: Promise.resolve() };
   }
   log.error(
     `Ask ranker not reachable yet: ${first.reason}. Using the lexical path until it answers.`,
@@ -107,5 +134,5 @@ export async function connectRanker(
           `Ask ranker still not reachable after ${RANKER_RETRY.attempts} checks, giving up checking: ${reason}`,
         );
     });
-  return { rank: gated, settled };
+  return { rank: gated, active: () => !refused, settled };
 }

@@ -1,6 +1,10 @@
-# The release evaluator, built from one pinned revision: the build context is
-# an export of that commit (git archive), never a live working tree, and the
-# image is stamped with the same full SHA as the gateway under test.
+# The release evaluator, built from one pinned commit. The build context must
+# come from `node tests/ask/eval-manifest.ts export <commit> <dir>`: the
+# commit's own files plus .eval-manifest.json, a SHA-256 for each. The build
+# fails unless every file matches that manifest and the manifest is for the
+# same full SHA as GIT_REVISION, so a live or edited checkout cannot be built
+# here under a commit's name. The evaluator checks the manifest again at run
+# time, which is what binds its ASK_GIT_SHA stamp to the code.
 FROM node:24-alpine
 ARG GIT_REVISION=""
 # Refuse an unstamped or malformed revision: a full lowercase hexadecimal SHA.
@@ -9,9 +13,10 @@ RUN test "${#GIT_REVISION}" -eq 40 && ! printf %s "$GIT_REVISION" | grep -q '[^0
 LABEL org.opencontainers.image.revision=$GIT_REVISION
 ENV ASK_GIT_SHA=$GIT_REVISION
 WORKDIR /app
-COPY package.json ./
+COPY package.json .eval-manifest.json ./
 COPY services/ask services/ask
 COPY src src
 COPY tests/ask tests/ask
+RUN node tests/ask/eval-manifest.ts verify /app "$GIT_REVISION"
 USER node
 ENTRYPOINT ["node", "tests/ask/evaluate.ts"]

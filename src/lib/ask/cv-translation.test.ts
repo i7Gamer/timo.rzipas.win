@@ -327,3 +327,108 @@ describe('a translation names its source and its destination', () => {
     );
   });
 });
+
+const POLITE = {
+  en: {
+    polite: 'Can you translate it from English to German for me, please?',
+    joined: 'Please translate it into German or French',
+    joinedFirst: 'Please translate it into French or German',
+    politeJoined: 'Could you translate it for me into Japanese or Korean?',
+    noLanguage: 'Could you translate it for me, please?',
+    notTheFile: 'Please translate this sentence into German for me',
+  },
+  de: {
+    polite:
+      'Kannst du ihn bitte für mich vom Englischen ins Deutsche übersetzen?',
+    joined: 'Übersetze ihn bitte ins Deutsche oder Französische',
+    joinedFirst: 'Übersetze ihn bitte ins Französische oder Deutsche',
+    politeJoined:
+      'Kannst du ihn für mich ins Japanische oder Koreanische übersetzen?',
+    noLanguage: 'Kannst du ihn bitte für mich übersetzen?',
+    notTheFile: 'Übersetze diesen Satz bitte für mich ins Deutsche',
+  },
+} as const;
+
+describe('polite additions and joined destinations after a CV offer', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page the shared planner keeps both files, destination first',
+    (page) => {
+      const p = POLITE[page];
+      const plan = (question: string) => planQuestion(question, page, true);
+      for (const question of [p.polite, p.joined, p.joinedFirst]) {
+        expect(plan(question)).toMatchObject({
+          action: 'document',
+          documents: ['de', 'en'],
+        });
+      }
+      expect(plan(p.polite).unavailable).toBeUndefined();
+      expect(plan(p.joined).unavailable).toBe(true);
+      expect(plan(p.joinedFirst).unavailable).toBe(true);
+      expect(plan(p.politeJoined)).toMatchObject({
+        action: 'document',
+        unavailable: true,
+      });
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'on a %s page requests that are not about the CV stay facts',
+    (page) => {
+      const p = POLITE[page];
+      for (const question of [p.noLanguage, p.notTheFile])
+        expect(planQuestion(question, page, true)).toMatchObject({
+          action: 'fact',
+        });
+      for (const question of [p.polite, p.joined, p.politeJoined])
+        expect(planQuestion(question, page, false)).toMatchObject({
+          action: 'fact',
+        });
+    },
+  );
+
+  describe.each(MODES)('in %s mode', (mode) => {
+    it.each(['en', 'de'] as const)(
+      'on a %s page the follow-ups keep both files and call no gateway',
+      async (page) => {
+        const p = POLITE[page];
+        const { window, ask, gateway } = await chat(page, mode);
+        try {
+          await ask(SCRIPT[page].offer);
+          const calls = gateway.length;
+          const polite = await ask(p.polite);
+          expect(files(polite)).toEqual(DE_FIRST);
+          expect(polite.textContent).not.toContain(UNAVAILABLE_NOTE[page]);
+          for (const question of [p.joined, p.joinedFirst]) {
+            const reply = await ask(question);
+            expect(files(reply)).toEqual(DE_FIRST);
+            expect(reply.textContent).toContain(UNAVAILABLE_NOTE[page]);
+          }
+          const unsupported = await ask(p.politeJoined);
+          expect(files(unsupported).sort()).toEqual(CV_HREFS);
+          expect(unsupported.textContent).toContain(UNAVAILABLE_NOTE[page]);
+          expect(gateway).toHaveLength(calls);
+        } finally {
+          await window.happyDOM.close();
+        }
+      },
+    );
+
+    it.each(['en', 'de'] as const)(
+      'on a %s page the same requests without an offer are left alone',
+      async (page) => {
+        const p = POLITE[page];
+        const { window, ask } = await chat(page, mode);
+        try {
+          for (const question of [p.polite, p.joined]) {
+            const reply = await ask(question);
+            expect(files(reply)).toEqual([]);
+          }
+        } finally {
+          await window.happyDOM.close();
+        }
+      },
+    );
+  });
+});

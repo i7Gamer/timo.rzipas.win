@@ -26,10 +26,14 @@ const ROLE_DETERMINERS = new Set(
 );
 /** Words between a role phrase and the version stated after it ("were both new"). */
 const VERSION_LINKS = new Set(
-  'was were is are be been waren war ist sind both beide beiden beides all alle also auch that which who der die das'.split(
+  'was were is are be been waren war ist sind both sowohl beide beiden beides all alle also auch that which who der die das'.split(
     ' ',
   ),
 );
+/** Words that join two versions of one role ("new and old", "neu oder alt"). */
+const VERSION_JOINS = new Set('and or und oder'.split(' '));
+/** The German pair "als auch" that joins two versions ("sowohl neue als auch alte"). */
+const VERSION_PAIR = ['als', 'auch'];
 /** The value kept for a version word that binds to no role: no recorded amount holds it. */
 export const UNBOUND = 'unbound';
 
@@ -97,10 +101,11 @@ function roleVersions(words: readonly string[]) {
   const claimed = new Set<number>();
   const bind = (roles: readonly Role[], at: number) => {
     const values = versionsOf(words[at]);
-    if (!values.length) return;
+    if (!values.length) return false;
     claimed.add(at);
     for (const role of roles)
       for (const value of values) found[role].add(value);
+    return true;
   };
   const nouns = words.flatMap((noun, index) =>
     ROLE_NOUN.test(noun) ? [index] : [],
@@ -144,7 +149,27 @@ function roleVersions(words: readonly string[]) {
     // The phrase is complete: a version stated after it applies to all of it
     let after = index + 1;
     while (VERSION_LINKS.has(words[after])) after++;
-    if (after < words.length) bind(chain, after);
+    if (after >= words.length || !bind(chain, after)) return;
+    // "both new and old": every joined version binds to the same phrase
+    const nextNoun = nouns[order + 1];
+    let last = after;
+    for (;;) {
+      const join = last + 1;
+      const pair = VERSION_PAIR.every(
+        (word, step) => words[join + step] === word,
+      );
+      const at = pair ? join + VERSION_PAIR.length : join + 1;
+      if (!pair && !VERSION_JOINS.has(words[join])) return;
+      if (!versionsOf(words[at] ?? '').length) return;
+      // A version right before the next role noun qualifies that noun instead
+      const leads =
+        nextNoun !== undefined &&
+        nextNoun - at <= ROLE_WINDOW &&
+        !words.slice(at + 1, nextNoun).some((word) => ROLE_BREAKS.has(word));
+      if (leads) return;
+      bind(chain, at);
+      last = at;
+    }
   });
   const named = nouns.map((index) => ROLE_NOUN.exec(words[index])![1] as Role);
   words.forEach((text, at) => {

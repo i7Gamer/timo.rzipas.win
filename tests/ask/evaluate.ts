@@ -14,11 +14,13 @@
 //
 // Suites: --original --paraphrases --routing --misses --answers (default: all
 // built-in suites). --questions <file> appends a reviewed question set,
-// --report <file> writes the rows as JSON, --rank-port <port> picks the ranker,
+// --report <file> writes the rows as JSON, --rank-port <port> picks the loopback
+// ranker, --profile native|container names the deployment certified (default native),
 // --baseline ignores approved-answers.json, --health-url <url> compares the gateway
 // under test (its /health: commit, runtime, model alias, corpus, selector deadline,
-// profile, ranker) with this run and refuses any difference. The report records
-// that identity. --release requires --health-url and a clean tree at one commit.
+// profile, ranker and its address) with this run and refuses any difference. The report records
+// that identity. --release requires --health-url and a commit bound to the code:
+// a clean git checkout, or the source manifest of an exported build context.
 //
 // Release: --release runs exactly the pinned suites (dev-questions, held-out,
 // original, paraphrases; see release-suites.ts) through the gateway in one run
@@ -32,6 +34,7 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { basename, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Locale } from '../../src/i18n';
 import {
   CLIENT_TIMEOUT,
@@ -42,7 +45,10 @@ import {
 import { assertRoutingExpectations } from '../../src/lib/ask/routing-gate.ts';
 import { corpusVersion } from '../../src/lib/ask/version.ts';
 import { modelRuntime } from '../../services/ask/llama.ts';
-import { parseRankerUrl } from '../../services/ask/ranker-url.ts';
+import {
+  parseRankPort,
+  parseRankerUrl,
+} from '../../services/ask/ranker-url.ts';
 import { effectiveSelectorTimeout } from '../../services/ask/selector-timeout.ts';
 import {
   graniteLocal,
@@ -59,8 +65,11 @@ import {
   approvedAnswers,
   approvedExpectation,
 } from './approved-expectations.ts';
+import { checkManifestAt } from './eval-manifest.ts';
 import {
+  evaluatorRanker,
   healthMismatches,
+  parseProfile,
   releaseRunProblems,
   resolveCommit,
   type RunIdentity,
@@ -90,7 +99,7 @@ import questions from './questions.json' with { type: 'json' };
 import routing from './routing.json' with { type: 'json' };
 
 const LEXICAL_TIMEOUT_MS = 6_000;
-const MAX_PORT = 65_535;
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const flags = process.argv.slice(2);
 const has = (flag: string) => flags.includes(flag);
 const valueOf = (flag: string) => {
@@ -163,15 +172,21 @@ const status = head === undefined ? undefined : git('status', '--porcelain');
 const { commit, problems: commitProblems } = resolveCommit(process.env, {
   head,
   dirty: status === undefined ? undefined : status.trim() !== '',
+  manifest: checkManifestAt(REPO_ROOT),
 });
+const rankPort = parseRankPort(valueOf('--rank-port'), '--rank-port');
 const identity: RunIdentity = {
   commit,
   modelRuntime: model ? modelRuntime(process.env) : 'none',
   modelAlias: model?.MODEL ?? 'none',
   corpusVersion,
   selectorTimeoutMs: selectorTimeout,
-  profile: rankerUrl ? 'container' : 'native',
-  ranker: rankerUrl ? 'service' : mode === 'gateway' ? 'loopback' : 'none',
+  profile: parseProfile(valueOf('--profile')),
+  ...evaluatorRanker({
+    url: rankerUrl,
+    gateway: mode === 'gateway',
+    rankPort,
+  }),
 };
 const healthUrl = valueOf('--health-url');
 if (release) {
@@ -195,14 +210,6 @@ if (healthUrl) {
 const baseline = has('--baseline');
 const reportPath = valueOf('--report');
 const questionsFile = release ? DEV_QUESTIONS_FILE : valueOf('--questions');
-const rankPortValue = valueOf('--rank-port');
-const rankPort =
-  rankPortValue === undefined ? undefined : Number(rankPortValue);
-if (
-  rankPort !== undefined &&
-  (!Number.isInteger(rankPort) || rankPort < 1 || rankPort > MAX_PORT)
-)
-  throw new Error('--rank-port requires a valid TCP port');
 const rankWithGranite = chooseEvaluatorRanker({
   url: process.env.ASK_RANKER_URL,
   graniteLocal,

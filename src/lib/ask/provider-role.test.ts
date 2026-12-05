@@ -108,6 +108,63 @@ describe('provider role binding through the gateway', () => {
     [ENRICHMENT, 'de', 'Bezieht SpotifyTracker seine Genres von Discogs?'],
     [ENRICHMENT, 'de', 'Kommen die Genres von SpotifyTracker aus Discogs?'],
     [ENRICHMENT, 'en', 'Does SpotifyTracker get its genres from discogs?'],
+    [
+      ENRICHMENT,
+      'en',
+      'Does SpotifyTracker get its genres from last.fm and discogs?',
+    ],
+    [
+      ENRICHMENT,
+      'en',
+      'Does SpotifyTracker get its genres from discogs and last.fm?',
+    ],
+    [
+      ENRICHMENT,
+      'en',
+      'Does SpotifyTracker get its genres from Last.fm and Discogs?',
+    ],
+    [
+      ENRICHMENT,
+      'en',
+      'Does SpotifyTracker get its genres from Discogs and Last.fm?',
+    ],
+    [
+      ENRICHMENT,
+      'en',
+      'Does SpotifyTracker get its genres from last.fm or discogs?',
+    ],
+    [ENRICHMENT, 'en', 'Does SpotifyTracker get its genres through discogs?'],
+    [
+      ENRICHMENT,
+      'en',
+      'Does SpotifyTracker get its genres via last.fm and discogs?',
+    ],
+    [
+      ENRICHMENT,
+      'de',
+      'Bezieht SpotifyTracker seine Genres von last.fm und discogs?',
+    ],
+    [
+      ENRICHMENT,
+      'de',
+      'Bezieht SpotifyTracker seine Genres von discogs und last.fm?',
+    ],
+    [
+      ENRICHMENT,
+      'de',
+      'Bezieht SpotifyTracker seine Genres von Last.fm und Discogs?',
+    ],
+    [ENRICHMENT, 'de', 'Bezieht SpotifyTracker seine Genres über discogs?'],
+    [
+      ENRICHMENT,
+      'de',
+      'Bezieht SpotifyTracker seine Genres über last.fm oder discogs?',
+    ],
+    [
+      ENRICHMENT,
+      'de',
+      'Kommen die Genres von SpotifyTracker aus last.fm und discogs?',
+    ],
     [STACK, 'en', 'Does React provide the speed test and Express the backend?'],
     [
       STACK,
@@ -166,7 +223,7 @@ describe('provider role binding through the gateway', () => {
     [
       ENRICHMENT,
       'de',
-      'Liefert Last.fm tats�chlich die Genres von SpotifyTracker?',
+      'Liefert Last.fm tatsächlich die Genres von SpotifyTracker?',
     ],
     [
       STACK,

@@ -246,9 +246,13 @@ const FRAGMENT_FILLER_WORD =
 /** The extra words of a polite or pronominal follow-up ("Can I get it in German?"). */
 const FOLLOW_UP_FILLER_WORD =
   /^(?:can|could|may|might|would|do|i|me|we|you|get|have|it|that|this|as|a|an|also|too|still|instead|actually|just|kann|kannst|koennte|koennten|darf|ich|mir|du|sie|haben|hast|bekommen|ihn|es|diesen|diese|dieses|als|ein|eine|einen|auch|doch|stattdessen|noch|eigentlich|vielleicht|moechte|haette|wuerde|zu|send|give|copy|mail|email|forward|share|provide|schick\w*|send\w*|geb\w*|gib\w*|kopie|exemplar|zukommen|lassen)$/;
-/** The words of a translation request itself: "translate it into", "ins … uebersetzen". */
+/**
+ * The words of a translation request itself: "translate it into", "ins …
+ * uebersetzen", the bounded polite "for me" / "fuer mich" and the "or" that
+ * joins destinations ("German or French").
+ */
 const TRANSLATION_WORD =
-  /^(?:translat\w*|uebersetz\w*|into|to|ins|nach|from|von|vom|aus|dem)$/;
+  /^(?:translat\w*|uebersetz\w*|into|to|ins|nach|from|von|vom|aus|dem|for|fuer|mich|or|oder)$/;
 /** True when every word of the text is edition-fragment filler. */
 const onlyFragmentFiller = (
   text: string,

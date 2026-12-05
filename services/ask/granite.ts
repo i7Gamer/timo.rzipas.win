@@ -9,7 +9,8 @@ import {
   type RescueClause,
 } from './selection.ts';
 
-const GRANITE_PORT = 4515;
+/** The loopback ranker worker's default port (granite.py). */
+export const DEFAULT_RANK_PORT = 4515;
 const RANK_TIMEOUT_MS = 300;
 /** Ranked facts per request; keep equal to MAX_RESULTS in granite.py. */
 export const MAX_RANKED_FACTS = 4;
@@ -35,11 +36,9 @@ export function httpRanker(origin: string): RankFacts {
   };
 }
 
-export function graniteRanker(port = GRANITE_PORT): RankFacts {
+export function graniteRanker(port = DEFAULT_RANK_PORT): RankFacts {
   return httpRanker(`http://${LOOPBACK}:${port}`);
 }
-
-export const rankWithGranite = graniteRanker();
 
 export async function rankedCandidates(
   rank: RankFacts,

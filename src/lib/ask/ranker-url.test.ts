@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_RANK_PORT,
   httpRanker,
   rankedCandidates,
   type RankFacts,
@@ -10,6 +11,8 @@ import {
 } from '../../../services/ask/ranker-check.ts';
 import {
   connectRanker,
+  loopbackRankerOrigin,
+  parseRankPort,
   parseRankerUrl,
   rankerMode,
 } from '../../../services/ask/ranker-url.ts';
@@ -239,5 +242,78 @@ describe('connectRanker', () => {
     expect((await evidence()).map((fact) => fact.id)).toEqual(ids);
     reply = { corpusVersion: 'old-corpus', ids };
     expect(await evidence()).toEqual([]);
+  });
+});
+
+describe('parseRankPort', () => {
+  it('leaves an unset port to the default', () => {
+    expect(parseRankPort(undefined, 'ASK_RANK_PORT')).toBeUndefined();
+  });
+  it.each([
+    ['1', 1],
+    ['4535', 4535],
+    ['65535', 65535],
+  ])('accepts %s', (value, port) => {
+    expect(parseRankPort(value, 'ASK_RANK_PORT')).toBe(port);
+  });
+  it.each(['', '0', '65536', '-1', '45.5', 'abc', '4535x', ' 4535', '123456'])(
+    'refuses %j and names the setting',
+    (value) => {
+      expect(() => parseRankPort(value, 'ASK_RANK_PORT')).toThrow(
+        /ASK_RANK_PORT must be a TCP port/,
+      );
+    },
+  );
+});
+
+describe('loopbackRankerOrigin', () => {
+  it('names the worker by port, defaulting to its own', () => {
+    expect(loopbackRankerOrigin(4535)).toBe('http://127.0.0.1:4535');
+    expect(loopbackRankerOrigin()).toBe(
+      `http://127.0.0.1:${DEFAULT_RANK_PORT}`,
+    );
+  });
+});
+
+describe('connectRanker, ranker still in use', () => {
+  const sink = () => ({ log: vi.fn(), error: vi.fn() });
+  const noSleep = vi.fn(async () => {});
+  const fresh = { corpusVersion, ids: [] };
+  const stale = { corpusVersion: 'old-corpus', ids: [] };
+
+  it('is active for a ranker serving the current corpus', async () => {
+    const connection = await connectRanker(async () => fresh, sink(), {
+      sleep: noSleep,
+    });
+    expect(connection.active()).toBe(true);
+  });
+
+  it('is inactive when the first check refuses the corpus', async () => {
+    const connection = await connectRanker(async () => stale, sink(), {
+      sleep: noSleep,
+    });
+    expect(connection.active()).toBe(false);
+  });
+
+  it('stays active while the ranker is only unreachable', async () => {
+    const connection = await connectRanker(async () => null, sink(), {
+      sleep: noSleep,
+    });
+    await connection.settled;
+    expect(connection.active()).toBe(true);
+  });
+
+  it('turns inactive after a late corpus mismatch', async () => {
+    const rank = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(stale);
+    const connection = await connectRanker(rank, sink(), { sleep: noSleep });
+    await connection.settled;
+    expect(connection.active()).toBe(false);
+  });
+
+  it('turns active-state back never: a recovered ranker stays active', async () => {
+    const rank = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(fresh);
+    const connection = await connectRanker(rank, sink(), { sleep: noSleep });
+    await connection.settled;
+    expect(connection.active()).toBe(true);
   });
 });

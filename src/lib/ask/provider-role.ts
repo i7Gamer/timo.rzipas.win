@@ -1,4 +1,4 @@
-import { facts, normalize } from './catalog.ts';
+import { facts, normalize, normalizeCoordinated } from './catalog.ts';
 import {
   eventFunctionWords,
   supportedVocabulary,
@@ -21,7 +21,7 @@ const PROVIDER_CUE = new RegExp(
     // "get X from Y", "X come from Y"
     String.raw`\b(?:get|gets|got|getting|take|takes|taken|come|comes|came|coming|derive[sd]?|obtain\w*|fetch\w*|pull\w*|sourced?)\b.*\b(?:from|via|through)\b`,
     // "bezieht X von Y", "X kommen aus Y"
-    String.raw`\b(?:bezieht|beziehen|bezogen|kommen|kommt|stammen|stammt|holt|holen|erhaelt|erhalten|bekommt|bekommen)\b.*\b(?:von|aus|bei|via)\b`,
+    String.raw`\b(?:bezieht|beziehen|bezogen|kommen|kommt|stammen|stammt|holt|holen|erhaelt|erhalten|bekommt|bekommen)\b.*\b(?:von|aus|bei|via|ueber)\b`,
   ].join('|'),
 );
 
@@ -66,10 +66,29 @@ const CAPITALISED = /\p{Lu}[\p{L}\p{N}]*(?:[.+#][\p{L}\p{N}]+)*/gu;
  */
 const PROVIDER_SLOT_OPENING = new Set(
   (
-    'is are does do did ist sind from von aus bei by via liefert liefern ' +
-    'bezieht beziehen nutzt'
+    'is are does do did ist sind from through via by von ueber aus bei ' +
+    'liefert liefern bezieht beziehen nutzt'
   ).split(' '),
 );
+/** Words that continue a list of providers ("from last.fm and discogs"). */
+const LIST_JOINERS = new Set('and or und oder'.split(' '));
+/** How many words a provider name spans back to its slot opening ("spotify connect"). */
+const NAME_WORDS = 3;
+
+/**
+ * Whether the word at `index` stands in a provider slot: directly after an
+ * opening word, or after a joiner that continues a list begun by one.
+ */
+function inProviderSlot(words: readonly string[], index: number) {
+  const previous = words[index - 1] ?? '';
+  if (PROVIDER_SLOT_OPENING.has(previous)) return true;
+  return (
+    LIST_JOINERS.has(previous) &&
+    words
+      .slice(Math.max(0, index - 1 - NAME_WORDS), index - 1)
+      .some((word) => PROVIDER_SLOT_OPENING.has(word))
+  );
+}
 /** Where a coordinated request splits into one provider-and-role clause each. */
 const CLAUSE_JOIN = /\b(?:and|und|als auch)\b|,/;
 
@@ -82,7 +101,8 @@ const PROVIDER_FUNCTION_WORDS = new Set([
     'stellt bereit bereitgestellt anbieter genre genres speedtest speedtests ' +
     'geschwindigkeitstest messung messungen test tests speed front back end ' +
     'frontend backend database databases datenbank datenbanken dienst service ' +
-    'engine api use used uses does did ist sind'
+    'engine api use used uses does did ist sind actually really often more ' +
+    'also just only eigentlich wirklich tatsaechlich oft mehr noch auch nur'
   ).split(' '),
 ]);
 
@@ -127,7 +147,7 @@ function candidates(question: string) {
   }
   flush();
   // The same names in lowercase, and words no fact has ever stated ("discogs").
-  const terms = ` ${normalize(question)} `;
+  const terms = ` ${normalizeCoordinated(question)} `;
   for (const name of catalogNames)
     if (terms.includes(` ${name} `) && !NOT_PROVIDERS.has(name))
       names.add(name);
@@ -135,7 +155,7 @@ function candidates(question: string) {
   words.forEach((word, index) => {
     if (
       word.length > 1 &&
-      PROVIDER_SLOT_OPENING.has(words[index - 1] ?? '') &&
+      inProviderSlot(words, index) &&
       !catalogWords.has(word) &&
       !PROVIDER_FUNCTION_WORDS.has(word)
     )

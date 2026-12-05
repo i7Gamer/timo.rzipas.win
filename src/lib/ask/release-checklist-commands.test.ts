@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RELEASE_SELECTOR_TIMEOUT_MS } from '../../../services/ask/selector-timeout';
+import { parseRankPort } from '../../../services/ask/ranker-url';
 import { chooseEvaluatorRanker } from '../../../tests/ask/ranker-source';
 
 const README = readFileSync('services/ask/README.md', 'utf8');
@@ -22,6 +23,7 @@ const PLACEHOLDER_PORT = 4535;
 const RANKER_ORIGIN = 'http://ask-ranker:4515';
 const REPORT_NAME = 'release.json';
 
+const STEP_TEXT = README.match(STEP)?.[0] ?? '';
 const stepCommands = [...(README.match(STEP)?.[0] ?? '').matchAll(COMMAND)].map(
   (match) => match[1]!,
 );
@@ -67,6 +69,16 @@ describe('release checklist step 3, native ranker', () => {
     expect(stepCommands[0]).toContain('--rank-port');
   });
 
+  it('starts the gateway on the same ranker port the evaluator scores with', () => {
+    expect(stepCommands[0]).toContain(`--rank-port ${PLACEHOLDER_PORT}`);
+    expect(STEP_TEXT).toContain(
+      `ASK_GRANITE=local ASK_RANK_PORT=${PLACEHOLDER_PORT}`,
+    );
+    expect(parseRankPort(String(PLACEHOLDER_PORT), 'ASK_RANK_PORT')).toBe(
+      PLACEHOLDER_PORT,
+    );
+  });
+
   it('names the gateway to check and the build it runs', () => {
     expect(stepCommands[0]).toMatch(
       /--health-url http:\/\/127\.0\.0\.1:4523\/api\/ask\/health/,
@@ -92,6 +104,7 @@ describe('ask-eval compose service, container stack', () => {
 
   it('runs --release with the service URL and no --rank-port', () => {
     expect(composeFlags).toContain('--release');
+    expect(composeFlags.join(' ')).toContain('--profile container');
     expect(composeFlags).not.toContain('--rank-port');
     expect(evalService).toMatch(
       /ASK_RANKER_URL: \$\{ASK_RANKER_URL:-http:\/\/ask-ranker:4515\}/,
@@ -129,7 +142,9 @@ describe('ask-eval compose service, container stack', () => {
   });
 
   it('builds from the pinned export with the gateway revision', () => {
-    expect(evalService).toMatch(/context: \$\{ASK_EVAL_CONTEXT:-\.\.\}/);
+    expect(evalService).toMatch(
+      /context: \$\{ASK_EVAL_CONTEXT:-\.\/eval-context\}/,
+    );
     expect(evalService).toContain('dockerfile: services/ask/Dockerfile.eval');
     expect(evalService).toContain('GIT_REVISION: ${GIT_REVISION:-}');
     expect(PROVENANCE).toMatch(
@@ -166,7 +181,10 @@ describe('release checklist, container command', () => {
   });
 
   it('exports one commit as the build context and stamps the same revision', () => {
-    expect(readmeBlock).toContain('git archive $rev');
+    expect(readmeBlock).toContain(
+      'node tests/ask/eval-manifest.ts export $rev deploy/eval-context',
+    );
+    expect(readmeBlock).not.toContain('git archive');
     expect(readmeBlock).toContain('$env:GIT_REVISION = $rev');
     expect(readmeBlock).toContain('$env:ASK_EVAL_CONTEXT');
     expect(readmeBlock).toContain('docker-compose.ask.provenance.yml');
@@ -215,6 +233,7 @@ describe('ask-eval in the remote and public layouts', () => {
 
   it('checks the gateway service, not loopback', () => {
     expect(remote).toContain('http://ask:4513/api/ask/health');
+    expect(remote).toMatch(/- --profile\n\s+- container/);
     expect(remote).not.toContain('127.0.0.1');
   });
 
@@ -272,6 +291,16 @@ describe('Dockerfile.eval', () => {
       'tests/ask',
     ]);
     expect(DOCKERFILE).toMatch(/^USER node$/m);
+  });
+
+  it('copies the source manifest and fails the build when it does not match', () => {
+    expect(DOCKERFILE).toContain('COPY package.json .eval-manifest.json ./');
+    expect(DOCKERFILE).toMatch(
+      /^RUN node tests\/ask\/eval-manifest\.ts verify \/app "\$GIT_REVISION"$/m,
+    );
+    expect(DOCKERFILE.indexOf('eval-manifest.ts verify')).toBeLessThan(
+      DOCKERFILE.indexOf('USER node'),
+    );
     expect(DOCKERFILE).toContain(
       'ENTRYPOINT ["node", "tests/ask/evaluate.ts"]',
     );

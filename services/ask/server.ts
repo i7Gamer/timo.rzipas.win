@@ -19,7 +19,7 @@ import {
 import {
   httpRanker,
   rankedCandidates,
-  rankWithGranite,
+  graniteRanker,
   withRescue,
   type RankFacts,
 } from './granite.ts';
@@ -37,7 +37,14 @@ import {
   parseSelectorTimeout,
   RELEASE_SELECTOR_TIMEOUT_MS,
 } from './selector-timeout.ts';
-import { connectRanker, parseRankerUrl, rankerMode } from './ranker-url.ts';
+import {
+  connectRanker,
+  loopbackRankerOrigin,
+  NO_RANKER_ADDRESS,
+  parseRankPort,
+  parseRankerUrl,
+  rankerMode,
+} from './ranker-url.ts';
 import {
   MODEL,
   selectWithOllama,
@@ -362,7 +369,10 @@ export function createGateway({
   timeout,
   selectorTimeout = UPSTREAM_TIMEOUT,
   profile = 'native',
-  rankerKind = 'loopback',
+  rankerInfo = {
+    kind: 'loopback',
+    address: loopbackRankerOrigin(),
+  },
   local = true,
   origins = LOCAL_ORIGINS,
   privatePets,
@@ -377,8 +387,16 @@ export function createGateway({
   selectorTimeout?: number;
   /** Reported by /health: how this gateway is deployed. */
   profile?: GatewayProfile;
-  /** Reported by /health when `rank` is set: a ranker service or the loopback worker. */
-  rankerKind?: Exclude<RankerState, 'none'>;
+  /**
+   * Reported by /health when `rank` is set: the kind and address of the
+   * ranker, and whether it is still in use (a late corpus mismatch switches
+   * it off, see connectRanker). Read on every /health request.
+   */
+  rankerInfo?: {
+    kind: Exclude<RankerState, 'none'>;
+    address: string;
+    active?: () => boolean;
+  };
   local?: boolean;
   origins?: readonly string[];
   privatePets?: LocalPets;
@@ -388,15 +406,18 @@ export function createGateway({
   /** Source of deadlines and waits; real time unless a test passes its own. */
   clock?: GatewayClock;
 } = {}) {
-  const health = () =>
-    healthBody({
+  const health = () => {
+    const using = rank && (rankerInfo.active?.() ?? true);
+    return healthBody({
       gitSha: gitShaFromEnv(process.env),
       modelRuntime: modelRuntime(process.env),
       modelAlias: MODEL,
       selectorTimeoutMs: selectorTimeout,
       profile,
-      ranker: rank ? rankerKind : 'none',
+      ranker: using ? rankerInfo.kind : 'none',
+      rankerAddress: using ? rankerInfo.address : NO_RANKER_ADDRESS,
     });
+  };
   const siteOrigins = new Map(
     origins.map((origin) => {
       const site = new URL(origin);
@@ -686,12 +707,26 @@ if (import.meta.main) {
     throw new Error('Set ASK_ORIGIN to the site origin in container mode');
   const rankerUrl = parseRankerUrl(process.env.ASK_RANKER_URL);
   const mode = rankerMode({ container, graniteLocal, url: rankerUrl });
-  const rank =
+  const rankPort = parseRankPort(process.env.ASK_RANK_PORT, 'ASK_RANK_PORT');
+  if (rankPort !== undefined && mode !== 'loopback')
+    throw new Error(
+      'ASK_RANK_PORT is for the native loopback ranker (ASK_GRANITE=local) only',
+    );
+  const service =
     mode === 'service' && rankerUrl
-      ? (await connectRanker(httpRanker(rankerUrl), console)).rank
-      : mode === 'loopback'
-        ? rankWithGranite
-        : undefined;
+      ? await connectRanker(httpRanker(rankerUrl), console)
+      : undefined;
+  const rank =
+    service?.rank ??
+    (mode === 'loopback' ? graniteRanker(rankPort) : undefined);
+  const rankerInfo =
+    mode === 'service' && rankerUrl
+      ? {
+          kind: 'service' as const,
+          address: rankerUrl,
+          active: service?.active,
+        }
+      : { kind: 'loopback' as const, address: loopbackRankerOrigin(rankPort) };
   const configuredTimeout = parseSelectorTimeout(
     process.env.ASK_SELECTOR_TIMEOUT_MS,
   );
@@ -711,7 +746,7 @@ if (import.meta.main) {
     privatePets: privatePets ?? undefined,
     selectorTimeout: configuredTimeout,
     profile: container ? 'container' : 'native',
-    rankerKind: mode === 'service' ? 'service' : 'loopback',
+    rankerInfo,
     warmup: process.env.ASK_WARMUP === 'on' ? warmSelector : undefined,
   }).listen(localPorts.gateway, bind, () =>
     console.log('Ask gateway on http://' + bind + ':' + localPorts.gateway),

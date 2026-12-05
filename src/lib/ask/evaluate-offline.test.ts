@@ -106,7 +106,7 @@ describe('evaluator selector deadline and run identity', () => {
   it('refuses --release when the image stamp contradicts the checkout', () => {
     const run = evaluate(['--release'], { ...modelEnv, ASK_GIT_SHA: SHA });
     expect(run.status).not.toBe(0);
-    expect(run.stderr).toMatch(/stamp .* and the checkout .* disagree/);
+    expect(run.stderr).toMatch(/stamp, checkout and source manifest disagree/);
   });
 
   describe('report and gateway health', () => {
@@ -126,6 +126,7 @@ describe('evaluator selector deadline and run identity', () => {
       selectorTimeoutMs: RELEASE_MS,
       profile: 'native',
       ranker: 'none',
+      rankerAddress: 'none',
     };
     const against = async (health: object) => {
       const server = createServer((_request, response) =>
@@ -163,8 +164,59 @@ describe('evaluator selector deadline and run identity', () => {
           selectorTimeoutMs: EXPERIMENT_MS,
           profile: 'native',
           ranker: 'none',
+          rankerAddress: 'none',
           healthChecked: false,
         });
+      },
+      SMOKE_TIMEOUT_MS,
+    );
+
+    it(
+      'takes the profile from --profile, not from the ranker URL',
+      () => {
+        expect(
+          reportOf(
+            { ASK_RANKER_URL: 'http://ask-ranker:4515' },
+            'native-http.json',
+          ),
+        ).toMatchObject({ profile: 'native' });
+        const file = join(dir, 'container.json');
+        const run = evaluate(
+          ['--index', '--original', '--profile', 'container', '--report', file],
+          {},
+        );
+        expect(run.stderr).toBe('');
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({
+          profile: 'container',
+        });
+      },
+      SMOKE_TIMEOUT_MS,
+    );
+
+    it('refuses an unknown --profile', () => {
+      const run = evaluate(['--index', '--profile', 'docker']);
+      expect(run.status).not.toBe(0);
+      expect(run.stderr).toMatch(/--profile must be native or container/);
+    });
+
+    it('refuses a --rank-port that is not a port', () => {
+      const run = evaluate(['--index', '--rank-port', '70000']);
+      expect(run.status).not.toBe(0);
+      expect(run.stderr).toMatch(/--rank-port must be a TCP port/);
+    });
+
+    it(
+      'refuses a gateway whose profile or ranker address differs',
+      async () => {
+        const profile = await against({ ...matching, profile: 'container' });
+        expect(profile.stderr).toMatch(/--health-url: profile differs/);
+        const address = await against({
+          ...matching,
+          rankerAddress: 'http://127.0.0.1:4515',
+        });
+        expect(address.stderr).toMatch(
+          /--health-url: ranker address differs: run none/,
+        );
       },
       SMOKE_TIMEOUT_MS,
     );

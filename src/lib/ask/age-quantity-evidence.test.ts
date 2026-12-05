@@ -282,6 +282,31 @@ const CONDITION_NEGATIVES = [
     'tutto-online-compatibility',
     'Wie viele Tutto-Integrationstests bestanden mit neuem Client und Server?',
   ],
+  // A joined version phrase binds whole: a fact for one version stays partial
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed against the old server for clients both new and old?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed against the old server for clients both old and new?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed with the new client for servers both new and old?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden gegen den alten Server für Clients sowohl neue als auch alte?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden gegen den alten Server für Clients sowohl alte als auch neue?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden mit dem neuen Client für Server, die neu oder alt sind?',
+  ],
   // A version qualifier that binds to no role never falls back to "no condition"
   [
     'tutto-online-compatibility',
@@ -515,6 +540,14 @@ const BOUND = [
   [
     'tutto-online-compatibility',
     'How many Tutto integration tests passed with a client that is new and a server that is old?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'How many Tutto integration tests passed against the old server for clients that are new?',
+  ],
+  [
+    'tutto-online-compatibility',
+    'Wie viele Tutto-Integrationstests bestanden gegen den alten Server für Clients, die neu sind?',
   ],
   [
     'tutto-online-compatibility',
