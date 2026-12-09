@@ -29,3 +29,6 @@ deploy/status/
 
 # local working notes (never published)
 *.local.md
+.local-ask/
+deploy/eval-results/
+deploy/eval-context/

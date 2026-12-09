@@ -14,6 +14,12 @@ export const STORAGE_TOTAL = '140 TB';
 export const RAM_TOTAL = '64 GB';
 
 /**
+ * Workstation system memory, as confirmed by Timo. The RTX 5090's 32 GB on
+ * the GPU row is video memory and must not be confused with it.
+ */
+export const WORKSTATION_RAM = '64 GB DDR5';
+
+/**
  * One row in a machine's spec sheet. The value is either a literal
  * (product names, which are the same in every language) or a UI key
  * (anything that needs translating).
@@ -59,7 +65,7 @@ export const MACHINES: readonly Machine[] = [
     terminalTitle: 'timo@desktop:~',
     specs: [
       { labelKey: 'homelab.hw.cpu', value: 'Intel Core i7-13700K · 16C / 24T' },
-      { labelKey: 'homelab.hw.ram', value: '32 GB DDR5' },
+      { labelKey: 'homelab.hw.ram', value: WORKSTATION_RAM },
       { labelKey: 'homelab.hw.gpu', value: 'NVIDIA GeForce RTX 5090 · 32 GB' },
       {
         labelKey: 'homelab.hw.storage',

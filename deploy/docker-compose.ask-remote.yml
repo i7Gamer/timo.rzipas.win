@@ -1,0 +1,91 @@
+# Remote-model variant of docker-compose.ask.yml. Use it as an override:
+#   docker compose -f deploy/docker-compose.ask.yml -f deploy/docker-compose.ask-remote.yml up
+# `ask` calls a llama-server (llama.cpp) on another LAN machine at
+# ASK_LLAMA_URL (required); the key file ASK_LLAMA_API_KEY_FILE_HOST on this
+# host is mounted read-only, and only its in-container path is passed as a
+# setting. The packaged `ollama` container is not started.
+#
+# With ASK_MODEL_RUNTIME=ollama it calls an Ollama at ASK_OLLAMA_URL instead.
+#
+# `ask` needs a route to that machine, so it joins the `remote-model` network,
+# which is NOT internal. The network cannot restrict the destination: the host
+# firewall must allow only the remote model port (Ollama 11434, llama-server
+# 8091, the one fixed port of start-llama-server.ps1). See "Remote model" in
+# services/ask/README.md for the DOCKER-USER rule.
+services:
+  ask:
+    # The packaged Ollama is not started here; only the optional ranker gates
+    # the gateway, and only when something starts it (profile `ranker`).
+    depends_on: !override
+      ask-ranker:
+        condition: service_healthy
+        required: false
+    network_mode: !reset null
+    environment:
+      # nginx is the only ingress and overwrites X-Forwarded-For (see
+      # deploy/ask-proxy.conf), so the gateway may key quotas on its last hop.
+      ASK_TRUST_PROXY: 'on'
+      # The reviewed production runtime; set ASK_MODEL_RUNTIME=ollama for Ollama.
+      ASK_MODEL_RUNTIME: ${ASK_MODEL_RUNTIME:-llama-server}
+      ASK_OLLAMA_URL: ${ASK_OLLAMA_URL:-}
+      ASK_OLLAMA_MODEL: ${ASK_OLLAMA_MODEL:-qwen3:1.7b}
+      # Required for any model but the default; see "Remote model".
+      ASK_OLLAMA_MODEL_DIGEST: ${ASK_OLLAMA_MODEL_DIGEST:-}
+      # llama-server runtime: all three are required by it, none by Ollama.
+      ASK_LLAMA_URL: ${ASK_LLAMA_URL:-}
+      ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:-}
+      ASK_LLAMA_API_KEY_FILE: ${ASK_LLAMA_API_KEY_FILE_HOST:+/run/secrets/llama-key}
+    volumes:
+      - type: bind
+        source: ${ASK_LLAMA_API_KEY_FILE_HOST:-/dev/null}
+        target: /run/secrets/llama-key
+        read_only: true
+    networks:
+      inference:
+        # nginx proxies /api/ask to the host name `ollama`, as in the packaged
+        # stack where the gateway shares that container's network.
+        aliases:
+          - ollama
+      remote-model: {}
+
+  # The release evaluator for this layout (see ask-eval in docker-compose.ask.yml).
+  # It must use the gateway's model runtime and endpoint, so it takes the same
+  # settings and key file as `ask`, joins the same networks, and asks the
+  # gateway by its service name. /health must match, or the run is refused.
+  ask-eval:
+    network_mode: !reset null
+    command: !override
+      - --release
+      - --profile
+      - container
+      - --health-url
+      - http://ask:4513/api/ask/health
+      - --report
+      - /results/release.json
+    environment:
+      ASK_MODEL_RUNTIME: ${ASK_MODEL_RUNTIME:-llama-server}
+      ASK_OLLAMA_URL: ${ASK_OLLAMA_URL:-}
+      ASK_OLLAMA_MODEL: ${ASK_OLLAMA_MODEL:-qwen3:1.7b}
+      ASK_OLLAMA_MODEL_DIGEST: ${ASK_OLLAMA_MODEL_DIGEST:-}
+      ASK_LLAMA_URL: ${ASK_LLAMA_URL:-}
+      ASK_LLAMA_MODEL_ALIAS: ${ASK_LLAMA_MODEL_ALIAS:-}
+      ASK_LLAMA_API_KEY_FILE: ${ASK_LLAMA_API_KEY_FILE_HOST:+/run/secrets/llama-key}
+    volumes:
+      - type: bind
+        source: ${ASK_LLAMA_API_KEY_FILE_HOST:-/dev/null}
+        target: /run/secrets/llama-key
+        read_only: true
+    networks:
+      - inference
+      - remote-model
+
+  # Not started in this variant (activate with --profile local-model).
+  ollama:
+    profiles: [local-model]
+
+  # The optional Granite ranker (profile `ranker`, see docker-compose.ask.yml)
+  # stays on the internal `inference` network, which `ask` joins above, so
+  # ASK_RANKER_URL=http://ask-ranker:4515 reaches it without a route out.
+
+networks:
+  remote-model: {}

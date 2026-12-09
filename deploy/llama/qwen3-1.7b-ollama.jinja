@@ -1,0 +1,20 @@
+{#- Mirrors Ollama's qwen3:1.7b Go template for plain chats (no tools, think=false) so llama-server renders the same prompt text. -#}
+{%- set ns = namespace(last_user=-1) -%}
+{%- for message in messages -%}
+{%- if message.role == 'user' -%}{%- set ns.last_user = loop.index0 -%}{%- endif -%}
+{%- endfor -%}
+{%- for message in messages -%}
+{%- if message.role == 'system' -%}
+{{- '<|im_start|>system\n\n' + message.content + '<|im_end|>\n' -}}
+{%- elif message.role == 'user' -%}
+{{- '<|im_start|>user\n' + message.content -}}
+{%- if loop.index0 == ns.last_user -%}{{- ' /no_think' -}}{%- endif -%}
+{{- '<|im_end|>\n' -}}
+{%- elif message.role == 'assistant' -%}
+{{- '<|im_start|>assistant\n' + message.content -}}
+{%- if not loop.last -%}{{- '<|im_end|>\n' -}}{%- endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- if messages[-1].role != 'assistant' -%}
+{{- '<|im_start|>assistant\n<think>\n\n</think>\n\n' -}}
+{%- endif -%}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "gemma4-e4b",
+  "backend": "llama-server",
+  "ggufFile": "models/gemma4-e4b.gguf",
+  "ggufSha256": "370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c",
+  "alias": "gemma4-e4b@sha256-370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c",
+  "template": "gemma4-plain.jinja",
+  "templateSha256": "875a465bafb54e48ca81e68426181cf8403b142c5be308edb03e3a01fd864be5",
+  "contextTokens": 4096,
+  "parallelSlots": 1,
+  "gpuLayers": 99,
+  "priority": "High"
+}
