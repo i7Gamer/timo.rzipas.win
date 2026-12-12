@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { t, type Locale } from '../i18n';
 import {
   applyStatuses,
   CHECK_TIME_FORMAT,
@@ -30,6 +31,13 @@ function grid(html: string): HTMLElement {
   document.body.innerHTML = `<div data-status-grid data-label-online="online" data-label-offline="offline" data-label-unknown="unknown">${html}</div>
     <span data-status-asof data-label="(as of {time})" hidden></span>`;
   return document.querySelector('[data-status-grid]') as HTMLElement;
+}
+
+function stubFetch(body: unknown, ok = true): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ ok, json: async () => body })),
+  );
 }
 
 function dotOf(name: string): DOMTokenList {
@@ -206,13 +214,6 @@ describe('markStaleData', () => {
 });
 
 describe('loadLiveStatus', () => {
-  function stubFetch(body: unknown, ok = true): void {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ ok, json: async () => body })),
-    );
-  }
-
   it('marks stale readings unknown and shows their as-of note', async () => {
     const root = grid(card('Plex'));
     const asOf = document.querySelector('[data-status-asof]') as HTMLElement;
@@ -440,18 +441,28 @@ describe('startLiveStatus', () => {
   });
 });
 
-describe('updateCounts', () => {
-  function counted(): HTMLElement {
-    return grid(`
-      <p data-status-summary data-static="3 services" data-template="{total} services · {online} online · checked {time}">3 services</p>
+describe('service counts', () => {
+  const now = new Date('2026-09-07T09:01:00Z');
+
+  function counted(
+    locale: Locale = 'en',
+    secondService = 'Sonarr',
+  ): HTMLElement {
+    const count = (total: number) =>
+      t(locale, 'services.count').replace('{total}', String(total));
+    const group = t(locale, 'services.groupOnline');
+    const root = grid(`
+      <p data-status-summary data-static="${count(4)}" data-template="${t(locale, 'services.summaryLive')}">${count(4)}</p>
       <section data-service-group="a">
-        <span data-group-count data-static="2 services" data-template="{online}/{total} online">2 services</span>
-        ${card('Plex')}${card('Sonarr')}
+        <span data-group-count data-static="${count(2)}" data-template="${group}">${count(2)}</span>
+        ${card('Plex')}${card(secondService)}
       </section>
       <section data-service-group="b">
-        <span data-group-count data-static="2 services" data-template="{online}/{total} online">2 services</span>
-        ${card('Tutto')}${card('Later', 'planned')}
+        <span data-group-count data-static="${count(2)}" data-template="${group}">${count(2)}</span>
+        ${card('Tutto')}${card('MySpeed')}${card('Later', 'planned')}
       </section>`);
+    root.dataset.labelUnknown = t(locale, 'status.unknown');
+    return root;
   }
   const summary = () =>
     document.querySelector('[data-status-summary]')!.textContent;
@@ -459,17 +470,113 @@ describe('updateCounts', () => {
     document.querySelector(`[data-service-group="${id}"] [data-group-count]`)!
       .textContent;
 
-  it('counts online services overall and per group, ignoring planned ones', () => {
+  it('counts each status overall and per group, ignoring planned cards', () => {
     const root = counted();
     applyStatuses(
       root,
-      { services: { Plex: 'online', Sonarr: 'offline', Tutto: 'online' } },
+      {
+        services: {
+          Plex: 'online',
+          Sonarr: 'offline',
+          Tutto: 'online',
+          Later: 'offline',
+        },
+      },
       LABELS,
     );
     updateCounts(root, '12:04');
-    expect(summary()).toBe('3 services · 2 online · checked 12:04');
-    expect(groupCount('a')).toBe('1/2 online');
-    expect(groupCount('b')).toBe('1/1 online');
+    expect(summary()).toBe(
+      '4 services · 2 online · 1 offline · 1 unknown · checked 12:04',
+    );
+    expect(groupCount('a')).toBe('1 online · 1 offline · 0 unknown');
+    expect(groupCount('b')).toBe('1 online · 0 offline · 1 unknown');
+  });
+
+  it.each([
+    { services: {} },
+    { services: null },
+    { services: [] },
+    { services: { Plex: 'broken' } },
+    { services: { Other: 'online' } },
+    { services: { Later: 'offline' } },
+  ])(
+    'restores static counts for a fresh map with no matching readings: %j',
+    async ({ services }) => {
+      const root = counted();
+      const generatedAt = now.toISOString();
+      stubFetch({
+        generatedAt,
+        services: { Plex: 'online', Tutto: 'offline' },
+      });
+      await loadLiveStatus(root, null, now);
+      expect(summary()).toContain('checked');
+      stubFetch({ generatedAt, services });
+      await loadLiveStatus(root, null, now);
+      expect(summary()).toBe('4 services');
+      expect(groupCount('a')).toBe('2 services');
+      expect(groupCount('b')).toBe('2 services');
+      expect(labelOf('Plex')).toBe('unknown');
+    },
+  );
+
+  it.each(['en', 'de'] as const)(
+    'distinguishes unmonitored cards and leaves unchecked groups static in %s',
+    async (locale) => {
+      const root = counted(locale, 'Bulk Storage');
+      stubFetch({
+        generatedAt: now.toISOString(),
+        services: { Plex: 'online' },
+      });
+      const previousLang = document.documentElement.lang;
+      document.documentElement.lang = locale;
+      try {
+        await loadLiveStatus(root, null, now);
+      } finally {
+        document.documentElement.lang = previousLang;
+      }
+      const time = now.toLocaleTimeString(locale, CHECK_TIME_FORMAT);
+      const de = locale === 'de';
+      expect(summary()).toBe(
+        de
+          ? `4 Dienste · 1 online · 0 offline · 3 unbekannt · geprüft um ${time}`
+          : `4 services · 1 online · 0 offline · 3 unknown · checked ${time}`,
+      );
+      expect(groupCount('a')).toBe(
+        de
+          ? '1 online · 0 offline · 1 unbekannt'
+          : '1 online · 0 offline · 1 unknown',
+      );
+      expect(groupCount('b')).toBe(de ? '2 Dienste' : '2 services');
+      expect(labelOf('Bulk Storage')).toBe(de ? 'unbekannt' : 'unknown');
+    },
+  );
+
+  it('reports a confirmed outage until the readings become stale', async () => {
+    const root = counted();
+    const asOf = document.querySelector<HTMLElement>('[data-status-asof]')!;
+    stubFetch({
+      generatedAt: now.toISOString(),
+      services: {
+        Plex: 'offline',
+        Sonarr: 'offline',
+        Tutto: 'offline',
+        MySpeed: 'offline',
+      },
+    });
+    await loadLiveStatus(root, asOf, now);
+    expect(summary()).toContain(
+      '4 services · 0 online · 4 offline · 0 unknown · checked',
+    );
+    expect(groupCount('a')).toBe('0 online · 2 offline · 0 unknown');
+    expect(asOf.hidden).toBe(true);
+    const stale = new Date(
+      now.getTime() + STATUS_STALE_AFTER_MINUTES * STATUS_REFRESH_MS + 1,
+    );
+    await loadLiveStatus(root, asOf, stale);
+    expect(summary()).toBe('4 services');
+    expect(groupCount('a')).toBe('2 services');
+    expect(groupCount('b')).toBe('2 services');
+    expect(asOf.hidden).toBe(false);
   });
 
   it('falls back to the static texts without a fresh check', () => {
@@ -477,7 +584,7 @@ describe('updateCounts', () => {
     applyStatuses(root, { services: { Plex: 'online' } }, LABELS);
     updateCounts(root, '12:04');
     updateCounts(root, null);
-    expect(summary()).toBe('3 services');
+    expect(summary()).toBe('4 services');
     expect(groupCount('a')).toBe('2 services');
   });
 
