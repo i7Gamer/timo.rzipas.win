@@ -12,7 +12,12 @@
 //   REFLOW_DIST=dist pnpm vitest run reflow-chromium
 //
 // ASK_CHROMIUM_PATH selects an installed browser.
-import { chromium, type Browser, type Page } from 'playwright-core';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startLocaleServer } from '../../scripts/locale-server.ts';
 import { PROJECTS } from '../data/projects';
@@ -247,6 +252,19 @@ describe.skipIf(!enabled).each(PROFILES)(
   },
 );
 
+async function newLargeTextPage(context: BrowserContext, locale: Locale) {
+  await context.addCookies([{ name: 'lang', value: locale, url: origin }]);
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Page.setFontSizes', {
+    fontSizes: {
+      standard: DEFAULT_FONT_PX * DOUBLED_TEXT,
+      fixed: DEFAULT_FIXED_FONT_PX * DOUBLED_TEXT,
+    },
+  });
+  return page;
+}
+
 /** A sticky header may cover a control even when all ancestor sizes are correct. */
 const SHORT_HEIGHT = 480;
 describe.skipIf(!enabled).each(LOCALES as Locale[])(
@@ -261,17 +279,7 @@ describe.skipIf(!enabled).each(LOCALES as Locale[])(
           reducedMotion: 'reduce',
         });
         try {
-          await context.addCookies([
-            { name: 'lang', value: locale, url: origin },
-          ]);
-          const page = await context.newPage();
-          const cdp = await context.newCDPSession(page);
-          await cdp.send('Page.setFontSizes', {
-            fontSizes: {
-              standard: DEFAULT_FONT_PX * DOUBLED_TEXT,
-              fixed: DEFAULT_FIXED_FONT_PX * DOUBLED_TEXT,
-            },
-          });
+          const page = await newLargeTextPage(context, locale);
           expect((await page.goto(path))?.ok()).toBe(true);
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           expect(
@@ -321,6 +329,88 @@ describe.skipIf(!enabled).each(LOCALES as Locale[])(
             }
             expect(checked).toBeGreaterThan(0);
           }
+        } finally {
+          await context.close();
+        }
+      },
+      TEST_TIMEOUT_MS,
+    );
+  },
+);
+
+/** Cover the gap between a narrow phone and the usual inline navigation. */
+describe.skipIf(!enabled).each(LOCALES as Locale[])(
+  'mobile navigation in %s',
+  (locale) => {
+    it(
+      'keeps the menu and language control usable with doubled text',
+      async () => {
+        const context = await browser.newContext({
+          baseURL: origin,
+          viewport: { width: NARROWEST_VIEWPORT_PX, height: SHORT_HEIGHT },
+          reducedMotion: 'reduce',
+        });
+        try {
+          const page = await newLargeTextPage(context, locale);
+          const path = pageHref('projects') + '?from=nav#projects';
+          expect((await page.goto(path))?.ok()).toBe(true);
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          const url = page.url();
+          const header = page.locator('body > header');
+          const menu = header.locator('[data-mobile-nav]');
+          const summary = menu.locator('summary');
+          const language = header.locator('[data-lang-switch]');
+          const target = locale === 'de' ? 'en' : 'de';
+          const open = () => menu.evaluate((el) => el.hasAttribute('open'));
+
+          await summary.press('Enter');
+          expect(await open()).toBe(true);
+          await page.keyboard.press('Tab');
+          expect(await menu.locator('a:focus').count()).toBe(1);
+          expect(
+            await menu.locator('[aria-current="page"]').getAttribute('href'),
+          ).toBe(pageHref('projects'));
+          await page.keyboard.press('Escape');
+          expect(await open()).toBe(false);
+          expect(
+            await summary.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+
+          await page.keyboard.press('Space');
+          for (const link of await menu.locator('a').all()) {
+            await page.keyboard.press('Tab');
+            expect(
+              await link.evaluate((el) => el === document.activeElement),
+            ).toBe(true);
+          }
+          await page.keyboard.press('Tab');
+          expect(await open()).toBe(false);
+          expect(
+            await language.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+          expect(await language.getAttribute('lang')).toBe(target);
+
+          // 640px used to force the inline row and push the theme
+          // control partly off-screen at this text size.
+          await page.setViewportSize({
+            width: 640,
+            height: VIEWPORT_HEIGHT_PX,
+          });
+          expect(await summary.isVisible()).toBe(true);
+          expect(
+            await header.evaluate((el) => el.scrollWidth - el.clientWidth),
+          ).toBeLessThanOrEqual(SUBPIXEL_TOLERANCE_PX);
+          await summary.click();
+          expect(await open()).toBe(true);
+          await page.mouse.click(4, 4);
+          expect(await open()).toBe(false);
+
+          await Promise.all([
+            page.waitForEvent('load'),
+            language.press('Enter'),
+          ]);
+          expect(page.url()).toBe(url);
+          expect(await page.locator('html').getAttribute('lang')).toBe(target);
         } finally {
           await context.close();
         }

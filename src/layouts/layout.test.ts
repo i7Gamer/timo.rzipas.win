@@ -98,17 +98,18 @@ describe('header', () => {
     const rowTag = /<div\b[^>]*>/.exec(header)?.[0];
     const navTag = /<nav\b[^>]*>/.exec(header)?.[0];
     for (const tag of [rowTag, navTag]) {
-      expect(tag).toContain('max-xs:flex-wrap');
+      expect(tag).toContain('@max-xs:flex-wrap');
       expect(tag).not.toMatch(UNCONDITIONAL_WRAP);
     }
   });
 
-  it('switches between the menu and the inline links at the same width', () => {
+  it('switches both navigations at the same font-relative width', () => {
     const header = read('components/Header.astro');
     const navTag = /<nav\b[^>]*>/.exec(header)?.[0];
     const menuTag = /<details\b[^>]*>/.exec(header)?.[0];
-    expect(navTag).toContain('min-[400px]:flex');
-    expect(menuTag).toContain('min-[400px]:hidden');
+    expect(header).toContain('@container');
+    expect(navTag).toContain('@min-[25rem]:flex');
+    expect(menuTag).toContain('@min-[25rem]:hidden');
   });
 });
 

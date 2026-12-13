@@ -14,15 +14,17 @@ const navItems = NAV.map(({ href, labelKey }) => ({
   inSection: isSectionPath(currentPath, href),
 }));
 
+// The header is its own size container. Rem thresholds follow both the
+// browser's default font size and text enlarged on the page itself.
 // The menu panel centres under its button. Below xs (a narrow phone at a
 // large text size) that could push it off-screen, so it centres in the
 // header row instead and never grows past the page gutters.
 const MENU_PANEL_CLASS =
-  'panel absolute top-full left-1/2 z-10 mt-2 min-w-[min(--spacing(36),100%_-_--spacing(8))] -translate-x-1/2 p-1 xs:min-w-36';
+  'panel absolute top-full left-1/2 z-10 mt-2 min-w-[min(--spacing(36),100%_-_--spacing(8))] -translate-x-1/2 p-1 @xs:min-w-36';
 ---
 
-<header class="border-line bg-surface/90 relative z-10 border-b backdrop-blur">
-  <div class="max-w-page max-xs:flex-wrap relative mx-auto flex w-full items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+<header class="@container border-line bg-surface/90 relative z-10 border-b backdrop-blur">
+  <div class="max-w-page @max-xs:flex-wrap relative mx-auto flex w-full items-center justify-between gap-2 px-4 py-3 @min-[40rem]:gap-3 @min-[40rem]:px-6">
     <a
       href={HOME_HREF}
       class="text-ink hover:text-accent shrink-0 font-mono text-sm font-semibold transition-colors"
@@ -32,16 +34,16 @@ const MENU_PANEL_CLASS =
 
     <nav
       aria-label={t(locale, 'a11y.mainNav')}
-      class="max-xs:flex-wrap -my-1.5 hidden items-center gap-0.5 py-1.5 min-[400px]:flex sm:gap-1"
+      class="@max-xs:flex-wrap -my-1.5 hidden items-center gap-0.5 py-1.5 @min-[25rem]:flex @min-[40rem]:gap-1"
     >
       {navItems.map(({ href, label, active, inSection }) => (
         <a
           href={href}
           aria-current={active ? 'page' : inSection ? 'location' : undefined}
           class:list={[
-            'shrink-0 rounded-md px-1.5 py-1 text-xs whitespace-nowrap transition-colors sm:px-3 sm:text-sm',
+            'shrink-0 rounded-md px-1.5 py-1 text-xs whitespace-nowrap transition-colors @min-[40rem]:px-3 @min-[40rem]:text-sm',
             inSection ? 'text-accent font-medium' : 'text-muted hover:text-ink',
-            href === HOME_HREF && 'hidden sm:inline-block',
+            href === HOME_HREF && 'hidden @min-[40rem]:inline-block',
           ]}
         >
           {label}
@@ -49,8 +51,8 @@ const MENU_PANEL_CLASS =
       ))}
     </nav>
 
-    <details class="xs:relative min-[400px]:hidden">
-      <summary class="btn-muted flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+    <details data-mobile-nav class="@xs:relative @min-[25rem]:hidden">
+      <summary class="btn-muted @max-xs:px-1 flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
         {t(locale, 'nav.menu')} <span aria-hidden="true">▾</span>
       </summary>
       <nav aria-label={t(locale, 'a11y.mainNav')} class={MENU_PANEL_CLASS}>
@@ -79,6 +81,37 @@ const MENU_PANEL_CLASS =
     </div>
   </div>
 </header>
+
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>('[data-mobile-nav]');
+
+  if (menu) {
+    // Leave opening, Enter/Space and disclosure state to native details.
+    menu.addEventListener('keydown', (event) => {
+      if (menu.open && event.key === 'Escape') {
+        event.preventDefault();
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+      }
+    });
+    menu.addEventListener('focusout', ({ relatedTarget }) => {
+      if (relatedTarget instanceof Node && !menu.contains(relatedTarget)) {
+        menu.open = false;
+      }
+    });
+    document.addEventListener('click', ({ target }) => {
+      if (menu.open && target instanceof Element && !menu.contains(target)) {
+        menu.open = false;
+      }
+    });
+
+    // Switching to the inline navigation must not leave a stale open
+    // panel when the user rotates back. Use the actual CSS visibility.
+    new ResizeObserver(() => {
+      if (menu.open && !menu.getClientRects().length) menu.open = false;
+    }).observe(menu);
+  }
+</script>
 
 <style>
   /* Leave room for keyboard focus below a wrapped header. Font-relative
