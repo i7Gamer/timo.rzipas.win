@@ -49,7 +49,7 @@ describe('Header', () => {
   // Home entry would be a duplicate there.
   it('hides the redundant Home entry on small screens', async () => {
     expect(await renderHeader('/')).toMatch(
-      /href="\/"[^>]*class="[^"]*hidden sm:inline-block/,
+      /href="\/"[^>]*class="[^"]*hidden @min-\[40rem\]:inline-block/,
     );
   });
 
