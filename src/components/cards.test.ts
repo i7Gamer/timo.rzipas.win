@@ -130,6 +130,81 @@ describe('ProjectCard live links', () => {
   });
 });
 
+describe('public project actions', () => {
+  const hosted = [
+    [
+      'SpotifyTracker',
+      'https://music.rzipas.win/overview',
+      'View listening stats',
+      'Hörstatistik öffnen',
+    ],
+    ['Tutto', 'https://tutto.rzipas.win/', 'Play Tutto', 'Tutto spielen'],
+    [
+      'MySpeed',
+      'https://myspeed.rzipas.win/',
+      'Open MySpeed',
+      'MySpeed öffnen',
+    ],
+  ] as const;
+
+  it.each(['en', 'de'] as const)(
+    'names each live destination and links only published releases in %s',
+    async (locale) => {
+      const container = await AstroContainer.create();
+      const labels =
+        locale === 'de'
+          ? ['Mehr zum Projekt', 'Quellcode', 'Versionen']
+          : ['Project details', 'Source code', 'Releases'];
+
+      const document = new Window().document;
+      for (const entry of PROJECTS) {
+        document.body.innerHTML = await container.renderToString(ProjectCard, {
+          props: { project: entry, locale },
+        });
+        const actions = document.querySelector('[data-project-actions]')!;
+        const links = [...actions.querySelectorAll('a')];
+        const name = entry.displayName?.[locale] ?? entry.name;
+        expect(links[0].getAttribute('aria-label')).toBe(
+          `${labels[0]}: ${name}`,
+        );
+        expect(links[0].getAttribute('href')).toBe(`/projects/${entry.slug}/`);
+        expect(links[0].hasAttribute('target')).toBe(false);
+        expect(actions.textContent).not.toMatch(/\bdemo\b/i);
+        for (const link of links.slice(1)) {
+          expect(link.getAttribute('target')).toBe('_blank');
+          expect(link.getAttribute('rel')).toBe('noopener');
+        }
+
+        const live = hosted.find(([projectName]) => projectName === entry.name);
+        if (!live) {
+          // A public repo alone does not imply a release, or a live service.
+          expect(links.map((a) => a.getAttribute('href')).slice(1)).toEqual(
+            entry.sources?.map(({ href }) => href) ??
+              (entry.repo ? [entry.repo] : []),
+          );
+          continue;
+        }
+        const repo = `https://github.com/i7Gamer/${name}`;
+        expect(links.slice(1).map((a) => a.getAttribute('href'))).toEqual([
+          repo,
+          `${repo}/releases`,
+          live[1],
+        ]);
+        expect(links.slice(1).map((a) => a.textContent.trim())).toEqual([
+          labels[1],
+          labels[2],
+          live[locale === 'de' ? 3 : 2],
+        ]);
+        for (const i of [1, 2]) {
+          expect(links[i].getAttribute('aria-label')).toBe(
+            `${labels[i]}: ${name}`,
+          );
+        }
+      }
+    },
+  );
+});
+
 describe('ProjectCard forks', () => {
   const forked: Project = { ...project, name: 'ForkedTool', fork: true };
 

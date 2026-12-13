@@ -36,6 +36,10 @@ export interface Project {
   repo?: string;
   sources?: Array<{ href: string; label: Localized<string> }>;
   link?: string;
+  /** Describe what the visitor will actually find at the live link. */
+  linkLabel?: Record<Locale, string>;
+  /** Explicitly opt in only for projects with published releases. */
+  releases?: string;
   status: ProjectStatus;
   /** Set when the project is a fork I contribute to rather than my own. */
   fork?: boolean;
@@ -55,6 +59,7 @@ export function projectName(project: Project, locale: Locale): string {
 export function projectSources(
   project: Project,
   locale: Locale,
+  repoLabel = t(locale, 'project.source'),
 ): Array<{ href: string; label: string }> {
   if (project.sources) {
     return project.sources.map((source) => ({
@@ -62,9 +67,7 @@ export function projectSources(
       label: pick(locale, source.label),
     }));
   }
-  return project.repo
-    ? [{ href: project.repo, label: t(locale, 'project.source') }]
-    : [];
+  return project.repo ? [{ href: project.repo, label: repoLabel }] : [];
 }
 
 export function projectHref(slug: string): string {
