@@ -1,7 +1,7 @@
 import { experimental_AstroContainer as AstroContainer } from 'astro/container';
 import { describe, expect, it } from 'vitest';
 
-import { PROJECT_AI_NOTES } from '../data/project-ai';
+import { HEARTHCOIL_AI_DEVELOPMENT } from '../data/project-ai';
 import { PROJECTS } from '../data/projects';
 import { Window } from 'happy-dom';
 import { LOCALES } from '../i18n';
@@ -135,8 +135,10 @@ describe('portfolio components', () => {
         document.body.innerHTML = html;
         const section = document.querySelector('#ai-usage');
         if (project.slug === 'hearthcoil') {
-          expect(section?.textContent).toContain(
-            PROJECT_AI_NOTES.hearthcoil!.development[locale],
+          const development = section?.querySelector('p')?.textContent?.trim();
+          expect(development).toBe(HEARTHCOIL_AI_DEVELOPMENT[locale]);
+          expect(development).toMatch(
+            locale === 'en' ? /^I use Claude Code/ : /^Ich setze Claude Code/,
           );
           expect(section?.textContent).toContain(
             locale === 'en' ? 'AI use' : 'KI-Einsatz',
