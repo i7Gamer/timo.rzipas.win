@@ -1,10 +1,10 @@
 ---
 import { t, type Locale } from '../i18n';
 import {
-  factById,
   isPortfolioPageHref,
   sourceLink,
   topics,
+  withCitations,
 } from '../lib/ask/catalog';
 import { corpusVersion } from '../lib/ask/version';
 
@@ -161,30 +161,24 @@ const messages = { en: messagesFor('en'), de: messagesFor('de') };
                 <summary class="text-ink cursor-pointer">
                   {question[locale]}
                 </summary>
-                {factIds.map((id, index) => {
-                  const { answer, sourceId } = factById(id)!;
-                  const citedBelow = factIds
-                    .slice(index + 1)
-                    .some((later) => factById(later)!.sourceId === sourceId);
-                  const source = sourceLink(sourceId, locale);
-                  return (
-                    <>
-                      <p class="text-muted mt-2">{answer[locale]}</p>
-                      {citedBelow ? null : isPortfolioPageHref(source.href) ? (
-                        <a
-                          class="link-accent mt-1 inline-block"
-                          href={source.href}
-                        >
-                          {source.label}
-                        </a>
-                      ) : (
-                        <span class="text-muted mt-1 block text-xs">
-                          {source.label}
-                        </span>
+                {withCitations(factIds).map(({ answer, sourceIds }) => (
+                  <>
+                    <p class="text-muted mt-2">{answer[locale]}</p>
+                    {sourceIds
+                      .map((id) => sourceLink(id, locale))
+                      .map(({ href, label }) =>
+                        isPortfolioPageHref(href) ? (
+                          <a class="link-accent mt-1 block w-fit" href={href}>
+                            {label}
+                          </a>
+                        ) : (
+                          <span class="text-muted mt-1 block text-xs">
+                            {label}
+                          </span>
+                        ),
                       )}
-                    </>
-                  );
-                })}
+                  </>
+                ))}
               </details>
             </li>
           ))}

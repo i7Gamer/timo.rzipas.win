@@ -170,7 +170,7 @@ function stubOllama(tags: Tag[]) {
         done_reason: 'stop',
         message: {
           content: JSON.stringify({
-            facts: ['spotify-python'],
+            facts: ['spotify-overview'],
             status: 'answer',
           }),
         },
@@ -199,7 +199,7 @@ describe('the gateway’s model on Ollama', () => {
     const requests = stubOllama([PINNED]);
     expect(await ask()).toEqual({
       status: 'answer',
-      facts: ['spotify-python'],
+      facts: ['spotify-overview'],
     });
     expect(requests.map(({ url }) => url)).toEqual([
       DEFAULT_URL + '/api/tags',

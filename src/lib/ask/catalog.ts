@@ -4,7 +4,8 @@ import type { Locale } from '../../i18n';
 export type SourceId = keyof typeof data.sources;
 export interface Fact {
   id: string;
-  sourceId: SourceId;
+  /** Where the text is published, most relevant first. */
+  sourceIds: readonly SourceId[];
   /** The reviewed text a visitor sees. The model never writes its own. */
   answer: Record<Locale, string>;
   /** The published fields the text rests on; pinned by catalog.test.ts. */
@@ -44,6 +45,20 @@ export function sourceLink(id: SourceId, locale: Locale) {
     label: label[locale],
     href: typeof href === 'string' ? href : href[locale],
   };
+}
+
+/** Facts in the order shown, with every source cited once, at its last use. */
+export function withCitations(ids: readonly string[]) {
+  const shown = ids.map((id) => byId.get(id)!);
+  return shown.map(({ answer, sourceIds }, index) => ({
+    answer,
+    sourceIds: sourceIds.filter(
+      (source) =>
+        !shown
+          .slice(index + 1)
+          .some((later) => later.sourceIds.includes(source)),
+    ),
+  }));
 }
 
 export function isPortfolioPageHref(href: string) {

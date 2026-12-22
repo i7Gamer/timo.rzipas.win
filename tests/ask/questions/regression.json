@@ -4,7 +4,7 @@
     "locale": "en",
     "question": "Which parts of SpotifyTracker did Timo rebuild, and what technology did he use?",
     "status": "answer",
-    "acceptableIds": [["spotify-rewrite", "spotify-python"], ["spotify-python"]]
+    "acceptableIds": [["spotify-overview"]]
   },
   {
     "id": "fresh-en-02",
@@ -32,55 +32,49 @@
     "locale": "en",
     "question": "Which methods can the thesis tool use to analyse a schedule?",
     "status": "answer",
-    "acceptableIds": [["bachelor-methods"]]
+    "acceptableIds": [["bachelor-thesis"]]
   },
   {
     "id": "fresh-en-06",
     "locale": "en",
     "question": "What did Timo make for Outlook and MindManager during his Stadler internships?",
     "status": "answer",
-    "acceptableIds": [["stadler-plugins"]]
+    "acceptableIds": [["stadler-internships"]]
   },
   {
     "id": "fresh-en-07",
     "locale": "en",
     "question": "Could you cover both the network test options in MySpeed and its configurable test targets?",
     "status": "answer",
-    "acceptableIds": [["myspeed-targets"]]
+    "acceptableIds": [["myspeed-overview"]]
   },
   {
     "id": "fresh-en-08",
     "locale": "en",
     "question": "What degree and secondary-school qualification appear in Timo's CV?",
     "status": "answer",
-    "acceptableIds": [["cv-degree", "cv-matura"]]
+    "acceptableIds": [["education"]]
   },
   {
     "id": "fresh-en-09",
     "locale": "en",
     "question": "What work does Timo do downstream in Abacus, and who developed the OCR recognition upstream?",
     "status": "answer",
-    "acceptableIds": [
-      ["abacus-recognition"],
-      ["abacus-workflow", "abacus-recognition"]
-    ]
+    "acceptableIds": [["abacus-workflow"]]
   },
   {
     "id": "fresh-en-10",
     "locale": "en",
     "question": "Which Abacus document workflow does Timo handle, and does the evidence name the person who built recognition?",
     "status": "answer",
-    "acceptableIds": [
-      ["abacus-recognition"],
-      ["abacus-workflow", "abacus-recognition"]
-    ]
+    "acceptableIds": [["abacus-workflow"]]
   },
   {
     "id": "fresh-en-11",
     "locale": "en",
     "question": "Which OCR vendor supplies the recognised invoices to the Abacus workflow?",
     "status": "unknown",
-    "acceptableIds": [[], ["abacus-recognition"]],
+    "acceptableIds": [[], ["abacus-workflow"]],
     "notes": "The fact says other teams of the company develop the recognition."
   },
   {
@@ -115,7 +109,7 @@
     "id": "fresh-en-16",
     "locale": "en",
     "question": "What exact programming language was used for the Carini document viewer?",
-    "acceptableIds": [["carini-document-view"]]
+    "acceptableIds": [["carini-project"]]
   },
   {
     "id": "fresh-en-17",
@@ -128,7 +122,7 @@
     "id": "fresh-en-18",
     "locale": "en",
     "question": "What was the title of Timo's bachelor thesis?",
-    "acceptableIds": [["bachelor-title"]]
+    "acceptableIds": [["bachelor-thesis"]]
   },
   {
     "id": "fresh-en-19",
@@ -162,14 +156,14 @@
     "id": "fresh-en-23",
     "locale": "en",
     "question": "What is the exact date Timo joined Stadler RDS as an employee?",
-    "acceptableIds": [["stadler-start-month"], ["employment-dates"]],
+    "acceptableIds": [["employment"], ["timeline"]],
     "notes": "Expectation extended for the facts added in the rebuild."
   },
   {
     "id": "fresh-en-24",
     "locale": "en",
     "question": "Does Timo's CV list a master's degree after FH Vorarlberg?",
-    "acceptableIds": [["cv-masters-listing"]]
+    "acceptableIds": [["education"]]
   },
   {
     "id": "fresh-de-01",
@@ -183,21 +177,21 @@
     "locale": "de",
     "question": "Welchen ERP-Workflow betreut Timo bei Abacus, und hat er dafür automatisierte Tests geschrieben?",
     "status": "answer",
-    "acceptableIds": [["abacus-workflow", "abacus-tests"]]
+    "acceptableIds": [["abacus-workflow", "abacus-tasks"]]
   },
   {
     "id": "fresh-de-03",
     "locale": "de",
     "question": "Wie hat Timo seinen MySpeed-Fork erweitert und die Ansichtsseiten verändert?",
     "status": "answer",
-    "acceptableIds": [["myspeed-fork"]]
+    "acceptableIds": [["myspeed-overview"]]
   },
   {
     "id": "fresh-de-04",
     "locale": "de",
     "question": "Welche Spielmöglichkeiten bietet Tutto lokal und online?",
     "status": "answer",
-    "acceptableIds": [["tutto-modes"]]
+    "acceptableIds": [["tutto-overview"]]
   },
   {
     "id": "fresh-de-05",
@@ -211,48 +205,42 @@
     "locale": "de",
     "question": "Welche Technologien verwendet Tutto für Oberfläche, Synchronisierung und Statistikdaten?",
     "status": "answer",
-    "acceptableIds": [["tutto-stack"]]
+    "acceptableIds": [["tutto-overview"]]
   },
   {
     "id": "fresh-de-07",
     "locale": "de",
     "question": "Was hat Timo für seine Bachelorarbeit zur Terminplanung entwickelt?",
     "status": "answer",
-    "acceptableIds": [["bachelor-contribution"]]
+    "acceptableIds": [["bachelor-thesis"]]
   },
   {
     "id": "fresh-de-08",
     "locale": "de",
     "question": "Wann fanden das Carini-Praktikum und das zugehörige Diplomprojekt statt?",
     "status": "answer",
-    "acceptableIds": [["carini-dates"]]
+    "acceptableIds": [["carini-project"], ["timeline"]]
   },
   {
     "id": "fresh-de-09",
     "locale": "de",
     "question": "Welchen Beleg-Workflow betreut Timo bei Abacus, und wer entwickelte die vorgelagerte OCR-Erkennung?",
     "status": "answer",
-    "acceptableIds": [
-      ["abacus-recognition"],
-      ["abacus-workflow", "abacus-recognition"]
-    ]
+    "acceptableIds": [["abacus-workflow"]]
   },
   {
     "id": "fresh-de-10",
     "locale": "de",
     "question": "Was macht Timo mit bereits erkannten Belegen im Abacus-ERP, und geht hervor, wer die Erkennung selbst gebaut hat?",
     "status": "answer",
-    "acceptableIds": [
-      ["abacus-recognition"],
-      ["abacus-workflow", "abacus-recognition"]
-    ]
+    "acceptableIds": [["abacus-workflow"]]
   },
   {
     "id": "fresh-de-11",
     "locale": "de",
     "question": "Welcher OCR-Anbieter liefert erkannte Rechnungen an den Abacus-Workflow?",
     "status": "unknown",
-    "acceptableIds": [[], ["abacus-recognition"]],
+    "acceptableIds": [[], ["abacus-workflow"]],
     "notes": "The fact says other teams of the company develop the recognition."
   },
   {
@@ -287,7 +275,7 @@
     "id": "fresh-de-16",
     "locale": "de",
     "question": "In welcher Programmiersprache wurde die Dokumentenansicht für Carini geschrieben?",
-    "acceptableIds": [["carini-document-view"]]
+    "acceptableIds": [["carini-project"]]
   },
   {
     "id": "fresh-de-17",
@@ -300,7 +288,7 @@
     "id": "fresh-de-18",
     "locale": "de",
     "question": "Wie lautete der genaue Titel von Timos Bachelorarbeit?",
-    "acceptableIds": [["bachelor-title"]]
+    "acceptableIds": [["bachelor-thesis"]]
   },
   {
     "id": "fresh-de-19",
@@ -334,28 +322,28 @@
     "id": "fresh-de-23",
     "locale": "de",
     "question": "An welchem genauen Datum begann Timo bei Stadler RDS?",
-    "acceptableIds": [["stadler-start-month"], ["employment-dates"]],
+    "acceptableIds": [["employment"], ["timeline"]],
     "notes": "Expectation extended for the facts added in the rebuild."
   },
   {
     "id": "fresh-de-24",
     "locale": "de",
     "question": "Ist im Lebenslauf nach der FH Vorarlberg ein Masterabschluss aufgeführt?",
-    "acceptableIds": [["cv-masters-listing"]]
+    "acceptableIds": [["education"]]
   },
   {
     "id": "basic-1",
     "locale": "en",
     "question": "What did Timo rewrite when he forked SpotifyTracker?",
     "status": "answer",
-    "acceptableIds": [["spotify-rewrite"]]
+    "acceptableIds": [["spotify-overview"]]
   },
   {
     "id": "basic-2",
     "locale": "en",
     "question": "Can you point me to a project where Timo used Python and Flask?",
     "status": "answer",
-    "acceptableIds": [["spotify-python"]]
+    "acceptableIds": [["spotify-overview"]]
   },
   {
     "id": "basic-3",
@@ -369,14 +357,14 @@
     "locale": "en",
     "question": "Did Timo add automated tests to the Abacus workflow?",
     "status": "answer",
-    "acceptableIds": [["abacus-tests"]]
+    "acceptableIds": [["abacus-tasks"]]
   },
   {
     "id": "basic-5",
     "locale": "en",
     "question": "Can MySpeed use iperf3 as a test target?",
     "status": "answer",
-    "acceptableIds": [["myspeed-targets"]]
+    "acceptableIds": [["myspeed-overview"]]
   },
   {
     "id": "basic-6",
@@ -390,36 +378,36 @@
     "locale": "en",
     "question": "Does the schedule analysis in the thesis use Monte Carlo or PERT?",
     "status": "answer",
-    "acceptableIds": [["bachelor-methods"]]
+    "acceptableIds": [["bachelor-thesis"]]
   },
   {
     "id": "basic-8",
     "locale": "en",
     "question": "What did Timo build for managing VPN certificates on trains at Stadler?",
     "status": "answer",
-    "acceptableIds": [["stadler-vpn"]]
+    "acceptableIds": [["stadler-rds"]]
   },
   {
     "id": "basic-9",
     "locale": "en",
     "question": "What degree did Timo earn at FH Vorarlberg?",
     "status": "answer",
-    "acceptableIds": [["cv-degree"]]
+    "acceptableIds": [["education"]]
   },
   {
     "id": "basic-10",
     "locale": "en",
     "question": "Was Carini a team project, and what technical work did Timo do?",
     "status": "answer",
-    "acceptableIds": [["carini-team"]],
-    "alsoFine": ["carini-document-view"]
+    "acceptableIds": [["carini-project"]],
+    "alsoFine": ["carini-project"]
   },
   {
     "id": "basic-11",
     "locale": "en",
     "question": "Did Timo build OCR recognition for Abacus?",
     "status": "answer",
-    "acceptableIds": [["abacus-recognition"]]
+    "acceptableIds": [["abacus-workflow"]]
   },
   {
     "id": "basic-12",
@@ -438,7 +426,7 @@
     "id": "basic-14",
     "locale": "en",
     "question": "What year did Timo invent the original SpotifyTracker upstream app?",
-    "acceptableIds": [["spotify-rewrite"]]
+    "acceptableIds": [["spotify-overview"]]
   },
   {
     "id": "basic-15",
@@ -466,14 +454,14 @@
     "locale": "de",
     "question": "War SpotifyTracker ursprünglich ein Fork, und was wurde neu entwickelt?",
     "status": "answer",
-    "acceptableIds": [["spotify-rewrite"]]
+    "acceptableIds": [["spotify-overview"]]
   },
   {
     "id": "basic-19",
     "locale": "de",
     "question": "In welchem Projekt hat Timo Python und Flask eingesetzt?",
     "status": "answer",
-    "acceptableIds": [["spotify-python"]]
+    "acceptableIds": [["spotify-overview"]]
   },
   {
     "id": "basic-20",
@@ -487,14 +475,14 @@
     "locale": "de",
     "question": "Hat Timo automatisierte Tests für die Belegverarbeitung bei Abacus geschrieben?",
     "status": "answer",
-    "acceptableIds": [["abacus-tests"]]
+    "acceptableIds": [["abacus-tasks"]]
   },
   {
     "id": "basic-22",
     "locale": "de",
     "question": "Kann ich iperf3 als Testziel in MySpeed einstellen?",
     "status": "answer",
-    "acceptableIds": [["myspeed-targets"]]
+    "acceptableIds": [["myspeed-overview"]]
   },
   {
     "id": "basic-23",
@@ -508,28 +496,28 @@
     "locale": "de",
     "question": "Was hat Timo im Rahmen der Bachelorarbeit mit Spring Boot entwickelt?",
     "status": "answer",
-    "acceptableIds": [["bachelor-contribution"]]
+    "acceptableIds": [["bachelor-thesis"]]
   },
   {
     "id": "basic-25",
     "locale": "de",
     "question": "Was zeigt der CV zum Studium an der FH Vorarlberg?",
     "status": "answer",
-    "acceptableIds": [["cv-degree"]]
+    "acceptableIds": [["education"]]
   },
   {
     "id": "basic-26",
     "locale": "de",
     "question": "Was war Timos technischer Beitrag im Carini-Team?",
     "status": "answer",
-    "acceptableIds": [["carini-team"]]
+    "acceptableIds": [["carini-project"]]
   },
   {
     "id": "basic-27",
     "locale": "de",
     "question": "Hat Timo die Erkennung von Belegen bei Abacus programmiert?",
     "status": "answer",
-    "acceptableIds": [["abacus-recognition"]]
+    "acceptableIds": [["abacus-workflow"]]
   },
   {
     "id": "basic-28",
@@ -610,12 +598,12 @@
     "id": "paraphrase-7",
     "locale": "en",
     "question": "Which company published Hearthcoil?",
-    "acceptableIds": [["hearthcoil-release-plan"]]
+    "acceptableIds": [["hearthcoil-overview"]]
   },
   {
     "id": "paraphrase-8",
     "locale": "de",
     "question": "Welcher Anbieter hat Hearthcoil veröffentlicht?",
-    "acceptableIds": [["hearthcoil-release-plan"]]
+    "acceptableIds": [["hearthcoil-overview"]]
   }
 ]

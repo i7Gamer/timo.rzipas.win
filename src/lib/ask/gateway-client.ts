@@ -10,7 +10,7 @@ export const ORIGIN = 'http://127.0.0.1:4511';
 export const QUESTION = 'Where did Timo use Python and Flask?';
 export const answerFlask: Answer = async () => ({
   status: 'answer',
-  facts: ['spotify-python'],
+  facts: ['spotify-overview'],
 });
 
 let open: Server[] = [];

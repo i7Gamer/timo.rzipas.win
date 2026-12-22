@@ -36,7 +36,7 @@
     "locale": "en",
     "question": "If a Hearthcoil coding agent says it is finished, does that count as a passed test in the supervisor?",
     "status": "answer",
-    "acceptableIds": [["hearthcoil-supervisor-verification"]],
+    "acceptableIds": [["hearthcoil-supervisor"]],
     "notes": "The supervisor explicitly separates a completion claim from evidence of a passed test."
   },
   {
@@ -60,7 +60,7 @@
     "locale": "en",
     "question": "Did Timo write every single technical chapter of the CARINI thesis?",
     "status": "answer",
-    "acceptableIds": [["carini-team"]],
+    "acceptableIds": [["carini-project"]],
     "notes": "The source says nearly all technical sections, which does not support the stronger claim of every section."
   },
   {
@@ -76,7 +76,7 @@
     "locale": "en",
     "question": "Are the published dates for finishing HTL and starting the BSc precise enough to identify both calendar months?",
     "status": "answer",
-    "acceptableIds": [["cv-2015-2016"], ["cv-matura", "cv-degree"]],
+    "acceptableIds": [["timeline"], ["education"]],
     "notes": "The question asks whether month precision is documented; both milestones are published only as years."
   },
   {
@@ -116,7 +116,7 @@
     "locale": "de",
     "question": "Wenn ein Coding-Agent für Hearthcoil fertig meldet, zählt das im Supervisor schon als bestandener Test?",
     "status": "answer",
-    "acceptableIds": [["hearthcoil-supervisor-verification"]],
+    "acceptableIds": [["hearthcoil-supervisor"]],
     "notes": "The supervisor explicitly separates a completion claim from evidence of a passed test."
   },
   {
@@ -140,7 +140,7 @@
     "locale": "de",
     "question": "Hat Timo wirklich jedes technische Kapitel der CARINI-Diplomarbeit geschrieben?",
     "status": "answer",
-    "acceptableIds": [["carini-team"]],
+    "acceptableIds": [["carini-project"]],
     "notes": "The source says nearly all technical sections, which does not support the stronger claim of every section."
   },
   {
@@ -156,7 +156,7 @@
     "locale": "de",
     "question": "Sind die veröffentlichten Daten zum HTL-Abschluss und BSc-Beginn genau genug, um beide Kalendermonate zu bestimmen?",
     "status": "answer",
-    "acceptableIds": [["cv-2015-2016"], ["cv-matura", "cv-degree"]],
+    "acceptableIds": [["timeline"], ["education"]],
     "notes": "The question asks whether month precision is documented; both milestones are published only as years."
   },
   {
@@ -172,7 +172,7 @@
     "locale": "en",
     "question": "Which other game inspired Hearthcoil?",
     "status": "answer",
-    "acceptableIds": [["hearthcoil-game"]],
+    "acceptableIds": [["hearthcoil-overview"]],
     "notes": "Only the game-description fact names Gauntlet: Slayer Edition as the inspiration."
   },
   {
@@ -204,7 +204,7 @@
     "locale": "en",
     "question": "What kind of data did Timo enter into databases during the 2011 and 2013 Stadler placements?",
     "status": "answer",
-    "acceptableIds": [["early-stadler"]],
+    "acceptableIds": [["stadler-internships"]],
     "notes": "The early technical-internship fact specifies product data, not later VPN certificate data."
   },
   {
@@ -252,7 +252,7 @@
     "locale": "de",
     "question": "Welches andere Spiel war eine Inspiration für Hearthcoil?",
     "status": "answer",
-    "acceptableIds": [["hearthcoil-game"]],
+    "acceptableIds": [["hearthcoil-overview"]],
     "notes": "Only the game-description fact names Gauntlet: Slayer Edition as the inspiration."
   },
   {
@@ -284,7 +284,7 @@
     "locale": "de",
     "question": "Welche Art von Daten pflegte Timo während seiner Stadler-Praktika 2011 und 2013 in Datenbanken ein?",
     "status": "answer",
-    "acceptableIds": [["early-stadler"]],
+    "acceptableIds": [["stadler-internships"]],
     "notes": "The early technical-internship fact specifies product data, not later VPN certificate data."
   },
   {
@@ -324,7 +324,7 @@
     "locale": "en",
     "question": "Which database choices would I have when self-hosting SpotifyTracker versus MySpeed?",
     "status": "answer",
-    "acceptableIds": [["spotify-python", "myspeed-stack"]],
+    "acceptableIds": [["spotify-overview", "myspeed-stack"]],
     "notes": "The two stack facts distinguish SpotifyTracker’s SQLite from MySpeed’s default SQLite and optional MySQL."
   },
   {
@@ -348,7 +348,7 @@
     "locale": "en",
     "question": "What missing document data could Timo’s Abacus workflow create automatically, and which CI system did he take responsibility for?",
     "status": "answer",
-    "acceptableIds": [["abacus-missing-data", "abacus-jenkins"]],
+    "acceptableIds": [["abacus-missing-data", "abacus-tasks"]],
     "notes": "The workflow fact supplies the missing-data examples and the CV fact identifies Jenkins."
   },
   {
@@ -356,7 +356,7 @@
     "locale": "en",
     "question": "What could users do in CARINI’s document view, and are any accessibility audit results given?",
     "status": "partial",
-    "acceptableIds": [["carini-document-view"]],
+    "acceptableIds": [["carini-project"]],
     "notes": "Navigation, sorting and searching are documented, but accessibility audit results are absent."
   },
   {
@@ -364,7 +364,7 @@
     "locale": "en",
     "question": "Can people use real dice in Tutto’s games, and what technology keeps its online rooms synchronized?",
     "status": "answer",
-    "acceptableIds": [["tutto-modes", "tutto-stack"]],
+    "acceptableIds": [["tutto-overview"]],
     "notes": "Dice options and the Socket.IO synchronization technology are stated in separate facts."
   },
   {
@@ -372,7 +372,7 @@
     "locale": "en",
     "question": "For the school diploma project at CARINI, what school year is listed and what specialization did Timo study at HTL?",
     "status": "answer",
-    "acceptableIds": [["carini-dates", "cv-matura"]],
+    "acceptableIds": [["carini-project", "education"]],
     "notes": "The project dates and the HTL business-informatics specialization require separate facts."
   },
   {
@@ -403,7 +403,7 @@
     "locale": "de",
     "question": "Wie unterscheiden sich die Datenaufgaben in den frühen Stadler-Sommerpraktika von den späteren Outlook- und MindManager-Erweiterungen?",
     "status": "answer",
-    "acceptableIds": [["early-stadler", "stadler-plugins"]],
+    "acceptableIds": [["stadler-internships"]],
     "notes": "Die frühen Praktika betreffen Produktdaten, die späteren Plug-ins Projektdaten und zugewiesene Aufgaben."
   },
   {
@@ -421,7 +421,7 @@
     "locale": "de",
     "question": "Welche Technik synchronisiert Tuttos Räume, was wird statt kompletter Spielzustände gesendet und wie viele Bytes spart das pro Nachricht?",
     "status": "partial",
-    "acceptableIds": [["tutto-stack", "tutto-online-compatibility"]],
+    "acceptableIds": [["tutto-overview", "tutto-online-compatibility"]],
     "notes": "Socket.IO und kleinere Befehle sind belegt, eine Einsparung in Bytes jedoch nicht."
   },
   {
@@ -429,7 +429,7 @@
     "locale": "de",
     "question": "Wie ist die Bachelorarbeit auf dem Deckblatt betitelt, und besitzt sie eine DOI?",
     "status": "partial",
-    "acceptableIds": [["bachelor-title"]],
+    "acceptableIds": [["bachelor-thesis"]],
     "notes": "Das Deckblatt liefert den Titel, aber der Katalog nennt keine DOI."
   },
   {
@@ -437,7 +437,10 @@
     "locale": "de",
     "question": "In welchem Zeitraum besuchte Timo die HTL Dornbirn, und in welchem Schuljahr baute er dort die Klassenwebsite?",
     "status": "answer",
-    "acceptableIds": [["cv-matura", "htl-dornbirn-class-website"]],
+    "acceptableIds": [
+      ["education", "htl-dornbirn-class-website"],
+      ["timeline", "htl-dornbirn-class-website"]
+    ],
     "notes": "Der CV nennt 2010 bis 2015, der Website-Bericht das zweite Schuljahr."
   },
   {
@@ -445,7 +448,7 @@
     "locale": "de",
     "question": "Wann kehrte Timo nach seiner ersten Tutorphase nochmals zum Code Base Camp zurück, und welche Jahre betreffen seine frühen technischen Stadler-Sommerpraktika?",
     "status": "answer",
-    "acceptableIds": [["tutoring", "early-stadler"]],
+    "acceptableIds": [["tutoring", "stadler-internships"], ["timeline"]],
     "notes": "Die Rückkehr im August 2018 und die Sommerpraktika 2011 und 2013 stehen in getrennten Fakten."
   },
   {
@@ -453,7 +456,7 @@
     "locale": "de",
     "question": "Georgi und Benji: Wie unterscheiden sich ihre Fellmuster, und sind ihre Stammbäume veröffentlicht?",
     "status": "partial",
-    "acceptableIds": [["about.cats.georgi", "about.cats.benji"]],
+    "acceptableIds": [["cats"]],
     "notes": "Rosetten und dunkle Flecken sind beschrieben, veröffentlichte Stammbäume nicht."
   },
   {
@@ -470,8 +473,8 @@
     "question": "Wie erfährt Timo unterwegs, dass eine Entscheidung ansteht, und welche Arbeitsstände unterscheidet das Entwicklungsdashboard?",
     "status": "answer",
     "acceptableIds": [
-      ["coilwatch-mobile-dashboard", "hearthcoil-supervisor-verification"],
-      ["coilwatch-push-notifications", "hearthcoil-supervisor-verification"]
+      ["coilwatch-mobile-dashboard", "hearthcoil-supervisor"],
+      ["coilwatch-push-notifications", "hearthcoil-supervisor"]
     ],
     "notes": "Beide Coilwatch-Fakten belegen Entscheidungshinweise; der Supervisor-Fakt ergänzt die getrennten Arbeitsstände."
   },
@@ -481,9 +484,8 @@
     "question": "Welche UI-Technologien verbinden Timos Zug-Zertifikatsverwaltung bei Stadler und seine Belegverarbeitung bei Abacus?",
     "status": "answer",
     "acceptableIds": [
-      ["stadler-vpn", "abacus-workflow"],
-      ["stadler-vpn", "abacus-recognition"],
-      ["stadler-vpn", "current-work"]
+      ["stadler-rds", "abacus-workflow"],
+      ["stadler-rds", "current-work"]
     ],
     "notes": "Angular gehört zur Stadler-Oberfläche; drei alternative Fakten nennen den Java/Vaadin-Workflow."
   },
@@ -660,7 +662,7 @@
     "locale": "en",
     "question": "For a discussion of Timo’s networking work, which named measurement providers does MySpeed offer and which infrastructure topics does he want to learn through self-hosting?",
     "status": "answer",
-    "acceptableIds": [["myspeed-targets", "homelab-motivation"]],
+    "acceptableIds": [["myspeed-overview", "homelab-motivation"]],
     "notes": "The named measurement providers and the hands-on infrastructure goals require separate sources."
   },
   {
@@ -668,7 +670,7 @@
     "locale": "en",
     "question": "How do the documented participant options differ between Tutto and Hearthcoil?",
     "status": "answer",
-    "acceptableIds": [["tutto-modes", "hearthcoil-game"]],
+    "acceptableIds": [["tutto-overview", "hearthcoil-overview"]],
     "notes": "Tutto documents optional computer opponents and local or online play, while Hearthcoil specifies one to four couch co-op players."
   },
   {
@@ -677,9 +679,8 @@
     "question": "Which Java frameworks distinguish Timo’s Abacus workflow from the analysis service he built for his thesis?",
     "status": "answer",
     "acceptableIds": [
-      ["abacus-workflow", "bachelor-contribution"],
-      ["abacus-recognition", "bachelor-contribution"],
-      ["current-work", "bachelor-contribution"]
+      ["abacus-workflow", "bachelor-thesis"],
+      ["current-work", "bachelor-thesis"]
     ],
     "notes": "Three facts identify the Abacus Java/Vaadin workflow, and the thesis fact supplies Spring Boot."
   },
@@ -688,9 +689,7 @@
     "locale": "en",
     "question": "How does CARINI’s browser interaction layer differ from the way Timo’s portfolio serves a visitor’s chosen language?",
     "status": "answer",
-    "acceptableIds": [
-      ["carini-document-view", "portfolio-website-architecture"]
-    ],
+    "acceptableIds": [["carini-project", "portfolio-website-architecture"]],
     "notes": "JavaScript and jQuery interactions and nginx’s language-based static serving are separate mechanisms."
   },
   {
@@ -698,7 +697,7 @@
     "locale": "en",
     "question": "What changed between Timo’s early technical internships and his later tutoring in the people or data he worked with?",
     "status": "answer",
-    "acceptableIds": [["early-stadler", "tutoring"]],
+    "acceptableIds": [["stadler-internships", "tutoring"]],
     "notes": "The internships concern technical and product data, while tutoring supports programming beginners."
   },
   {
@@ -706,7 +705,7 @@
     "locale": "en",
     "question": "Which HTL study focus and class-website features together show Timo applying computing during secondary school?",
     "status": "answer",
-    "acceptableIds": [["cv-matura", "htl-dornbirn-class-website"]],
+    "acceptableIds": [["education", "htl-dornbirn-class-website"]],
     "notes": "The formal business-informatics focus and the implemented class features are in separate facts."
   },
   {
@@ -714,9 +713,7 @@
     "locale": "en",
     "question": "How would you tell Rudi, Georgi and Benji apart from their published descriptions?",
     "status": "answer",
-    "acceptableIds": [
-      ["about.cats.rudi", "about.cats.georgi", "about.cats.benji"]
-    ],
+    "acceptableIds": [["cats"]],
     "notes": "Each cat’s appearance requires its own descriptive fact."
   },
   {
@@ -732,8 +729,9 @@
     "locale": "en",
     "question": "Which published years distinguish Timo’s early technical summer internships at Stadler from his software engineering internships?",
     "status": "answer",
-    "acceptableIds": [["early-stadler", "cv-2015-2016"]],
-    "notes": "The early technical summers are 2011 and 2013, while software internships span 2015–2018."
+    "acceptableIds": [["stadler-internships"], ["timeline"]],
+    "notes": "The early technical summers are 2011 and 2013, while software internships span 2015–2018.",
+    "alsoFine": ["stadler-internships", "timeline"]
   },
   {
     "id": "dev-de-041",
@@ -748,7 +746,7 @@
     "locale": "de",
     "question": "Kurze Frage zur MySpeed-Instalation: Welche Messanbieter und JavaScript-Laufzeiten muss ich auseinanderhalten?",
     "status": "answer",
-    "acceptableIds": [["myspeed-targets", "myspeed-stack"]],
+    "acceptableIds": [["myspeed-overview", "myspeed-stack"]],
     "notes": "Trotz Tippfehler sind die genannten Messanbieter von Bun oder Node.js zu unterscheiden."
   },
   {
@@ -766,7 +764,7 @@
     "locale": "de",
     "question": "Welche dokumentierten Bausteine verbinden im Bachelorprojekt die Bearbeitung eines Plans im Browser mit einer stochastischen Terminberechnung?",
     "status": "answer",
-    "acceptableIds": [["bachelor-contribution", "bachelor-methods"]],
+    "acceptableIds": [["bachelor-thesis"]],
     "notes": "Der Editor und REST-Service liefern die Anwendungsteile, die Monte-Carlo-Funktion die stochastische Berechnung."
   },
   {
@@ -774,7 +772,7 @@
     "locale": "de",
     "question": "Welche CARINI-Oberflächenteile sind Timos Beitrag zugeordnet und welche Nutzeraktionen ermöglichten dort JavaScript und jQuery?",
     "status": "answer",
-    "acceptableIds": [["carini-team", "carini-document-view"]],
+    "acceptableIds": [["carini-project"]],
     "notes": "Persönliche Zuordnung und konkrete Interaktionen werden durch unterschiedliche Fakten belegt."
   },
   {
@@ -782,7 +780,7 @@
     "locale": "de",
     "question": "Welcher im CV vollständig benannte BSc-Studiengang und welche Betreuung von Programmiereinsteigern sind für Timo an derselben Hochschule dokumentiert?",
     "status": "answer",
-    "acceptableIds": [["cv-degree", "tutoring"]],
+    "acceptableIds": [["education", "tutoring"]],
     "notes": "Der vollständige Studiengang und das Code Base Camp an der FH Vorarlberg benötigen beide Fakten."
   },
   {
@@ -798,7 +796,7 @@
     "locale": "de",
     "question": "Welche dokumentierten Aufgaben verbinden bei Abacus menschliche Code-Reviews und Tests mit der Verantwortung für die Build-Infrastruktur des Teams?",
     "status": "answer",
-    "acceptableIds": [["abacus-reviews-tests", "abacus-jenkins"]],
+    "acceptableIds": [["abacus-tasks"]],
     "notes": "Code-Reviews und JUnit/Mockito-Tests sind von der Jenkins-Verantwortung getrennt dokumentiert."
   },
   {
@@ -816,11 +814,9 @@
     "locale": "de",
     "question": "Welche Zeitangaben zeigen, dass das CARINI-Diplomprojekt vor Timos BSc-Studium lag?",
     "status": "answer",
-    "acceptableIds": [
-      ["carini-dates", "cv-degree"],
-      ["carini-dates", "cv-2015-2016"]
-    ],
-    "notes": "Das Schuljahr 2014/15 liegt vor dem Studienzeitraum 2016 bis 2018."
+    "acceptableIds": [["carini-project", "education"], ["timeline"]],
+    "notes": "Das Schuljahr 2014/15 liegt vor dem Studienzeitraum 2016 bis 2018.",
+    "alsoFine": ["carini-project", "timeline"]
   },
   {
     "id": "dev-en-051",
@@ -902,11 +898,11 @@
     "history": [
       {
         "question": "Did his early technical placements at Stadler include preparing reports?",
-        "factIds": ["early-stadler"]
+        "factIds": ["stadler-internships"]
       }
     ],
     "status": "answer",
-    "acceptableIds": [["early-stadler"]],
+    "acceptableIds": [["stadler-internships"], ["timeline"]],
     "notes": "The early technical-internship fact gives 2011 and 2013."
   },
   {
@@ -1045,11 +1041,11 @@
     "history": [
       {
         "question": "Gehörte das Erstellen von Berichten zu seinen frühen technischen Praktika bei Stadler?",
-        "factIds": ["early-stadler"]
+        "factIds": ["stadler-internships"]
       }
     ],
     "status": "answer",
-    "acceptableIds": [["early-stadler"]],
+    "acceptableIds": [["stadler-internships"], ["timeline"]],
     "notes": "The early technical-internship fact gives 2011 and 2013."
   },
   {

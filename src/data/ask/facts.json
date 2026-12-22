@@ -91,13 +91,6 @@
         "de": "Projektbericht zu SpotifyTracker"
       }
     },
-    "spotify-code": {
-      "href": "/projects/spotify-stats-tracker/#contribution",
-      "label": {
-        "en": "SpotifyTracker · What I built",
-        "de": "SpotifyTracker · Mein Beitrag"
-      }
-    },
     "myspeed": {
       "href": "/projects/myspeed/",
       "label": {
@@ -227,7 +220,7 @@
         "en": "What does Timo do for work?",
         "de": "Was macht Timo beruflich?"
       },
-      "factIds": ["abacus-workflow", "employment-dates"]
+      "factIds": ["abacus-workflow", "employment"]
     },
     {
       "id": "projects",
@@ -235,7 +228,7 @@
         "en": "What has Timo built?",
         "de": "Was hat Timo gebaut?"
       },
-      "factIds": ["portfolio-project-inventory", "live-projects"]
+      "factIds": ["projects-overview", "live-projects"]
     },
     {
       "id": "skills",
@@ -272,26 +265,252 @@
   ],
   "facts": [
     {
-      "id": "spotify-rewrite",
-      "sourceId": "spotify",
+      "id": "about-timo",
+      "sourceIds": ["portfolio-about", "portfolio-projects"],
       "answer": {
-        "en": "SpotifyTracker began as a fork of the original SpotifyStatsTracker, created by TzurSoffer. Timo rewrote the application, database layer and interface for multiple users.",
-        "de": "TzurSoffer entwickelte das ursprüngliche SpotifyStatsTracker. Timo erstellte daraus den Fork SpotifyTracker und entwickelte Anwendung, Datenbankzugriff und Oberfläche für mehrere Nutzer neu."
+        "en": "Timo is a software engineer based in Switzerland who builds software that automates workflows. At Abacus he works on document processing for accounting teams, and at Stadler RDS he built an interface for managing train VPN certificates. In his own projects he builds software he wants to use himself, such as listening statistics, network monitoring and games he can play with friends.",
+        "de": "Timo ist Softwareentwickler, lebt in der Schweiz und entwickelt Software, die Arbeitsabläufe automatisiert. Bei Abacus arbeitet er an der Belegverarbeitung für die Buchhaltung, bei Stadler RDS baute er eine Oberfläche zur Verwaltung von VPN-Zertifikaten für Züge. In eigenen Projekten entwickelt er Software, die er selbst nutzen möchte, etwa für Hörstatistiken, Netzwerküberwachung und Spiele mit Freunden."
+      },
+      "evidence": [
+        "about.intro",
+        "abacus.role",
+        "abacus.contribution",
+        "stadler-rds.role",
+        "stadler-rds.highlights",
+        "projects.intro"
+      ]
+    },
+    {
+      "id": "current-work",
+      "sourceIds": ["current-work"],
+      "answer": {
+        "en": "As of 24 November 2026, Timo works at Abacus on the Java/Vaadin workflow that processes already-recognised accounts receivable and payable documents. Outside work, he’s refining Hearthcoil based on playtest feedback and plans to release it on Steam as an independent developer once the game feels ready. He’s also improving his bilingual portfolio chatbot so it can find relevant public sources and cite them in its answers.",
+        "de": "Stand 24. November 2026 arbeitet Timo bei Abacus am Java/Vaadin-Workflow für bereits erkannte Debitoren- und Kreditorenbelege. Ausserhalb der Arbeit verbessert er Hearthcoil anhand von Rückmeldungen aus Spieltests. Er möchte das Spiel als unabhängiger Entwickler auf Steam veröffentlichen, sobald es sich fertig anfühlt. Ausserdem verbessert er seinen zweisprachigen Portfolio-Chatbot, damit er passende öffentliche Quellen findet und in seinen Antworten angibt."
+      },
+      "evidence": ["current-work.date", "current-work.summary"]
+    },
+    {
+      "id": "employment",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "Timo has been a Software Engineer at Abacus in Wittenbach SG since September 2019. Before that he was a Software Developer at Stadler RDS in Bussnang from October 2018 to August 2019. He has therefore worked in software development since October 2018, after several software engineering internships at Stadler Altenrhein.",
+        "de": "Timo ist seit September 2019 Software Engineer bei Abacus in Wittenbach SG. Davor war er von Oktober 2018 bis August 2019 Softwareentwickler bei Stadler RDS in Bussnang. Er arbeitet also seit Oktober 2018 in der Softwareentwicklung, nach mehreren Praktika in der Softwareentwicklung bei Stadler Altenrhein."
+      },
+      "evidence": [
+        "jobs.periods",
+        "abacus.role",
+        "stadler-rds.role",
+        "tutoring.role",
+        "stadler-internships.role",
+        "early-stadler.role",
+        "carini.role",
+        "stadler-rds.from"
+      ]
+    },
+    {
+      "id": "timeline",
+      "sourceIds": ["portfolio-about", "cv-experience"],
+      "answer": {
+        "en": "Timo’s path in dates: HTL Dornbirn 2010–2015; technical internships at Stadler Altenrhein in August 2011 and August–September 2013; internship at CARINI July–September 2014; software engineering internships at Stadler Altenrhein July–September 2015, July–September 2016, January–February and June–September 2017 and January–February 2018; BSc at FH Vorarlberg 2016–2018; tutor at Code Base Camp November 2017–February 2018 and August 2018; Stadler RDS October 2018–August 2019; Abacus since September 2019. Exact days are not published, and the schools are listed by year only.",
+        "de": "Timos Werdegang in Daten: HTL Dornbirn 2010–2015; technische Praktika bei Stadler Altenrhein im August 2011 und von August bis September 2013; Praktikum bei CARINI Juli–September 2014; Praktika in der Softwareentwicklung bei Stadler Altenrhein Juli–September 2015, Juli–September 2016, Januar–Februar und Juni–September 2017 sowie Januar–Februar 2018; BSc an der FH Vorarlberg 2016–2018; Tutor beim Code Base Camp November 2017–Februar 2018 und August 2018; Stadler RDS Oktober 2018–August 2019; Abacus seit September 2019. Genaue Tage sind nicht veröffentlicht, bei den Schulen stehen nur die Jahre."
+      },
+      "evidence": [
+        "cv.pdf",
+        "htl-dornbirn.to",
+        "stadler-internships.from",
+        "stadler-internships.to",
+        "jobs.periods"
+      ]
+    },
+    {
+      "id": "education",
+      "sourceIds": ["cv"],
+      "answer": {
+        "en": "Timo has a BSc in Software and Information Engineering from FH Vorarlberg (2016–2018). Before that he completed HTL Dornbirn (2010–2015) with the Matura, in industrial engineering with a focus on business informatics. His CV lists no master’s degree.",
+        "de": "Timo hat einen BSc in Software and Information Engineering der FH Vorarlberg (2016–2018). Davor schloss er die HTL Dornbirn (2010–2015) mit der Matura ab, in Wirtschaftsingenieurwesen mit Schwerpunkt Betriebsinformatik. Ein Masterabschluss steht nicht in seinem Lebenslauf."
+      },
+      "evidence": ["cv.pdf"]
+    },
+    {
+      "id": "certificates",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "Timo completed the Cisco Networking Academy course “Routing and Switching Essentials” in February 2015 and earned the project management certificate “pm basic” in June 2014.",
+        "de": "Timo schloss im Februar 2015 den Kurs „Routing and Switching Essentials“ der Cisco Networking Academy ab und erwarb im Juni 2014 das Projektmanagement-Zertifikat „pm basic“."
+      },
+      "evidence": ["qualifications.all"]
+    },
+    {
+      "id": "portfolio-spoken-languages",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "German is Timo’s native language. His English is C1 (Cambridge CAE).",
+        "de": "Deutsch ist Timos Muttersprache. Seine Englischkenntnisse entsprechen dem Niveau C1 (Cambridge CAE)."
+      },
+      "evidence": ["about.spokenLanguages"]
+    },
+    {
+      "id": "job-availability",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "This site does not say whether Timo is looking for a new job. The best way to find out is to email him through the link on the About page.",
+        "de": "Diese Website sagt nicht, ob Timo eine neue Stelle sucht. Am besten fragst du ihn per E-Mail über den Link auf der Seite „Über mich“."
+      },
+      "evidence": []
+    },
+    {
+      "id": "contact",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "The About page has links to email Timo and to his GitHub and LinkedIn profiles. His CV can be downloaded there in English and German.",
+        "de": "Auf der Seite „Über mich“ findest du Links zu Timos E-Mail, GitHub und LinkedIn. Dort kannst du auch seinen Lebenslauf auf Deutsch und Englisch herunterladen."
+      },
+      "evidence": ["about.contact"]
+    },
+    {
+      "id": "abacus-workflow",
+      "sourceIds": ["abacus"],
+      "answer": {
+        "en": "At Abacus, Timo is primarily responsible for the Java/Vaadin workflow in the ERP system that processes automatically recognised accounts receivable and payable documents. He did not develop the recognition itself; other parts and teams of the company do that, and his work starts afterwards.",
+        "de": "Bei Abacus ist Timo hauptsächlich für den Java/Vaadin-Workflow im ERP-System verantwortlich, der automatisch erkannte Debitoren- und Kreditorenbelege weiterverarbeitet. Die Belegerkennung selbst hat er nicht entwickelt; sie stammt von anderen Bereichen und Teams des Unternehmens, seine Arbeit beginnt danach."
+      },
+      "evidence": ["abacus.contribution"]
+    },
+    {
+      "id": "abacus-missing-data",
+      "sourceIds": ["abacus"],
+      "answer": {
+        "en": "Timo’s Abacus workflow checks recognised documents for missing data, such as a supplier that does not exist yet, a missing payment method or a missing address. It creates that data automatically from the available information, defaults, user settings and evaluations users prepare, then saves the document. Documents it still cannot create go to a pending list, where users see what is missing or wrong, correct it and save the document.",
+        "de": "Timos Abacus-Workflow prüft erkannte Belege auf fehlende Daten, etwa einen noch nicht erfassten Lieferanten, eine fehlende Zahlungsart oder eine fehlende Adresse. Er legt diese Daten automatisch aus den vorhandenen Informationen, Standardwerten, Benutzereinstellungen und vorbereiteten Auswertungen an und speichert danach den Beleg. Belege, die er weiterhin nicht erstellen kann, landen in einer Liste offener Belege, wo Benutzer fehlende oder falsche Daten sehen, korrigieren und den Beleg speichern."
+      },
+      "evidence": ["abacus.highlights"]
+    },
+    {
+      "id": "abacus-tasks",
+      "sourceIds": ["abacus", "cv-experience"],
+      "answer": {
+        "en": "At Abacus, Timo builds new applications and features for accounts receivable and payable, maintains existing ones, investigates and fixes bugs, and works with other teams to integrate features across products. He reviews code, writes automated tests, tests with JUnit and Mockito, and took responsibility for Jenkins within his team.",
+        "de": "Bei Abacus entwickelt Timo neue Anwendungen und Funktionen für die Debitoren- und Kreditorenbuchhaltung, pflegt bestehende, analysiert und behebt Fehler und bindet mit anderen Teams Funktionen produktübergreifend ein. Er macht Code-Reviews, schreibt automatisierte Tests, testet mit JUnit und Mockito und übernahm im Team die Verantwortung für Jenkins."
+      },
+      "evidence": ["abacus.highlights", "abacus.contribution", "cv.pdf"]
+    },
+    {
+      "id": "stadler-rds",
+      "sourceIds": ["stadler"],
+      "answer": {
+        "en": "At Stadler RDS (Rail Data Services), Timo built an Angular frontend to manage the VPN certificates used for communication between trains and RDS. In a small team he also developed features, fixed bugs and maintained the system.",
+        "de": "Bei Stadler RDS (Rail Data Services) entwickelte Timo ein Angular-Frontend zur Verwaltung der VPN-Zertifikate für die Kommunikation zwischen Zügen und RDS. In einem kleinen Team setzte er ausserdem neue Funktionen um, behob Fehler und wartete das System."
+      },
+      "evidence": ["stadler-rds.highlights", "stadler-rds.summary"]
+    },
+    {
+      "id": "stadler-internships",
+      "sourceIds": ["stadler-internships", "early-stadler"],
+      "answer": {
+        "en": "Timo did two kinds of internships at Stadler Altenrhein. In technical summer internships in 2011 and 2013 he prepared technical specifications, reports and calculations and entered product data into databases. In several software engineering internships between 2015 and 2018 he built C# and SQL plug-ins for Outlook and MindManager that share project data and make assigned tasks accessible.",
+        "de": "Timo machte bei Stadler Altenrhein zwei Arten von Praktika. In technischen Sommerpraktika 2011 und 2013 erstellte er technische Spezifikationen, Berichte und Berechnungen und pflegte Produktdaten in Datenbanken ein. In mehreren Praktika in der Softwareentwicklung zwischen 2015 und 2018 entwickelte er C#- und SQL-Plug-ins für Outlook und MindManager, die Projektdaten teilen und zugewiesene Aufgaben zugänglich machen."
+      },
+      "evidence": [
+        "early-stadler.summary",
+        "early-stadler.periodLabel",
+        "stadler-internships.highlights",
+        "stadler-internships.from",
+        "stadler-internships.to"
+      ]
+    },
+    {
+      "id": "tutoring",
+      "sourceIds": ["tutoring"],
+      "answer": {
+        "en": "As a Code Base Camp tutor at FH Vorarlberg, Timo supported programming beginners from November 2017 to February 2018 and again in August 2018.",
+        "de": "Als Tutor beim Code Base Camp an der FH Vorarlberg betreute Timo Programmiereinsteiger von November 2017 bis Februar 2018 und nochmals im August 2018."
+      },
+      "evidence": ["tutoring.summary"]
+    },
+    {
+      "id": "htl-dornbirn-class-website",
+      "sourceIds": ["htl-dornbirn"],
+      "answer": {
+        "en": "In his second year at HTL Dornbirn, Timo built a website for his class with file sharing, a Facebook-style feed, live chat and a separate mobile view. He sees it as an early precursor to his current homelab projects.",
+        "de": "Im zweiten Jahr an der HTL Dornbirn baute Timo eine Website für seine Klasse. Sie bot Dateifreigabe, einen Feed nach dem Vorbild von Facebook, Live-Chat und eine eigene Ansicht fürs Handy. Für Timo war die Website ein früher Vorläufer seiner heutigen Homelab-Projekte."
+      },
+      "evidence": ["htl-dornbirn.summary"]
+    },
+    {
+      "id": "skills-languages",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "The programming languages on Timo’s skills list are Java, C#, TypeScript, JavaScript, Python and SQL, along with HTML and CSS. He uses Java daily at Abacus.",
+        "de": "Auf Timos Skill-Liste stehen die Programmiersprachen Java, C#, TypeScript, JavaScript, Python und SQL sowie HTML und CSS. Java nutzt er täglich bei Abacus."
+      },
+      "evidence": ["skills.Languages"]
+    },
+    {
+      "id": "skills-frameworks",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "The frameworks on Timo’s skills list are Angular, React, Vue, Vaadin and Flask. He used React in Tutto and MySpeed.",
+        "de": "Auf Timos Skill-Liste stehen die Frameworks Angular, React, Vue, Vaadin und Flask. React hat er in Tutto und MySpeed eingesetzt."
+      },
+      "evidence": ["skills.Frameworks"]
+    },
+    {
+      "id": "skills-databases",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "The databases on Timo’s skills list are MySQL, MS-SQL, Oracle, SQLite and MongoDB.",
+        "de": "Auf Timos Skill-Liste stehen die Datenbanken MySQL, MS-SQL, Oracle, SQLite und MongoDB."
+      },
+      "evidence": ["skills.Data"]
+    },
+    {
+      "id": "skills-operations",
+      "sourceIds": ["portfolio-about"],
+      "answer": {
+        "en": "For operations and tooling, Timo’s skills list names Docker, Linux, Windows Server, nginx, Git, GitHub Actions, Grafana, networking, reverse proxies and TLS.",
+        "de": "Für Betrieb und Tooling nennt Timos Skill-Liste Docker, Linux, Windows Server, nginx, Git, GitHub Actions, Grafana, Netzwerktechnik, Reverse Proxys und TLS."
+      },
+      "evidence": ["skills.Ops & tooling"]
+    },
+    {
+      "id": "projects-overview",
+      "sourceIds": ["portfolio-projects", "cv-projects"],
+      "answer": {
+        "en": "The portfolio covers seven projects: Hearthcoil (a co-op action game), Tutto (a dice and card game), SpotifyTracker (listening statistics), MySpeed (network speed monitoring), timo.rzipas.win (this website), Bachelor thesis (project scheduling) and Carini · SharePoint (document management). The CV selects four of them: Hearthcoil, SpotifyTracker, MySpeed and Tutto, in that order.",
+        "de": "Das Portfolio zeigt sieben Projekte: Hearthcoil (ein Koop-Actionspiel), Tutto (ein Würfel- und Kartenspiel), SpotifyTracker (Hörstatistiken), MySpeed (Messung der Internetgeschwindigkeit), timo.rzipas.win (diese Website), Bachelorarbeit (Terminplanung von Projekten) und Carini · SharePoint (Dokumentenmanagement). Der Lebenslauf wählt vier davon aus, in dieser Reihenfolge: Hearthcoil, SpotifyTracker, MySpeed und Tutto."
+      },
+      "evidence": ["projects.entries", "cv.pdf"]
+    },
+    {
+      "id": "live-projects",
+      "sourceIds": ["portfolio-projects"],
+      "answer": {
+        "en": "You can open three of Timo’s projects in the browser: Tutto at tutto.rzipas.win, SpotifyTracker at music.rzipas.win and MySpeed at myspeed.rzipas.win.",
+        "de": "Drei von Timos Projekten kannst du direkt im Browser öffnen: Tutto auf tutto.rzipas.win, SpotifyTracker auf music.rzipas.win und MySpeed auf myspeed.rzipas.win."
+      },
+      "evidence": ["projects.links"]
+    },
+    {
+      "id": "open-source",
+      "sourceIds": ["portfolio-projects"],
+      "answer": {
+        "en": "The source code of SpotifyTracker, Tutto, Timo’s MySpeed fork, his bachelor thesis application and this website is public on GitHub.",
+        "de": "Der Quellcode von SpotifyTracker, Tutto, Timos MySpeed-Fork, der Anwendung zu seiner Bachelorarbeit und dieser Website ist öffentlich auf GitHub."
+      },
+      "evidence": ["projects.repos"]
+    },
+    {
+      "id": "spotify-overview",
+      "sourceIds": ["spotify"],
+      "answer": {
+        "en": "SpotifyTracker shows Spotify listening statistics for multiple users. It began as a fork of SpotifyStatsTracker, which was created by TzurSoffer, not by Timo. Timo rewrote the application, database layer and interface with Python, Flask and SQLite.",
+        "de": "SpotifyTracker zeigt Spotify-Hörstatistiken für mehrere Nutzer. Es begann als Fork von SpotifyStatsTracker, das TzurSoffer entwickelt hat, nicht Timo. Anwendung, Datenbankzugriff und Oberfläche hat Timo mit Python, Flask und SQLite neu entwickelt."
       },
       "evidence": ["spotify.provenance", "spotify.contribution"]
     },
     {
-      "id": "spotify-python",
-      "sourceId": "spotify-code",
-      "answer": {
-        "en": "Timo rewrote SpotifyTracker’s application, database layer and interface using Python, Flask and SQLite.",
-        "de": "Timo entwickelte Anwendung, Datenbankzugriff und Oberfläche von SpotifyTracker mit Python, Flask und SQLite neu."
-      },
-      "evidence": ["spotify.contribution"]
-    },
-    {
       "id": "spotify-accounts",
-      "sourceId": "spotify",
+      "sourceIds": ["spotify"],
       "answer": {
         "en": "SpotifyTracker gives each account its own history, settings and listener and uses a shared music catalogue.",
         "de": "In SpotifyTracker hat jedes Konto einen eigenen Hörverlauf, eigene Einstellungen und einen eigenen Listener. Der Musikkatalog wird gemeinsam genutzt."
@@ -300,7 +519,7 @@
     },
     {
       "id": "spotify-recovery",
-      "sourceId": "spotify",
+      "sourceIds": ["spotify"],
       "answer": {
         "en": "With valid Spotify authorisation, SpotifyTracker can backfill missed plays that are still available in Spotify’s recent listening history. It cannot reconstruct an arbitrarily long outage. Live updates can use Spotify Connect over WebSocket and fall back to polling.",
         "de": "Mit gültiger Spotify-Autorisierung kann SpotifyTracker verpasste Wiedergaben nachtragen, sofern sie noch im jüngsten Spotify-Hörverlauf verfügbar sind. Beliebig lange Ausfälle lassen sich so nicht vollständig rekonstruieren. Für Live-Updates kann Spotify Connect per WebSocket genutzt werden, bei Verbindungsproblemen greift Polling."
@@ -309,7 +528,7 @@
     },
     {
       "id": "spotify-enrichment",
-      "sourceId": "spotify",
+      "sourceIds": ["spotify"],
       "answer": {
         "en": "SpotifyTracker uses Last.fm for genres and artist and album biographies. The public case study gives no fixed genre count.",
         "de": "SpotifyTracker nutzt Last.fm für Genres sowie Künstler- und Albumbiografien. Der öffentliche Projektbericht nennt keine feste Anzahl von Genres."
@@ -318,7 +537,7 @@
     },
     {
       "id": "spotify-reconciliation-example",
-      "sourceId": "spotify",
+      "sourceIds": ["spotify"],
       "answer": {
         "en": "A long pause could make the Spotify API import and live listener record the same play twice. The fix reconciles them using the observed end of the listen. A later regression test keeps three genuine repeat plays when the API sends the same history again.",
         "de": "Nach einer langen Pause konnten der Spotify-API-Import und die Live-Erfassung dieselbe Wiedergabe doppelt speichern. Die Korrektur gleicht die Einträge anhand des beobachteten Wiedergabeendes ab. Ein späterer Regressionstest prüft, dass drei echte Wiederholungen erhalten bleiben, wenn die API denselben Verlauf erneut liefert."
@@ -326,323 +545,17 @@
       "evidence": ["spotify.decisions"]
     },
     {
-      "id": "abacus-workflow",
-      "sourceId": "abacus",
+      "id": "spotify-compare-performance",
+      "sourceIds": ["spotify-compare-pr"],
       "answer": {
-        "en": "At Abacus, Timo is primarily responsible for the Java/Vaadin ERP workflow that processes already recognised receivables and payables documents.",
-        "de": "Bei Abacus verantwortet Timo vor allem den Java/Vaadin-Workflow im ERP, der bereits erkannte Debitoren- und Kreditorenbelege weiterverarbeitet."
+        "en": "When the sort order changed, SpotifyTracker’s Compare page used to calculate statistics it didn’t display. For sort-only refreshes, it now fetches just the displayed lists. In a warm offline benchmark on a read-only database with three users, data gathering was 31–68% faster with identical results. The benchmark did not measure live page load times.",
+        "de": "Wenn sich die Sortierung änderte, berechnete SpotifyTrackers Vergleichsansicht Statistiken, die sie nicht anzeigte. Beim reinen Umsortieren lädt sie jetzt nur noch die angezeigten Listen. In einem Offline-Benchmark nach dem Aufwärmen auf einer schreibgeschützten Datenbank mit drei Nutzern war der Datenabruf bei identischen Ergebnissen 31–68 % schneller. Die Ladezeit der Live-Seite wurde nicht gemessen."
       },
-      "evidence": ["abacus.contribution"]
-    },
-    {
-      "id": "abacus-recognition",
-      "sourceId": "abacus",
-      "answer": {
-        "en": "Timo did not develop the automatic document recognition at Abacus; other parts and teams of the company develop it. His work starts afterwards, in the Java/Vaadin workflow that processes the recognised documents.",
-        "de": "Die automatische Belegerkennung bei Abacus hat nicht Timo entwickelt; sie stammt von anderen Bereichen und Teams des Unternehmens. Seine Arbeit beginnt danach, im Java/Vaadin-Workflow, der die erkannten Belege weiterverarbeitet."
-      },
-      "evidence": ["abacus.contribution"]
-    },
-    {
-      "id": "abacus-missing-data",
-      "sourceId": "abacus",
-      "answer": {
-        "en": "Timo’s Abacus workflow checks recognised documents for missing data, such as a supplier that does not exist yet, a missing payment method or a missing address. It creates that data automatically from the available information, defaults, user settings and evaluations users prepare, then saves the document. Documents it still cannot create go to a pending list, where users see what is missing or wrong, correct it and save the document.",
-        "de": "Timos Abacus-Workflow prüft erkannte Belege auf fehlende Daten, etwa einen noch nicht erfassten Lieferanten, eine fehlende Zahlungsart oder eine fehlende Adresse. Er legt diese Daten automatisch aus den vorhandenen Informationen, Standardwerten, Benutzereinstellungen und vorbereiteten Auswertungen an und speichert danach den Beleg. Belege, die er weiterhin nicht erstellen kann, landen in einer Liste offener Belege, wo Benutzer fehlende oder falsche Daten sehen, korrigieren und den Beleg speichern."
-      },
-      "evidence": ["abacus.highlights"]
-    },
-    {
-      "id": "abacus-tests",
-      "sourceId": "abacus",
-      "answer": {
-        "en": "Timo improved the receivables and payables document workflow at Abacus and wrote automated tests for it.",
-        "de": "Bei Abacus verbesserte Timo den Workflow für Debitoren- und Kreditorenbelege und schrieb automatisierte Tests dafür."
-      },
-      "evidence": ["abacus.contribution"]
-    },
-    {
-      "id": "myspeed-fork",
-      "sourceId": "myspeed",
-      "answer": {
-        "en": "Timo forked gnmyt/MySpeed, added test providers and configurable targets, and redesigned the overview and statistics pages.",
-        "de": "Timo erweiterte seinen Fork von gnmyt/MySpeed um zusätzliche Testanbieter und konfigurierbare Ziele und gestaltete Übersicht und Statistikseiten neu."
-      },
-      "evidence": ["myspeed.provenance", "myspeed.contribution"]
-    },
-    {
-      "id": "myspeed-targets",
-      "sourceId": "myspeed",
-      "answer": {
-        "en": "Timo added iperf3 to his MySpeed fork alongside Ookla, LibreSpeed and Cloudflare. Test targets and settings can be configured individually.",
-        "de": "Timo ergänzte seinen MySpeed-Fork um iperf3 neben Ookla, LibreSpeed und Cloudflare. Testziele und Messparameter lassen sich einzeln konfigurieren."
-      },
-      "evidence": ["myspeed.contribution"]
-    },
-    {
-      "id": "myspeed-stack",
-      "sourceId": "myspeed",
-      "answer": {
-        "en": "MySpeed is written in JavaScript. It uses a React frontend and an Express backend on Bun or Node.js. SQLite is the default database, with MySQL also supported.",
-        "de": "MySpeed ist in JavaScript geschrieben. Es nutzt ein React-Frontend und ein Express-Backend auf Bun oder Node.js. Standardmässig kommt SQLite zum Einsatz, MySQL wird ebenfalls unterstützt."
-      },
-      "evidence": ["myspeed.tech", "myspeed.decisions"]
-    },
-    {
-      "id": "tutto-modes",
-      "sourceId": "tutto",
-      "answer": {
-        "en": "Timo built Tutto for local play and synchronised online rooms, with physical or digital dice and optional computer opponents.",
-        "de": "Timo entwickelte Tutto für lokales Spiel und synchronisierte Online-Spielräume, mit echten oder digitalen Würfeln und optionalen Computergegnern."
-      },
-      "evidence": ["tutto.contribution"]
-    },
-    {
-      "id": "tutto-coach",
-      "sourceId": "tutto",
-      "answer": {
-        "en": "Ask Otto is Tutto’s rules-based strategy coach, not a language model. It evaluates possible dice outcomes and explains a suggested move using the game’s rules and turn calculations.",
-        "de": "Ask Otto ist Tuttos regelbasierte Spielhilfe, kein Sprachmodell. Sie bewertet mögliche Würfelergebnisse und erklärt einen Zugvorschlag anhand der Spielregeln und Zugberechnungen."
-      },
-      "evidence": ["tutto.decisions", "tutto.outcome"]
-    },
-    {
-      "id": "tutto-stack",
-      "sourceId": "tutto",
-      "answer": {
-        "en": "Tutto uses TypeScript and React. Socket.IO synchronises rooms, and SQLite stores statistics.",
-        "de": "Tutto nutzt TypeScript und React. Socket.IO synchronisiert die Spielräume und SQLite speichert Statistiken."
-      },
-      "evidence": ["tutto.contribution", "tutto.decisions"]
-    },
-    {
-      "id": "bachelor-contribution",
-      "sourceId": "bachelor",
-      "answer": {
-        "en": "For his bachelor thesis, Timo built a browser-based PDM editor and a Java/Spring Boot REST service for schedule analysis.",
-        "de": "Für seine Bachelorarbeit entwickelte Timo einen browserbasierten PDM-Editor und einen Java-/Spring-Boot-REST-Service für Terminanalysen."
-      },
-      "evidence": ["bachelor.contribution", "bachelor.decisions"]
-    },
-    {
-      "id": "bachelor-methods",
-      "sourceId": "bachelor",
-      "answer": {
-        "en": "The thesis application provides critical-path analysis, PERT and Monte Carlo simulation. The simulation samples activity durations and reuses the critical-path calculation.",
-        "de": "Die Anwendung bietet die Methode des kritischen Pfads, PERT und Monte-Carlo-Simulation. Die Simulation zieht zufällige Vorgangsdauern und verwendet die Berechnung des kritischen Pfads erneut."
-      },
-      "evidence": ["bachelor.decisions"]
-    },
-    {
-      "id": "carini-team",
-      "sourceId": "carini",
-      "answer": {
-        "en": "Carini was a team diploma project. Timo handled the technical design and implementation work described in the case study, including navigation and document views, and wrote nearly all the technical thesis sections.",
-        "de": "Carini war eine Diplomarbeit im Team. Timo übernahm technischen Entwurf und Umsetzung, darunter Navigation und Dokumentenansichten, und schrieb nahezu alle technischen Kapitel."
-      },
-      "evidence": ["carini.contribution"]
-    },
-    {
-      "id": "carini-dates",
-      "sourceId": "carini",
-      "answer": {
-        "en": "The Carini internship ran from July through September 2014. The diploma project took place in the 2014/15 school year.",
-        "de": "Das Praktikum bei Carini dauerte von Juli bis September 2014. Die Diplomarbeit entstand im Schuljahr 2014/15."
-      },
-      "evidence": ["carini.outcome"]
-    },
-    {
-      "id": "stadler-vpn",
-      "sourceId": "stadler",
-      "answer": {
-        "en": "At Stadler, Timo built an Angular frontend to manage VPN certificates used for communication between trains and Rail Data Services.",
-        "de": "Bei Stadler entwickelte Timo ein Angular-Frontend zur Verwaltung der VPN-Zertifikate für die Kommunikation zwischen Zügen und Rail Data Services."
-      },
-      "evidence": ["stadler-rds.highlights"]
-    },
-    {
-      "id": "tutoring",
-      "sourceId": "tutoring",
-      "answer": {
-        "en": "As a Code Base Camp tutor at FH Vorarlberg, Timo supported programming beginners from November 2017 to February 2018 and again in August 2018.",
-        "de": "Als Tutor beim Code Base Camp an der FH Vorarlberg betreute Timo Programmiereinsteiger von November 2017 bis Februar 2018 und nochmals im August 2018."
-      },
-      "evidence": ["tutoring.summary"]
-    },
-    {
-      "id": "early-stadler",
-      "sourceId": "early-stadler",
-      "answer": {
-        "en": "During summer internships at Stadler Altenrhein in 2011 and 2013, Timo prepared technical specifications, reports and calculations and entered product data into databases.",
-        "de": "In den Sommerpraktika 2011 und 2013 bei Stadler Altenrhein erstellte Timo technische Spezifikationen, Berichte und Berechnungen und pflegte Produktdaten in Datenbanken ein."
-      },
-      "evidence": ["early-stadler.summary", "early-stadler.periodLabel"]
-    },
-    {
-      "id": "stadler-plugins",
-      "sourceId": "stadler-internships",
-      "answer": {
-        "en": "During Stadler internships, Timo built C# and SQL plug-ins for Outlook and MindManager to share project data and make assigned tasks accessible.",
-        "de": "In Stadler-Praktika entwickelte Timo C#- und SQL-Plug-ins für Outlook und MindManager, um Projektdaten zu teilen und zugewiesene Aufgaben zugänglich zu machen."
-      },
-      "evidence": ["stadler-internships.highlights"]
-    },
-    {
-      "id": "cv-degree",
-      "sourceId": "cv",
-      "answer": {
-        "en": "The CV lists a BSc in Software and Information Engineering at FH Vorarlberg, 2016–2018.",
-        "de": "Im Lebenslauf steht ein BSc in Software and Information Engineering an der FH Vorarlberg von 2016 bis 2018."
-      },
-      "evidence": ["cv.pdf"]
-    },
-    {
-      "id": "cv-matura",
-      "sourceId": "cv",
-      "answer": {
-        "en": "The CV lists industrial engineering with a focus on business informatics at HTL Dornbirn, 2010–2015, with Matura.",
-        "de": "Im Lebenslauf steht die HTL Dornbirn von 2010 bis 2015, Wirtschaftsingenieurwesen mit Schwerpunkt Betriebsinformatik und Matura."
-      },
-      "evidence": ["cv.pdf"]
-    },
-    {
-      "id": "cv-projects",
-      "sourceId": "cv-projects",
-      "answer": {
-        "en": "The CV lists four selected projects, in this order: Hearthcoil (an independent Unity project), SpotifyTracker, MySpeed and Tutto.",
-        "de": "Im Lebenslauf stehen vier ausgewählte Projekte, in dieser Reihenfolge: Hearthcoil (eigenes, unabhängiges Unity-Projekt), SpotifyTracker, MySpeed und Tutto."
-      },
-      "evidence": ["cv.pdf"]
-    },
-    {
-      "id": "hearthcoil-game",
-      "sourceId": "hearthcoil",
-      "answer": {
-        "en": "Hearthcoil is a one-to-four-player couch co-op action game Timo is building in Unity, inspired by Gauntlet: Slayer Edition.",
-        "de": "Hearthcoil ist ein Couch-Koop-Actionspiel für ein bis vier Spieler, das Timo in Unity entwickelt und das von Gauntlet: Slayer Edition inspiriert ist."
-      },
-      "evidence": ["hearthcoil.problem"]
-    },
-    {
-      "id": "hearthcoil-contribution",
-      "sourceId": "hearthcoil",
-      "answer": {
-        "en": "Timo works on combat, enemy encounters and level progression. He performed attack movements himself and filmed them from two angles as animation reference for Hearthcoil.",
-        "de": "Timo arbeitet an Kämpfen, Gegnerbegegnungen und dem Levelverlauf. Er hat Angriffsbewegungen selbst vorgemacht und aus zwei Blickwinkeln gefilmt, um sie als Animationsreferenz für Hearthcoil zu nutzen."
-      },
-      "evidence": ["hearthcoil.contribution"]
-    },
-    {
-      "id": "hearthcoil-rules-testing",
-      "sourceId": "hearthcoil",
-      "answer": {
-        "en": "Timo separated gameplay rules from Unity presentation code so combat behaviour can be tested without loading an entire level.",
-        "de": "Timo trennte die Spielregeln vom Unity-Darstellungscode, damit sich das Kampfverhalten ohne ein ganzes Level testen lässt."
-      },
-      "evidence": ["hearthcoil.decisions"]
-    },
-    {
-      "id": "hearthcoil-playtest",
-      "sourceId": "hearthcoil",
-      "answer": {
-        "en": "Timo playtests Hearthcoil weekly and uses those sessions to spot gameplay issues. One early takeaway was that some encounters felt too easy, so he tried increasing enemy pressure and adding enemies during boss fights.",
-        "de": "Timo testet Hearthcoil wöchentlich im Spiel und nutzt diese Runden, um Probleme im Gameplay zu erkennen. Ein früher Eindruck war, dass manche Kämpfe zu leicht waren; beim Prototyping erhöhte er daher den Gegnerdruck und ergänzte während Bosskämpfen weitere Gegner."
-      },
-      "evidence": ["hearthcoil.outcome"]
-    },
-    {
-      "id": "hearthcoil-supervisor",
-      "sourceId": "hearthcoil",
-      "answer": {
-        "en": "Timo built a supervisor, shared database and dashboard to coordinate coding agents across several machines and track assignments, blockers, reviews and test evidence.",
-        "de": "Timo entwickelte einen Supervisor mit gemeinsamer Datenbank und Dashboard, um Coding-Agents auf mehreren Rechnern zu koordinieren und Aufgaben, Blockaden sowie Review- und Testnachweise zu verfolgen."
-      },
-      "evidence": ["hearthcoil.contribution", "hearthcoil.decisions"]
-    },
-    {
-      "id": "hearthcoil-supervisor-verification",
-      "sourceId": "hearthcoil",
-      "answer": {
-        "en": "The supervisor keeps implementation, review and test execution distinct. Its dashboard shows what is running, waiting on Unity or needs a decision, so an agent's completion claim is not mistaken for a passed test.",
-        "de": "Der Supervisor trennt Umsetzung, Review und Testausführung. Das Dashboard zeigt, was läuft, auf Unity wartet oder eine Entscheidung braucht, damit die Fertigmeldung eines Agents nicht mit einem bestandenen Test verwechselt wird."
-      },
-      "evidence": ["hearthcoil.outcome", "hearthcoil.decisions"]
-    },
-    {
-      "id": "abacus-jenkins",
-      "sourceId": "cv-experience",
-      "answer": {
-        "en": "At Abacus, Timo took responsibility for Jenkins within his team.",
-        "de": "Bei Abacus übernahm Timo in seinem Team die Verantwortung für Jenkins."
-      },
-      "evidence": ["cv.pdf"]
-    },
-    {
-      "id": "abacus-reviews-tests",
-      "sourceId": "cv-experience",
-      "answer": {
-        "en": "At Abacus, Timo reviews code, tests with JUnit and Mockito, and investigates software defects.",
-        "de": "Bei Abacus führt Timo Code-Reviews durch, testet mit JUnit und Mockito und analysiert Softwarefehler."
-      },
-      "evidence": ["cv.pdf"]
-    },
-    {
-      "id": "hearthcoil-launcher-playtest",
-      "sourceId": "hearthcoil-playtest-feedback",
-      "answer": {
-        "en": "During a Hearthcoil playtest, Timo noticed that a character’s free hand didn’t look like it was supporting the launcher while firing. He asked for the pose to be corrected. The animation was adjusted and a Unity test was added to check the hand position during playback.",
-        "de": "Bei einem Hearthcoil-Spieltest fiel Timo auf, dass die freie Hand einer Figur den Werfer beim Abfeuern scheinbar nicht stützte. Er bat darum, die Haltung zu korrigieren. Die Animation wurde angepasst und ein Unity-Test ergänzt, der die Handposition beim Abspielen prüft."
-      },
-      "evidence": ["hearthcoil.playtest-feedback"]
-    },
-    {
-      "id": "coilwatch-mobile-dashboard",
-      "sourceId": "coilwatch",
-      "answer": {
-        "en": "Timo started Coilwatch as a mobile companion to his development dashboard. It shows what Hearthcoil’s AI assistants are working on and notifies him when something needs his decision. He chose a compact list over large cards so he could see more at a glance on his phone.",
-        "de": "Timo begann Coilwatch als mobile Ergänzung zu seinem Entwicklungsdashboard. Die App zeigt, woran die KI-Assistenten für Hearthcoil arbeiten, und benachrichtigt ihn, wenn er etwas entscheiden muss. Mit einer kompakten Liste statt grosser Karten sieht er auf dem Handy mehr auf einen Blick."
-      },
-      "evidence": ["hearthcoil.coilwatch"]
-    },
-    {
-      "id": "htl-dornbirn-class-website",
-      "sourceId": "htl-dornbirn",
-      "answer": {
-        "en": "In his second year at HTL Dornbirn, Timo built a website for his class with file sharing, a Facebook-style feed, live chat and a separate mobile view. He sees it as an early precursor to his current homelab projects.",
-        "de": "Im zweiten Jahr an der HTL Dornbirn baute Timo eine Website für seine Klasse. Sie bot Dateifreigabe, einen Feed nach dem Vorbild von Facebook, Live-Chat und eine eigene Ansicht fürs Handy. Für Timo war die Website ein früher Vorläufer seiner heutigen Homelab-Projekte."
-      },
-      "evidence": ["htl-dornbirn.summary"]
-    },
-    {
-      "id": "current-work",
-      "sourceId": "current-work",
-      "answer": {
-        "en": "As of 24 November 2026, Timo works at Abacus on the Java/Vaadin workflow that processes already-recognised accounts receivable and payable documents. Outside work, he’s refining Hearthcoil based on playtest feedback and plans to release it on Steam as an independent developer once the game feels ready. He’s also improving his bilingual portfolio chatbot so it can find relevant public sources and cite them in its answers.",
-        "de": "Stand 24. November 2026 arbeitet Timo bei Abacus am Java/Vaadin-Workflow für bereits erkannte Debitoren- und Kreditorenbelege. Ausserhalb der Arbeit verbessert er Hearthcoil anhand von Rückmeldungen aus Spieltests. Er möchte das Spiel als unabhängiger Entwickler auf Steam veröffentlichen, sobald es sich fertig anfühlt. Ausserdem verbessert er seinen zweisprachigen Portfolio-Chatbot, damit er passende öffentliche Quellen findet und in seinen Antworten angibt."
-      },
-      "evidence": ["current-work.date", "current-work.summary"]
-    },
-    {
-      "id": "hearthcoil-release-plan",
-      "sourceId": "current-work",
-      "answer": {
-        "en": "In his 24 November 2026 update, Timo said he plans to release Hearthcoil independently on Steam once the game feels ready.",
-        "de": "In seinem Update vom 24. November 2026 schreibt Timo, dass er Hearthcoil als unabhängiger Entwickler auf Steam veröffentlichen möchte, sobald sich das Spiel fertig anfühlt."
-      },
-      "evidence": ["current-work.date", "current-work.summary"]
-    },
-    {
-      "id": "coilwatch-push-notifications",
-      "sourceId": "coilwatch-notifications",
-      "answer": {
-        "en": "The tool Timo used to build Coilwatch initially refused to enable push notifications. Support traced the restriction to the builder for that export. Timo brought that answer back and got push enabled in the next app export. Coilwatch could then notify him when Hearthcoil needed a decision without him having to keep checking the dashboard.",
-        "de": "Das Werkzeug, mit dem Timo Coilwatch gebaut hat, liess Push-Nachrichten zunächst nicht zu. Der Support bestätigte, dass der App-Baukasten Push in diesem Fall blockierte. Mit dieser Auskunft liessen sich Push-Nachrichten im nächsten App-Export aktivieren. Danach konnte Coilwatch Timo benachrichtigen, wenn für Hearthcoil eine Entscheidung anstand."
-      },
-      "evidence": ["hearthcoil.coilwatch-notifications"]
+      "evidence": ["spotify-compare-pr.href"]
     },
     {
       "id": "spotify-upstream-review",
-      "sourceId": "spotify-upstream",
+      "sourceIds": ["spotify-upstream"],
       "answer": {
         "en": "Timo contributed an AI-assisted import improvement to TzurSoffer’s original SpotifyStatsTracker. The importer could fetch missing track metadata in parallel. When the maintainer questioned a sorting change, Timo removed it. It saved one file read, while network requests were the main bottleneck. The upstream project credited his contribution in release 1.6.11.",
         "de": "Mit Unterstützung eines KI-Coding-Agents verbesserte Timo den Import in TzurSoffers ursprünglichem SpotifyStatsTracker. Fehlende Titel-Metadaten konnten parallel abgerufen werden. Als der Maintainer eine Änderung an der Sortierung hinterfragte, nahm Timo sie zurück. Sie sparte einen Dateizugriff, während die Netzwerkanfragen den Import hauptsächlich verlangsamten. Das Upstream-Projekt erwähnte seinen Beitrag in Version 1.6.11."
@@ -650,53 +563,30 @@
       "evidence": ["spotify.upstream-import"]
     },
     {
-      "id": "stadler-start-month",
-      "sourceId": "stadler",
+      "id": "myspeed-overview",
+      "sourceIds": ["myspeed"],
       "answer": {
-        "en": "The public experience entry gives October 2018 as the start of Timo’s Stadler RDS role. It gives the month and year only.",
-        "de": "Der öffentliche Eintrag nennt Oktober 2018 als Beginn von Timos Tätigkeit bei Stadler RDS. Dort sind Monat und Jahr angegeben."
+        "en": "MySpeed measures internet connection speed and compares results over time. Timo did not start it from scratch: he forked gnmyt/MySpeed, added iperf3 alongside Ookla, LibreSpeed and Cloudflare, made test targets and settings individually configurable, and redesigned the overview and statistics pages.",
+        "de": "MySpeed misst die Internetgeschwindigkeit und vergleicht die Ergebnisse über die Zeit. Timo hat es nicht von Grund auf neu geschaffen: Er erweiterte einen Fork von gnmyt/MySpeed um iperf3 neben Ookla, LibreSpeed und Cloudflare, machte Testziele und Messparameter einzeln konfigurierbar und gestaltete Übersicht und Statistikseiten neu."
       },
-      "evidence": ["stadler-rds.from"]
+      "evidence": [
+        "myspeed.provenance",
+        "myspeed.contribution",
+        "myspeed.problem"
+      ]
     },
     {
-      "id": "bachelor-title",
-      "sourceId": "bachelor-title",
+      "id": "myspeed-stack",
+      "sourceIds": ["myspeed"],
       "answer": {
-        "en": "The cover gives the official title: “Entwicklung einer Webapplikation zur Unterstützung der Terminplanung von Projekten”.",
-        "de": "Der Titel auf dem Deckblatt lautet «Entwicklung einer Webapplikation zur Unterstützung der Terminplanung von Projekten»."
+        "en": "MySpeed is written in JavaScript. It uses a React frontend and an Express backend on Bun or Node.js. SQLite is the default database, with MySQL also supported.",
+        "de": "MySpeed ist in JavaScript geschrieben. Es nutzt ein React-Frontend und ein Express-Backend auf Bun oder Node.js. Standardmässig kommt SQLite zum Einsatz, MySQL wird ebenfalls unterstützt."
       },
-      "evidence": ["bachelor.pdf"]
-    },
-    {
-      "id": "cv-masters-listing",
-      "sourceId": "cv",
-      "answer": {
-        "en": "The published CV lists a BSc and the HTL Dornbirn Matura in its education section. The section lists no master’s degree.",
-        "de": "Im Ausbildungsabschnitt des veröffentlichten Lebenslaufs stehen ein BSc und die Matura der HTL Dornbirn. Ein Masterabschluss ist dort nicht aufgeführt."
-      },
-      "evidence": ["cv.pdf"]
-    },
-    {
-      "id": "carini-document-view",
-      "sourceId": "carini",
-      "answer": {
-        "en": "The CARINI document view used custom SharePoint Display Templates. JavaScript and jQuery handled interactions such as navigation, sorting and searching.",
-        "de": "Die Dokumentenansicht bei CARINI nutzte angepasste SharePoint-Anzeigevorlagen (Display Templates). JavaScript und jQuery ermöglichten unter anderem Navigation, Sortierung und Suche."
-      },
-      "evidence": ["carini.decisions"]
-    },
-    {
-      "id": "carini-billing-scope",
-      "sourceId": "carini",
-      "answer": {
-        "en": "The public CARINI case study documents a SharePoint document-management system. It provides no evidence of monthly billing work or a programming language used for billing.",
-        "de": "Der öffentliche CARINI-Projektbericht beschreibt ein Dokumentenmanagementsystem auf Basis von SharePoint. Er belegt keine Arbeit an der Monatsabrechnung und nennt dafür keine Programmiersprache."
-      },
-      "evidence": ["carini.problem", "carini.decisions"]
+      "evidence": ["myspeed.tech", "myspeed.decisions"]
     },
     {
       "id": "myspeed-forecast-scope",
-      "sourceId": "myspeed",
+      "sourceIds": ["myspeed"],
       "answer": {
         "en": "MySpeed measures connection speed and compares historical results. The public case study documents measurement and history, and contains no bandwidth forecasting or bill prediction feature.",
         "de": "MySpeed misst die Verbindungsgeschwindigkeit und vergleicht frühere Ergebnisse. Der öffentliche Projektbericht beschreibt Messungen und ihren Verlauf und führt keine Prognose für Bandbreitenbedarf oder Kosten auf."
@@ -704,8 +594,26 @@
       "evidence": ["myspeed.problem", "myspeed.outcome"]
     },
     {
+      "id": "tutto-overview",
+      "sourceIds": ["tutto"],
+      "answer": {
+        "en": "Tutto is a dice and card game Timo built for the browser. It can be played locally or in synchronised online rooms, with physical or digital dice and optional computer opponents. It uses TypeScript and React; Socket.IO synchronises the rooms, and SQLite stores statistics.",
+        "de": "Tutto ist ein Würfel- und Kartenspiel, das Timo für den Browser entwickelt hat. Es lässt sich lokal oder in synchronisierten Online-Spielräumen spielen, mit echten oder digitalen Würfeln und optionalen Computergegnern. Es nutzt TypeScript und React; Socket.IO synchronisiert die Spielräume, SQLite speichert Statistiken."
+      },
+      "evidence": ["tutto.contribution", "tutto.decisions", "cv.pdf"]
+    },
+    {
+      "id": "tutto-coach",
+      "sourceIds": ["tutto"],
+      "answer": {
+        "en": "Ask Otto is Tutto’s rules-based strategy coach, not a language model. It evaluates possible dice outcomes and explains a suggested move using the game’s rules and turn calculations.",
+        "de": "Ask Otto ist Tuttos regelbasierte Spielhilfe, kein Sprachmodell. Sie bewertet mögliche Würfelergebnisse und erklärt einen Zugvorschlag anhand der Spielregeln und Zugberechnungen."
+      },
+      "evidence": ["tutto.decisions", "tutto.outcome"]
+    },
+    {
       "id": "tutto-kniffel-completed-fixture",
-      "sourceId": "tutto-kniffel-tests",
+      "sourceIds": ["tutto-kniffel-tests"],
       "answer": {
         "en": "In the pinned Classic test, dice 1–5 were kept, the last die just rolled a 6, the prior turn score was zero and another draw was disabled. Ask Otto recommends banking 2,000 points and shows no bust percentage because there is no next roll.",
         "de": "Im referenzierten Test mit klassischen Regeln sind die Würfel 1–5 bereits behalten, der letzte Würfel zeigt gerade eine 6, der bisherige Zugpunktestand ist null und eine weitere Karte kann nicht gezogen werden. Ask Otto empfiehlt, 2’000 Punkte zu sichern. Da kein weiterer Wurf möglich ist, zeigt die Spielhilfe keine Wahrscheinlichkeit für einen Fehlwurf an."
@@ -714,7 +622,7 @@
     },
     {
       "id": "tutto-kniffel-completion-fixture",
-      "sourceId": "tutto-kniffel-tests",
+      "sourceIds": ["tutto-kniffel-tests"],
       "answer": {
         "en": "In the separate pinned test with dice 1–5 kept and the last die still to be rolled, the probability of completing Kniffel is 1 in 6 in both Classic and Modernized rules.",
         "de": "Im separaten referenzierten Test sind die Würfel 1–5 bereits behalten und der letzte Wurf steht noch aus. In der klassischen und in der modernisierten Regelvariante beträgt die Wahrscheinlichkeit für einen vollständigen Kniffel 1 zu 6."
@@ -722,51 +630,151 @@
       "evidence": ["tutto.kniffel-test-cases"]
     },
     {
-      "id": "career-role-titles",
-      "sourceId": "portfolio-about",
+      "id": "tutto-online-compatibility",
+      "sourceIds": ["tutto-compatibility-pr"],
       "answer": {
-        "en": "Timo is a Software Engineer at Abacus. Previously, he was a Software Developer at Stadler RDS and a Tutor at Code Base Camp. He completed software engineering and earlier technical internships at Stadler Altenrhein, and an internship at CARINI.",
-        "de": "Timo arbeitet als Software Engineer bei Abacus. Zuvor war er Softwareentwickler bei Stadler RDS und Tutor beim Code Base Camp. Bei Stadler Altenrhein absolvierte er Praktika in der Softwareentwicklung und frühere technische Praktika, bei CARINI ein weiteres Praktikum."
+        "en": "Tutto’s online client stopped sending full game snapshots the server ignored. It sends smaller commands while keeping the outer message format expected by the older server. The new client passed seven integration cases against the unchanged archived server version 321175e.",
+        "de": "Tuttos Online-Client sendet keine vollständigen Spielzustände mehr, die der Server ohnehin ignorierte. Stattdessen sendet er kleinere Befehle und behält die vom älteren Server erwartete Nachrichtenhülle bei. Der neue Client bestand sieben Integrationstests mit der unveränderten, archivierten Serverversion 321175e."
+      },
+      "evidence": ["tutto-compatibility-pr.href"]
+    },
+    {
+      "id": "hearthcoil-overview",
+      "sourceIds": ["hearthcoil", "current-work"],
+      "answer": {
+        "en": "Hearthcoil is a couch co-op action game for one to four players that Timo is building in Unity, inspired by Gauntlet: Slayer Edition. It is not released yet: as of 24 November 2026, he plans to release it independently on Steam once the game feels ready.",
+        "de": "Hearthcoil ist ein Couch-Koop-Actionspiel für ein bis vier Spieler, das Timo in Unity entwickelt, inspiriert von Gauntlet: Slayer Edition. Es ist noch nicht veröffentlicht: Stand 24. November 2026 möchte er es als unabhängiger Entwickler auf Steam herausbringen, sobald sich das Spiel fertig anfühlt."
       },
       "evidence": [
-        "abacus.role",
-        "stadler-rds.role",
-        "tutoring.role",
-        "stadler-internships.role",
-        "early-stadler.role",
-        "carini.role"
+        "hearthcoil.problem",
+        "current-work.date",
+        "current-work.summary"
       ]
     },
     {
-      "id": "portfolio-role-location",
-      "sourceId": "portfolio-about",
+      "id": "hearthcoil-contribution",
+      "sourceIds": ["hearthcoil"],
       "answer": {
-        "en": "Timo is a software engineer based in Switzerland.",
-        "de": "Timo ist Softwareentwickler und lebt in der Schweiz."
+        "en": "Timo works on combat, enemy encounters and level progression. He performed attack movements himself and filmed them from two angles as animation reference for Hearthcoil.",
+        "de": "Timo arbeitet an Kämpfen, Gegnerbegegnungen und dem Levelverlauf. Er hat Angriffsbewegungen selbst vorgemacht und aus zwei Blickwinkeln gefilmt, um sie als Animationsreferenz für Hearthcoil zu nutzen."
       },
-      "evidence": ["about.intro"]
+      "evidence": ["hearthcoil.contribution"]
     },
     {
-      "id": "portfolio-spoken-languages",
-      "sourceId": "portfolio-about",
+      "id": "hearthcoil-playtest",
+      "sourceIds": ["hearthcoil"],
       "answer": {
-        "en": "German is Timo’s native language. His English is C1 (Cambridge CAE).",
-        "de": "Deutsch ist Timos Muttersprache. Seine Englischkenntnisse entsprechen dem Niveau C1 (Cambridge CAE)."
+        "en": "Timo playtests Hearthcoil weekly and uses those sessions to spot gameplay issues. One early takeaway was that some encounters felt too easy, so he tried increasing enemy pressure and adding enemies during boss fights.",
+        "de": "Timo testet Hearthcoil wöchentlich im Spiel und nutzt diese Runden, um Probleme im Gameplay zu erkennen. Ein früher Eindruck war, dass manche Kämpfe zu leicht waren; beim Prototyping erhöhte er daher den Gegnerdruck und ergänzte während Bosskämpfen weitere Gegner."
       },
-      "evidence": ["about.spokenLanguages"]
+      "evidence": ["hearthcoil.outcome"]
     },
     {
-      "id": "spotify-compare-performance",
-      "sourceId": "spotify-compare-pr",
+      "id": "hearthcoil-launcher-playtest",
+      "sourceIds": ["hearthcoil-playtest-feedback"],
       "answer": {
-        "en": "When the sort order changed, SpotifyTracker’s Compare page used to calculate statistics it didn’t display. For sort-only refreshes, it now fetches just the displayed lists. In a warm offline benchmark on a read-only database with three users, data gathering was 31–68% faster with identical results. The benchmark did not measure live page load times.",
-        "de": "Wenn sich die Sortierung änderte, berechnete SpotifyTrackers Vergleichsansicht Statistiken, die sie nicht anzeigte. Beim reinen Umsortieren lädt sie jetzt nur noch die angezeigten Listen. In einem Offline-Benchmark nach dem Aufwärmen auf einer schreibgeschützten Datenbank mit drei Nutzern war der Datenabruf bei identischen Ergebnissen 31–68 % schneller. Die Ladezeit der Live-Seite wurde nicht gemessen."
+        "en": "During a Hearthcoil playtest, Timo noticed that a character’s free hand didn’t look like it was supporting the launcher while firing. He asked for the pose to be corrected. The animation was adjusted and a Unity test was added to check the hand position during playback.",
+        "de": "Bei einem Hearthcoil-Spieltest fiel Timo auf, dass die freie Hand einer Figur den Werfer beim Abfeuern scheinbar nicht stützte. Er bat darum, die Haltung zu korrigieren. Die Animation wurde angepasst und ein Unity-Test ergänzt, der die Handposition beim Abspielen prüft."
       },
-      "evidence": ["spotify-compare-pr.href"]
+      "evidence": ["hearthcoil.playtest-feedback"]
+    },
+    {
+      "id": "hearthcoil-rules-testing",
+      "sourceIds": ["hearthcoil"],
+      "answer": {
+        "en": "Timo separated gameplay rules from Unity presentation code so combat behaviour can be tested without loading an entire level.",
+        "de": "Timo trennte die Spielregeln vom Unity-Darstellungscode, damit sich das Kampfverhalten ohne ein ganzes Level testen lässt."
+      },
+      "evidence": ["hearthcoil.decisions"]
+    },
+    {
+      "id": "hearthcoil-supervisor",
+      "sourceIds": ["hearthcoil"],
+      "answer": {
+        "en": "Timo built a supervisor with a shared database and dashboard to coordinate coding agents across several machines. It tracks assignments, blockers, reviews and test evidence and keeps implementation, review and test execution apart. The dashboard shows what is running, waiting on Unity or needs a decision, so an agent’s completion claim is not mistaken for a passed test.",
+        "de": "Timo entwickelte einen Supervisor mit gemeinsamer Datenbank und Dashboard, um Coding-Agents auf mehreren Rechnern zu koordinieren. Er erfasst Aufgaben, Blockaden, Reviews und Testnachweise und trennt Umsetzung, Review und Testausführung. Das Dashboard zeigt, was läuft, auf Unity wartet oder eine Entscheidung braucht, damit die Fertigmeldung eines Agents nicht mit einem bestandenen Test verwechselt wird."
+      },
+      "evidence": [
+        "hearthcoil.contribution",
+        "hearthcoil.decisions",
+        "hearthcoil.outcome"
+      ]
+    },
+    {
+      "id": "coilwatch-mobile-dashboard",
+      "sourceIds": ["coilwatch"],
+      "answer": {
+        "en": "Timo started Coilwatch as a mobile companion to his development dashboard. It shows what Hearthcoil’s AI assistants are working on and notifies him when something needs his decision. He chose a compact list over large cards so he could see more at a glance on his phone.",
+        "de": "Timo begann Coilwatch als mobile Ergänzung zu seinem Entwicklungsdashboard. Die App zeigt, woran die KI-Assistenten für Hearthcoil arbeiten, und benachrichtigt ihn, wenn er etwas entscheiden muss. Mit einer kompakten Liste statt grosser Karten sieht er auf dem Handy mehr auf einen Blick."
+      },
+      "evidence": ["hearthcoil.coilwatch"]
+    },
+    {
+      "id": "coilwatch-push-notifications",
+      "sourceIds": ["coilwatch-notifications"],
+      "answer": {
+        "en": "The tool Timo used to build Coilwatch initially refused to enable push notifications. Support traced the restriction to the builder for that export. Timo brought that answer back and got push enabled in the next app export. Coilwatch could then notify him when Hearthcoil needed a decision without him having to keep checking the dashboard.",
+        "de": "Das Werkzeug, mit dem Timo Coilwatch gebaut hat, liess Push-Nachrichten zunächst nicht zu. Der Support bestätigte, dass der App-Baukasten Push in diesem Fall blockierte. Mit dieser Auskunft liessen sich Push-Nachrichten im nächsten App-Export aktivieren. Danach konnte Coilwatch Timo benachrichtigen, wenn für Hearthcoil eine Entscheidung anstand."
+      },
+      "evidence": ["hearthcoil.coilwatch-notifications"]
+    },
+    {
+      "id": "ai-development",
+      "sourceIds": ["portfolio-projects"],
+      "answer": {
+        "en": "Timo uses Claude Code and Codex throughout Hearthcoil’s development to implement changes and get independent reviews. He reviews the diffs, checks test results and playtests every week himself.",
+        "de": "Timo nutzt Claude Code und Codex in der gesamten Entwicklung von Hearthcoil, um Änderungen umzusetzen und unabhängig prüfen zu lassen. Er prüft die Diffs und Testergebnisse selbst und testet das Spiel jede Woche."
+      },
+      "evidence": ["projectAI.hearthcoil"]
+    },
+    {
+      "id": "ai-other-projects",
+      "sourceIds": ["portfolio-projects"],
+      "answer": {
+        "en": "Timo also used AI on this website and in three other projects. Claude co-authored documented changes to the website’s home page and contact panel, a scoring fix in Tutto, an image format restriction in SpotifyTracker and lower memory use in his MySpeed fork. For the bachelor thesis, no AI use has been verified.",
+        "de": "Auch bei dieser Website und drei weiteren Projekten kam KI zum Einsatz. Claude hat an dokumentierten Änderungen mitgewirkt: an der Startseite und dem Kontaktbereich der Website, einer Punktekorrektur in Tutto, einer Einschränkung der Bildformate in SpotifyTracker und geringerem Speicherbedarf in Timos MySpeed-Fork. Bei der Bachelorarbeit ist kein KI-Einsatz belegt."
+      },
+      "evidence": ["projectAI.notes"]
+    },
+    {
+      "id": "bachelor-thesis",
+      "sourceIds": ["bachelor", "bachelor-title"],
+      "answer": {
+        "en": "Timo’s bachelor thesis is titled “Entwicklung einer Webapplikation zur Unterstützung der Terminplanung von Projekten”. He built a browser-based PDM editor and a Java/Spring Boot REST service for schedule analysis. It offers critical-path analysis, PERT and a Monte Carlo simulation that samples activity durations and reuses the critical-path calculation.",
+        "de": "Timos Bachelorarbeit heisst «Entwicklung einer Webapplikation zur Unterstützung der Terminplanung von Projekten». Er entwickelte dafür einen browserbasierten PDM-Editor und einen Java-/Spring-Boot-REST-Service für Terminanalysen: die Methode des kritischen Pfads, PERT und eine Monte-Carlo-Simulation, die zufällige Vorgangsdauern zieht und die Berechnung des kritischen Pfads erneut verwendet."
+      },
+      "evidence": [
+        "bachelor.contribution",
+        "bachelor.decisions",
+        "bachelor.pdf"
+      ]
+    },
+    {
+      "id": "carini-project",
+      "sourceIds": ["carini"],
+      "answer": {
+        "en": "Carini was a team diploma project in the 2014/15 school year, a SharePoint document-management system that included an internship from July to September 2014. Timo handled the technical design and implementation, including navigation and document views, and wrote nearly all the technical thesis sections. The document view used custom SharePoint Display Templates, with JavaScript and jQuery for navigation, sorting and searching.",
+        "de": "Carini war eine Diplomarbeit im Team im Schuljahr 2014/15: ein Dokumentenmanagementsystem auf Basis von SharePoint, mit einem Praktikum von Juli bis September 2014. Timo übernahm technischen Entwurf und Umsetzung, darunter Navigation und Dokumentenansichten, und schrieb nahezu alle technischen Kapitel. Die Dokumentenansicht nutzte angepasste SharePoint-Anzeigevorlagen (Display Templates), mit JavaScript und jQuery für Navigation, Sortierung und Suche."
+      },
+      "evidence": [
+        "carini.contribution",
+        "carini.decisions",
+        "carini.outcome",
+        "carini.problem"
+      ]
+    },
+    {
+      "id": "carini-billing-scope",
+      "sourceIds": ["carini"],
+      "answer": {
+        "en": "The public CARINI case study documents a SharePoint document-management system. It provides no evidence of monthly billing work or a programming language used for billing.",
+        "de": "Der öffentliche CARINI-Projektbericht beschreibt ein Dokumentenmanagementsystem auf Basis von SharePoint. Er belegt keine Arbeit an der Monatsabrechnung und nennt dafür keine Programmiersprache."
+      },
+      "evidence": ["carini.problem", "carini.decisions"]
     },
     {
       "id": "portfolio-website-architecture",
-      "sourceId": "portfolio-website",
+      "sourceIds": ["portfolio-website"],
       "answer": {
         "en": "Timo built this portfolio with Astro and TypeScript and hosts it on his own hardware. English and German use the same URLs. nginx serves the matching static build using the visitor’s saved language choice or browser preference.",
         "de": "Timo entwickelte dieses Portfolio mit Astro und TypeScript und hostet es auf eigener Hardware. Die englische und die deutsche Fassung verwenden dieselben URLs. nginx liefert die passende statische Fassung anhand der gespeicherten Sprachwahl oder der Browsereinstellung aus."
@@ -779,243 +787,8 @@
       ]
     },
     {
-      "id": "tutto-online-compatibility",
-      "sourceId": "tutto-compatibility-pr",
-      "answer": {
-        "en": "Tutto’s online client stopped sending full game snapshots the server ignored. It sends smaller commands while keeping the outer message format expected by the older server. The new client passed seven integration cases against the unchanged archived server version 321175e.",
-        "de": "Tuttos Online-Client sendet keine vollständigen Spielzustände mehr, die der Server ohnehin ignorierte. Stattdessen sendet er kleinere Befehle und behält die vom älteren Server erwartete Nachrichtenhülle bei. Der neue Client bestand sieben Integrationstests mit der unveränderten, archivierten Serverversion 321175e."
-      },
-      "evidence": ["tutto-compatibility-pr.href"]
-    },
-    {
-      "id": "about.cats",
-      "sourceId": "portfolio-pets",
-      "answer": {
-        "en": "Timo has three cats.",
-        "de": "Timo hat drei Katzen."
-      },
-      "evidence": ["pets.txt"]
-    },
-    {
-      "id": "about.cats.names",
-      "sourceId": "portfolio-pets",
-      "answer": {
-        "en": "Timo’s cats are called Rudi, Georgi and Benji.",
-        "de": "Timos Katzen heissen Rudi, Georgi und Benji."
-      },
-      "evidence": ["pets.txt"]
-    },
-    {
-      "id": "about.cats.rudi",
-      "sourceId": "portfolio-pets",
-      "answer": {
-        "en": "Rudi is a black domestic cat.",
-        "de": "Rudi ist eine schwarze Hauskatze."
-      },
-      "evidence": ["pets.txt"]
-    },
-    {
-      "id": "about.cats.georgi",
-      "sourceId": "portfolio-pets",
-      "answer": {
-        "en": "Georgi is a brown rosetted Bengal.",
-        "de": "Georgi ist ein brauner Bengal mit Rosetten."
-      },
-      "evidence": ["pets.txt"]
-    },
-    {
-      "id": "about.cats.benji",
-      "sourceId": "portfolio-pets",
-      "answer": {
-        "en": "Benji is a Bengal with a silver-grey coat and dark spots. His exact coat variety is unverified.",
-        "de": "Benji ist ein Bengal mit silbergrauem Fell und dunklen Flecken. Seine genaue Fellvariante ist nicht verifiziert."
-      },
-      "evidence": ["pets.txt"]
-    },
-    {
-      "id": "about.cats.sex",
-      "sourceId": "portfolio-pets",
-      "answer": {
-        "en": "All three of Timo’s cats are male.",
-        "de": "Alle drei Katzen von Timo sind männlich."
-      },
-      "evidence": ["pets.txt"]
-    },
-    {
-      "id": "portfolio-leisure",
-      "sourceId": "portfolio-projects",
-      "answer": {
-        "en": "Timo builds software for things he wants to use himself, including listening statistics, network monitoring and games he can play with friends.",
-        "de": "Timo entwickelt Software, die er selbst nutzen möchte, etwa für Hörstatistiken, Netzwerküberwachung und Spiele mit Freunden."
-      },
-      "evidence": ["projects.intro"]
-    },
-    {
-      "id": "portfolio-project-inventory",
-      "sourceId": "portfolio-projects",
-      "answer": {
-        "en": "The portfolio’s project pages cover SpotifyTracker, Tutto, timo.rzipas.win, MySpeed, Bachelor thesis, Carini · SharePoint and Hearthcoil.",
-        "de": "Die Projektseiten des Portfolios behandeln SpotifyTracker, Tutto, timo.rzipas.win, MySpeed, Bachelorarbeit, Carini · SharePoint und Hearthcoil."
-      },
-      "evidence": ["projects.entries"]
-    },
-    {
-      "id": "portfolio-pitch",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "Timo builds software that automates workflows. At Abacus he works on document processing for accounting teams, and at Stadler RDS he built an interface for managing train VPN certificates.",
-        "de": "Timo entwickelt Software, die Arbeitsabläufe automatisiert. Bei Abacus arbeitet er an der Belegverarbeitung für die Buchhaltung. Bei Stadler RDS baute er eine Oberfläche zur Verwaltung von VPN-Zertifikaten für Züge."
-      },
-      "evidence": [
-        "abacus.role",
-        "abacus.contribution",
-        "stadler-rds.role",
-        "stadler-rds.highlights"
-      ]
-    },
-    {
-      "id": "homelab-motivation",
-      "sourceId": "homelab",
-      "answer": {
-        "en": "Timo self-hosts to understand the whole stack hands-on, from DNS and TLS to proxies, backups and monitoring. He also keeps his data on his own hardware so he can query and analyse it himself.",
-        "de": "Timo betreibt seine Dienste selbst, um den ganzen Stack praktisch zu verstehen, von DNS und TLS bis zu Proxys, Backups und Monitoring. Seine Daten bleiben auf seiner eigenen Hardware, wo er sie selbst abfragen und auswerten kann."
-      },
-      "evidence": ["homelab.why"]
-    },
-    {
-      "id": "cv-2015-2016",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "Timo completed his Matura at HTL Dornbirn in 2015 and began his BSc at FH Vorarlberg in 2016. His CV also lists several software engineering internships at Stadler across 2015–2018. The published dates are given in years.",
-        "de": "Timo schloss 2015 die HTL Dornbirn mit der Matura ab und begann 2016 sein BSc-Studium an der FH Vorarlberg. Im Lebenslauf stehen auch mehrere Praktika in der Softwareentwicklung bei Stadler zwischen 2015 und 2018. Die veröffentlichten Daten sind Jahresangaben."
-      },
-      "evidence": [
-        "cv.pdf",
-        "htl-dornbirn.to",
-        "stadler-internships.from",
-        "stadler-internships.to"
-      ]
-    },
-    {
-      "id": "employment-dates",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "Timo has worked in software development since October 2018: first as a software developer at Stadler until August 2019, then as a software engineer at Abacus since September 2019. He completed several software engineering internships at Stadler before that.",
-        "de": "Timo arbeitet seit Oktober 2018 in der Softwareentwicklung: zuerst bis August 2019 als Softwareentwickler bei Stadler, seit September 2019 als Software Engineer bei Abacus. Davor absolvierte er mehrere Praktika in der Softwareentwicklung bei Stadler."
-      },
-      "evidence": ["jobs.periods"]
-    },
-    {
-      "id": "abacus-tasks",
-      "sourceId": "abacus",
-      "answer": {
-        "en": "At Abacus, Timo also builds new applications and features for accounts receivable and payable, fixes bugs, maintains existing applications and works with other teams to integrate features across products.",
-        "de": "Bei Abacus entwickelt Timo auch neue Anwendungen und Funktionen für die Debitoren- und Kreditorenbuchhaltung, behebt Fehler, pflegt bestehende Anwendungen und bindet zusammen mit anderen Teams Funktionen produktübergreifend ein."
-      },
-      "evidence": ["abacus.highlights"]
-    },
-    {
-      "id": "job-availability",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "This site does not say whether Timo is looking for a new job. The best way to find out is to email him through the link on the About page.",
-        "de": "Diese Website sagt nicht, ob Timo eine neue Stelle sucht. Am besten fragst du ihn per E-Mail über den Link auf der Seite „Über mich“."
-      },
-      "evidence": []
-    },
-    {
-      "id": "contact",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "The About page has links to email Timo and to his GitHub and LinkedIn profiles. His CV can be downloaded there in English and German.",
-        "de": "Auf der Seite „Über mich“ findest du Links zu Timos E-Mail, GitHub und LinkedIn. Dort kannst du auch seinen Lebenslauf auf Deutsch und Englisch herunterladen."
-      },
-      "evidence": ["about.contact"]
-    },
-    {
-      "id": "skills-languages",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "The programming languages on Timo’s skills list are Java, C#, TypeScript, JavaScript, Python and SQL, along with HTML and CSS. He uses Java daily at Abacus.",
-        "de": "Auf Timos Skill-Liste stehen die Programmiersprachen Java, C#, TypeScript, JavaScript, Python und SQL sowie HTML und CSS. Java nutzt er täglich bei Abacus."
-      },
-      "evidence": ["skills.Languages"]
-    },
-    {
-      "id": "skills-frameworks",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "The frameworks on Timo’s skills list are Angular, React, Vue, Vaadin and Flask. He used React in Tutto and MySpeed.",
-        "de": "Auf Timos Skill-Liste stehen die Frameworks Angular, React, Vue, Vaadin und Flask. React hat er in Tutto und MySpeed eingesetzt."
-      },
-      "evidence": ["skills.Frameworks"]
-    },
-    {
-      "id": "skills-databases",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "The databases on Timo’s skills list are MySQL, MS-SQL, Oracle, SQLite and MongoDB.",
-        "de": "Auf Timos Skill-Liste stehen die Datenbanken MySQL, MS-SQL, Oracle, SQLite und MongoDB."
-      },
-      "evidence": ["skills.Data"]
-    },
-    {
-      "id": "skills-operations",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "For operations and tooling, Timo’s skills list names Docker, Linux, Windows Server, nginx, Git, GitHub Actions, Grafana, networking, reverse proxies and TLS.",
-        "de": "Für Betrieb und Tooling nennt Timos Skill-Liste Docker, Linux, Windows Server, nginx, Git, GitHub Actions, Grafana, Netzwerktechnik, Reverse Proxys und TLS."
-      },
-      "evidence": ["skills.Ops & tooling"]
-    },
-    {
-      "id": "certificates",
-      "sourceId": "portfolio-about",
-      "answer": {
-        "en": "Timo completed the Cisco Networking Academy course “Routing and Switching Essentials” in February 2015 and earned the project management certificate “pm basic” in June 2014.",
-        "de": "Timo schloss im Februar 2015 den Kurs „Routing and Switching Essentials“ der Cisco Networking Academy ab und erwarb im Juni 2014 das Projektmanagement-Zertifikat „pm basic“."
-      },
-      "evidence": ["qualifications.all"]
-    },
-    {
-      "id": "open-source",
-      "sourceId": "portfolio-projects",
-      "answer": {
-        "en": "The source code of SpotifyTracker, Tutto, Timo’s MySpeed fork, his bachelor thesis application and this website is public on GitHub.",
-        "de": "Der Quellcode von SpotifyTracker, Tutto, Timos MySpeed-Fork, der Anwendung zu seiner Bachelorarbeit und dieser Website ist öffentlich auf GitHub."
-      },
-      "evidence": ["projects.repos"]
-    },
-    {
-      "id": "live-projects",
-      "sourceId": "portfolio-projects",
-      "answer": {
-        "en": "You can open three of Timo’s projects in the browser: Tutto at tutto.rzipas.win, SpotifyTracker at music.rzipas.win and MySpeed at myspeed.rzipas.win.",
-        "de": "Drei von Timos Projekten kannst du direkt im Browser öffnen: Tutto auf tutto.rzipas.win, SpotifyTracker auf music.rzipas.win und MySpeed auf myspeed.rzipas.win."
-      },
-      "evidence": ["projects.links"]
-    },
-    {
-      "id": "ai-development",
-      "sourceId": "portfolio-projects",
-      "answer": {
-        "en": "Timo uses Claude Code and Codex throughout Hearthcoil’s development to implement changes and get independent reviews. He reviews the diffs, checks test results and playtests every week himself.",
-        "de": "Timo nutzt Claude Code und Codex in der gesamten Entwicklung von Hearthcoil, um Änderungen umzusetzen und unabhängig prüfen zu lassen. Er prüft die Diffs und Testergebnisse selbst und testet das Spiel jede Woche."
-      },
-      "evidence": ["projectAI.hearthcoil"]
-    },
-    {
-      "id": "ai-other-projects",
-      "sourceId": "portfolio-projects",
-      "answer": {
-        "en": "Timo also used AI on this website and in three other projects. Claude co-authored documented changes to the website’s home page and contact panel, a scoring fix in Tutto, an image format restriction in SpotifyTracker and lower memory use in his MySpeed fork. For the bachelor thesis, no AI use has been verified.",
-        "de": "Auch bei dieser Website und drei weiteren Projekten kam KI zum Einsatz. Claude hat an dokumentierten Änderungen mitgewirkt: an der Startseite und dem Kontaktbereich der Website, einer Punktekorrektur in Tutto, einer Einschränkung der Bildformate in SpotifyTracker und geringerem Speicherbedarf in Timos MySpeed-Fork. Bei der Bachelorarbeit ist kein KI-Einsatz belegt."
-      },
-      "evidence": ["projectAI.notes"]
-    },
-    {
       "id": "chat-how-it-works",
-      "sourceId": "portfolio-website",
+      "sourceIds": ["portfolio-website"],
       "answer": {
         "en": "You are chatting with a program, not with Timo. A small language model on his own hardware picks the entries that match your question; the texts you see were written and checked in advance.",
         "de": "Du schreibst mit einem Programm, nicht mit Timo selbst. Ein kleines Sprachmodell auf seiner eigenen Hardware wählt die Einträge aus, die zu deiner Frage passen; die angezeigten Texte wurden vorab geschrieben und geprüft."
@@ -1023,8 +796,17 @@
       "evidence": ["ask.privacy"]
     },
     {
+      "id": "homelab-motivation",
+      "sourceIds": ["homelab"],
+      "answer": {
+        "en": "Timo self-hosts to understand the whole stack hands-on, from DNS and TLS to proxies, backups and monitoring. He also keeps his data on his own hardware so he can query and analyse it himself.",
+        "de": "Timo betreibt seine Dienste selbst, um den ganzen Stack praktisch zu verstehen, von DNS und TLS bis zu Proxys, Backups und Monitoring. Seine Daten bleiben auf seiner eigenen Hardware, wo er sie selbst abfragen und auswerten kann."
+      },
+      "evidence": ["homelab.why"]
+    },
+    {
       "id": "homelab-server",
-      "sourceId": "homelab",
+      "sourceIds": ["homelab"],
       "answer": {
         "en": "Timo’s homelab server has an Intel Core i5-13500 with 14 cores, 64 GB of memory, 140 TB of storage across 10 drives and 10 GbE networking. It runs Windows Server 2025 with Docker around the clock and hosts this site.",
         "de": "Timos Homelab-Server hat einen Intel Core i5-13500 mit 14 Kernen, 64 GB Arbeitsspeicher, 140 TB Speicherplatz auf 10 Laufwerken und ein 10-GbE-Netzwerk. Er läuft rund um die Uhr mit Windows Server 2025 und Docker und hostet diese Website."
@@ -1033,7 +815,7 @@
     },
     {
       "id": "homelab-workstations",
-      "sourceId": "homelab",
+      "sourceIds": ["homelab"],
       "answer": {
         "en": "Besides the server, Timo has a workstation with an Intel Core i7-13700K, 64 GB of memory and an NVIDIA GeForce RTX 5090, and a dev server with an AMD Ryzen 9 5950X, 128 GB of memory and an AMD Radeon RX 5700 XT.",
         "de": "Neben dem Server hat Timo eine Workstation mit Intel Core i7-13700K, 64 GB Arbeitsspeicher und NVIDIA GeForce RTX 5090 sowie einen Dev-Server mit AMD Ryzen 9 5950X, 128 GB Arbeitsspeicher und AMD Radeon RX 5700 XT."
@@ -1042,12 +824,21 @@
     },
     {
       "id": "homelab-services",
-      "sourceId": "homelab",
+      "sourceIds": ["homelab"],
       "answer": {
         "en": "The homelab page lists 21 running services. They include this website, SpotifyTracker, Tutto, MySpeed, Grafana for monitoring, Plex for media, Mealie for recipes, a Cloudflare Tunnel and local language models with Open WebUI.",
         "de": "Die Homelab-Seite listet 21 laufende Dienste auf. Dazu gehören diese Website, SpotifyTracker, Tutto, MySpeed, Grafana für das Monitoring, Plex für Medien, Mealie für Rezepte, ein Cloudflare Tunnel und lokale Sprachmodelle mit Open WebUI."
       },
       "evidence": ["services.names"]
+    },
+    {
+      "id": "cats",
+      "sourceIds": ["portfolio-pets"],
+      "answer": {
+        "en": "Timo has three cats, all male: Rudi is a black domestic cat, Georgi is a brown rosetted Bengal, and Benji is a Bengal with a silver-grey coat and dark spots. Benji’s exact coat variety is unverified.",
+        "de": "Timo hat drei Katzen, alle männlich: Rudi ist eine schwarze Hauskatze, Georgi ist ein brauner Bengal mit Rosetten, und Benji ist ein Bengal mit silbergrauem Fell und dunklen Flecken. Benjis genaue Fellvariante ist nicht verifiziert."
+      },
+      "evidence": ["pets.txt"]
     }
   ]
 }

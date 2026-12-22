@@ -78,7 +78,7 @@ describe('the question sets', () => {
       JSON.parse(readFileSync(`tests/ask/questions/${set}.json`, 'utf8')),
     );
 
-  it.each(['visitor', 'development', 'regression', 'final'])(
+  it.each(['visitor', 'development', 'regression', 'broad', 'final'])(
     '%s names only known facts, in both languages',
     (set) => {
       const locales = read(set).map(({ locale }) => locale);
@@ -89,7 +89,7 @@ describe('the question sets', () => {
 
   it('keeps the independent questions out of the sets used for tuning', () => {
     const tuned = new Set(
-      ['visitor', 'development', 'regression']
+      ['visitor', 'development', 'regression', 'broad']
         .flatMap(read)
         .filter(({ history }) => !history)
         .map((entry) => entry.question.toLowerCase()),

@@ -61,7 +61,7 @@ describe('the prompt', () => {
   });
 
   it('replays earlier turns as the text the visitor saw', () => {
-    const id = 'spotify-python';
+    const id = 'spotify-overview';
     expect(
       buildMessages('And why?', 'de', [
         { question: 'Was nutzt Flask?', factIds: [id] },
@@ -115,12 +115,12 @@ describe('the model’s reply', () => {
 describe('createAnswer', () => {
   it('asks the model once and passes the signal on', async () => {
     const chat = vi.fn(async () => ({
-      facts: ['spotify-python'],
+      facts: ['spotify-overview'],
       status: 'answer',
     }));
     const answer = createAnswer(chat);
     expect(await answer('Which project used Flask?', 'en', [], signal)).toEqual(
-      { status: 'answer', facts: ['spotify-python'] },
+      { status: 'answer', facts: ['spotify-overview'] },
     );
     expect(chat).toHaveBeenCalledExactlyOnceWith(
       buildMessages('Which project used Flask?', 'en', []),

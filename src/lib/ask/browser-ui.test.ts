@@ -206,7 +206,7 @@ describe('opening the chat', () => {
 
 describe('an answer from the gateway', () => {
   it('shows the reviewed text and cites each source once', async () => {
-    const ids = ['spotify-rewrite', 'myspeed-fork', 'spotify-accounts'];
+    const ids = ['spotify-overview', 'myspeed-overview', 'spotify-accounts'];
     fetchMock.mockResolvedValue(answerWith(ids));
     const { ask, lastReply, panel, all } = open();
     ask('Tell me about your projects');
@@ -231,14 +231,14 @@ describe('an answer from the gateway', () => {
   });
 
   it('answers in the language of the question', async () => {
-    fetchMock.mockImplementation(async () => answerWith(['spotify-rewrite']));
+    fetchMock.mockImplementation(async () => answerWith(['spotify-overview']));
     const { ask, lastReply, replies, button, all } = open('en');
     ask('Was kostet SpotifyTracker?');
     await vi.waitFor(() => expect(button.disabled).toBe(false));
     expect(sent().locale).toBe('de');
     expect(lastReply().lang).toBe('de');
     expect(lastReply().textContent).toContain(
-      factById('spotify-rewrite')!.answer.de,
+      factById('spotify-overview')!.answer.de,
     );
     ask('Was SpotifyTracker a rewrite?');
     await vi.waitFor(() => expect(replies()).toHaveLength(2));
@@ -247,7 +247,7 @@ describe('an answer from the gateway', () => {
   });
 
   it('keeps a language the visitor asked for', async () => {
-    fetchMock.mockResolvedValue(answerWith(['spotify-rewrite']));
+    fetchMock.mockResolvedValue(answerWith(['spotify-overview']));
     const { ask, lastReply } = open('en');
     ask('Auf Deutsch bitte');
     expect(lastReply().lang).toBe('de');
@@ -273,7 +273,7 @@ describe('an answer from the gateway', () => {
   });
 
   it('says so when an answer may be incomplete', async () => {
-    fetchMock.mockResolvedValue(answerWith(['spotify-rewrite'], 'partial'));
+    fetchMock.mockResolvedValue(answerWith(['spotify-overview'], 'partial'));
     const { ask, lastReply } = open();
     ask('What is SpotifyTracker and what does it cost?');
     await vi.waitFor(() =>
@@ -328,11 +328,11 @@ describe('without the gateway', () => {
         t('en', 'ask.retry'),
         ...topics.map(({ question }) => question.en),
       ]);
-      fetchMock.mockResolvedValueOnce(answerWith(['spotify-rewrite']));
+      fetchMock.mockResolvedValueOnce(answerWith(['spotify-overview']));
       actions()[0].click();
       await vi.waitFor(() =>
         expect(lastReply().textContent).toContain(
-          factById('spotify-rewrite')!.answer.en,
+          factById('spotify-overview')!.answer.en,
         ),
       );
       expect(sent()).not.toHaveProperty('history');
@@ -404,7 +404,7 @@ describe('the question field', () => {
     ask('And Tutto?');
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(replies()).toHaveLength(1);
-    answer(answerWith(['spotify-rewrite']));
+    answer(answerWith(['spotify-overview']));
     await vi.waitFor(() => expect(button.disabled).toBe(false));
   });
 });
@@ -419,7 +419,7 @@ describe('New chat', () => {
     expect(reset.hidden).toBe(false);
     reset.click();
     expect(fetchMock.mock.calls[0][1]!.signal!.aborted).toBe(true);
-    answer(answerWith(['spotify-rewrite']));
+    answer(answerWith(['spotify-overview']));
     await new Promise((resolve) => setTimeout(resolve));
     expect(replies()).toEqual([]);
     expect(input.value).toBe('');

@@ -453,7 +453,7 @@ describe('the gateway’s model on llama-server', () => {
     usage: { prompt_tokens: 3800, completion_tokens: 11 },
     timings: { prompt_n: 12, prompt_ms: 400, predicted_ms: 100 },
   });
-  const flask = reply(['spotify-python']);
+  const flask = reply(['spotify-overview']);
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -503,7 +503,7 @@ describe('the gateway’s model on llama-server', () => {
         [],
         AbortSignal.timeout(DEADLINE_MS),
       ),
-    ).toEqual({ status: 'answer', facts: ['spotify-python'] });
+    ).toEqual({ status: 'answer', facts: ['spotify-overview'] });
     expect(calls.map(({ url }) => url)).toEqual([
       FAKE_URL + '/v1/models',
       FAKE_URL + '/v1/chat/completions',
@@ -543,7 +543,7 @@ describe('the gateway’s model on llama-server', () => {
   });
 
   it('fails on a truncated reply, an HTTP error and an unpinned alias', async () => {
-    stubLlama({ chat: reply(['spotify-python'], 'length') });
+    stubLlama({ chat: reply(['spotify-overview'], 'length') });
     await expect(ask()).rejects.toThrow('Invalid local model response');
     stubLlama({ chatStatus: 503 });
     await expect(ask()).rejects.toThrow('Local model unavailable');

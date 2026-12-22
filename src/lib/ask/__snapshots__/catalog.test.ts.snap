@@ -70,6 +70,7 @@ exports[`curated evidence > pins the reviewed public fields and the published CV
   "stadler-rds.from": "24ae3e4f50e32ed760784ac22064220d819608ccaf51ae26d7fe7aa2d694ce5c",
   "stadler-rds.highlights": "9014065d7b3881e827ed7eda174fd551134c43a662033328ebcd3645d8ba52f1",
   "stadler-rds.role": "7507b929c63ee3adb3074f7093ec0d970a51372b4eef6e7a8911805a4fc92c5c",
+  "stadler-rds.summary": "ecb5e58808657de6946e5917273e785f1a00793afcfced014669c5c12fa6fa06",
   "tutoring.role": "3cce2ba271b2d43c558ce88e6030f78b188e9da4aff0ff4f8a2435b44ce96548",
   "tutoring.summary": "692a2c5c9f2875ee0b9be81b7d982eb5fbc8d43a11cd3f58e19adcffe898c454",
   "tutto-compatibility-pr.href": "ec045d58052c5c681a8862a7be36ebb7c6704394949cdbc9fe8c1d5c010d1a0c",

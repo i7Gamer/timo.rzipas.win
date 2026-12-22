@@ -100,7 +100,7 @@ describe('an answered question', () => {
     expect(headers['cache-control']).toBe('no-store');
     expect(body).toEqual({
       status: 'answer',
-      factIds: ['spotify-python'],
+      factIds: ['spotify-overview'],
       corpusVersion,
     });
     expect(validateResult(body, corpusVersion)).toEqual(body);

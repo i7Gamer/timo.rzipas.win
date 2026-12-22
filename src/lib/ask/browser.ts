@@ -3,9 +3,9 @@ import type { Locale } from '../../i18n';
 import {
   CLIENT_TIMEOUT,
   exceedsQuestionLimit,
-  factById,
   MAX_HISTORY_TURNS,
   sourceLink,
+  withCitations,
   topicFor,
   topics,
   validateResult,
@@ -72,14 +72,13 @@ export function showFacts(
   factIds: readonly string[],
   locale: Locale,
 ) {
-  const shown = factIds.map((id) => factById(id)!);
-  shown.forEach(({ answer, sourceId }, index) => {
+  for (const { answer, sourceIds } of withCitations(factIds)) {
     addParagraph(reply, answer[locale]);
-    if (shown.slice(index + 1).some((later) => later.sourceId === sourceId))
-      return;
-    const { href, label } = sourceLink(sourceId, locale);
-    addLink(reply, href, label).setAttribute('data-ask-citation', '');
-  });
+    for (const id of sourceIds) {
+      const { href, label } = sourceLink(id, locale);
+      addLink(reply, href, label).setAttribute('data-ask-citation', '');
+    }
+  }
 }
 
 function showCvFiles(

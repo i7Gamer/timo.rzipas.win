@@ -53,7 +53,7 @@ const QUESTION: Record<Locale, string> = {
   en: 'Which project used Flask?',
   de: 'Welches Projekt nutzt Flask?',
 };
-const FACT = 'spotify-python';
+const FACT = 'spotify-overview';
 const SERVICE_UNAVAILABLE = 503;
 const RETRY = '[data-ask-retry]';
 const PANEL = '[data-ask-work]';

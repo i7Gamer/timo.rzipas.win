@@ -25,8 +25,8 @@ const PRIVACY_NOTE_START = {
 };
 const LOCALES: readonly Locale[] = ['en', 'de'];
 const QUESTIONS: readonly [Locale, string, string[]][] = [
-  ['en', 'Which project used Flask?', ['spotify-python']],
-  ['de', 'Welches Projekt nutzt Flask?', ['spotify-python']],
+  ['en', 'Which project used Flask?', ['spotify-overview']],
+  ['de', 'Welches Projekt nutzt Flask?', ['spotify-overview']],
   ['en', 'Who won the 2002 World Cup?', []],
 ];
 

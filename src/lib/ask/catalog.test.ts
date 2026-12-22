@@ -180,9 +180,7 @@ describe('curated evidence', () => {
   });
 
   it('lists every public project entry in both locales', () => {
-    const inventory = facts.find(
-      ({ id }) => id === 'portfolio-project-inventory',
-    )!;
+    const inventory = facts.find(({ id }) => id === 'projects-overview')!;
     for (const locale of ['en', 'de'] as const) {
       const answer = inventory.answer[locale];
       for (const project of PROJECTS) {

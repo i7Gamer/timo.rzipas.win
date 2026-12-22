@@ -4,8 +4,8 @@
 //   ASK_LLAMA_URL=http://… ASK_LLAMA_API_KEY_FILE=… \
 //     node tests/ask/evaluate.ts [--report file.json] [set …]
 //
-// Sets are the files in tests/ask/questions; without one, `visitor`,
-// `development` and `regression` run. `final` is an independent check: run it
+// Sets are the files in tests/ask/questions; without one, all but `final`
+// run. `final` is an independent check: run it
 // once per model or prompt you intend to ship, and never tune against it.
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
@@ -13,7 +13,7 @@ import { connectModel, WARMUP_TIMEOUT_MS } from '../../services/ask/model.ts';
 import { corpusVersion } from '../../src/lib/ask/version.ts';
 import { judge, LIMITS, parseQuestions, summarize } from './score.ts';
 
-const DEFAULT_SETS = ['visitor', 'development', 'regression'];
+const DEFAULT_SETS = ['visitor', 'development', 'regression', 'broad'];
 /** Generous: slow answers are measured, not cut off. */
 const ANSWER_TIMEOUT_MS = 60_000;
 
