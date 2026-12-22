@@ -1,5 +1,5 @@
-# Pester 5 tests for the instance probe: what it prints about the
-# --instance-probe-command, and when it refuses. Run: Invoke-Pester deploy/llama
+# Pester 5 tests for probe-llama-instance.ps1: what it prints, and when it
+# refuses. Run: Invoke-Pester deploy/llama
 BeforeAll {
   . (Join-Path $PSScriptRoot 'llama-server-lib.ps1')
   $script:ProbeScript = Join-Path $PSScriptRoot 'probe-llama-instance.ps1'
