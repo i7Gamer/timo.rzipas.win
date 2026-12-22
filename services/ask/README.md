@@ -77,7 +77,7 @@ no fallback from one runtime to the other.
 | `ASK_OLLAMA_THREADS`      | CPU threads, default 4                                                  |
 | `ASK_KEEP_MODEL_WARM`     | `on`: Ollama keeps the model loaded for 10 minutes instead of 2         |
 
-The catalogue takes about 3,700 tokens in English and 4,300 in German. A
+The catalogue takes about 3,800 tokens in English and 4,500 in German. A
 request needs a context of 8,192 tokens (`CONTEXT_TOKENS` in `model.ts`), and
 the model must keep one slot per language: then both catalogues stay in its
 prompt cache and only the question is read for each answer. Without that, every
@@ -92,7 +92,8 @@ starts the server under the alias `<name>@sha256-<digest>`. That alias is the
 pin: the gateway requires `/v1/models` to list exactly this id before each call.
 The script always uses port 8091, reuses a running server only if it started
 that server itself with the current profile, and otherwise refuses with a
-reason in its log.
+reason in its log. An AMD card needs a llama.cpp build with Vulkan; the usual
+CUDA build only uses NVIDIA cards.
 
 `gemma4-plain.jinja` ends the prompt without a thought channel, so the model
 answers directly; the template inside the model file would let it think first.
@@ -113,11 +114,13 @@ It asks the configured model the questions in `tests/ask/questions/` and
 compares the chosen facts. The exit code is 0 only when every set has at least
 90% right, at most 5% wrong, and 95% of the answers within 2 seconds (`LIMITS`
 in `tests/ask/score.ts`). A correct answer with an unneeded fact beside it
-counts as not right.
+counts as not right. So does the reply “The site doesn’t say exactly that” when a
+fact does say it.
 
 - `visitor`: what a recruiter, colleague or curious visitor would ask
 - `development`: harder and trickier questions, used while writing the prompt
 - `regression`: questions from earlier versions
+- `broad`: an earlier independent set, now used for practice
 - `final`: an independent check, not run by default. Run it once for a model or
   prompt you intend to ship. Never tune the prompt or facts against it.
 
@@ -126,16 +129,18 @@ slow run over two processes.
 
 Results with the default Gemma 4 E4B model, measured without a graphics card:
 
-| Set                         | Right     | Wrong facts | Missed |
-| --------------------------- | --------- | ----------- | ------ |
-| `final` (one run, unseen)   | 218 / 240 | 20 (8%)     | 2      |
-| `visitor`                   | 56 / 58   | 1           | 0      |
-| `development`, `regression` | 191 / 208 | 15 (7%)     | 2      |
+| Set                       | Right     | Extra fact | Wrong facts | Missed |
+| ------------------------- | --------- | ---------- | ----------- | ------ |
+| `final` (one run, unseen) | 152 / 160 | 2          | 2 (1%)      | 4      |
+| `visitor`                 | 57 / 58   | 0          | 1 (2%)      | 0      |
+| `development`             | 113 / 120 | 0          | 6 (5%)      | 1      |
+| `regression`              | 84 / 88   | 1          | 2 (2%)      | 1      |
+| `broad`                   | 224 / 240 | 3          | 10 (4%)     | 3      |
 
-So accuracy does **not** pass yet: too many answers show a wrong or incomplete
-fact. Speed on a graphics card is not measured. The last two rows were measured
-before the fact on AI use was reworded. `final` has now been read, so a new
-prompt needs new unseen questions for an independent check.
+Accuracy passes. Speed does not on that machine (95% within 8 to 11 seconds)
+and still has to be measured on a graphics card. `final` has now been read, so
+a new prompt or changed facts need new unseen questions for an independent
+check.
 
 ## Switch it on
 
