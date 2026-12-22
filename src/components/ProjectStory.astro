@@ -8,7 +8,10 @@ import {
   type ProjectStoryContent,
 } from '../lib/projects';
 import ProjectLogo from './ProjectLogo.astro';
-import { PROJECT_AI_NOTES } from '../data/project-ai';
+import {
+  HEARTHCOIL_AI_DEVELOPMENT,
+  PROJECT_AI_NOTES,
+} from '../data/project-ai';
 
 interface Props {
   project: Project & { story: ProjectStoryContent };
@@ -119,7 +122,7 @@ const linkScreenshots = project.slug !== 'spotify-stats-tracker';
         {locale === 'de' ? 'Entwicklung' : 'Development'}
       </h3>
       <p class="text-muted mt-3 leading-relaxed">
-        {pick(locale, aiNote.development)}
+        {pick(locale, HEARTHCOIL_AI_DEVELOPMENT)}
       </p>
       <h3 class="text-ink mt-4 text-sm font-semibold">
         {locale === 'de' ? 'Produkt' : 'Product'}

@@ -2,6 +2,12 @@ import type { Locale } from '../i18n';
 
 type LocalizedNote = Record<Locale, string>;
 
+/** First-person copy for the public project page, not the Ask answer. */
+export const HEARTHCOIL_AI_DEVELOPMENT: LocalizedNote = {
+  en: 'I use Claude Code and Codex throughout Hearthcoil’s development to implement changes and get independent reviews. I review diffs, check test results and playtest weekly. A supervisor, dashboard and companion app coordinate development, reviews and Unity runs.',
+  de: 'Ich setze Claude Code und Codex in allen Bereichen der Hearthcoil-Entwicklung ein, um Änderungen umzusetzen und unabhängig prüfen zu lassen. Ich prüfe Diffs und Testergebnisse und teste das Spiel jede Woche. Ein Supervisor, ein Dashboard und eine Begleit-App koordinieren die Entwicklung, die Reviews und die Unity-Läufe.',
+};
+
 interface ProjectAINote {
   development: LocalizedNote;
   developmentUndocumented?: true;
