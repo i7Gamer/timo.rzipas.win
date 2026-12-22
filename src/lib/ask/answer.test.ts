@@ -79,44 +79,46 @@ describe('the prompt', () => {
 
 describe('the model’s reply', () => {
   const [first, second, third, fourth] = facts.map(({ id }) => id);
+  const reply = (...found: unknown[]) => ({
+    parts: found.map((fact) => ({ asked: 'x', fact })),
+  });
 
   it.each([
-    [{ facts: [first], status: 'answer' }, 'answer', [first]],
-    [{ facts: [first, second], status: 'partial' }, 'partial', [first, second]],
-    [{ facts: [first, first], status: 'answer' }, 'answer', [first]],
-    // No fact means no answer, whatever the label says, and the reverse.
-    [{ facts: [], status: 'answer' }, 'unknown', []],
-    [{ facts: [], status: 'partial' }, 'unknown', []],
-    [{ facts: [first], status: 'unknown' }, 'unknown', []],
-  ])('reads %j', (reply, status, chosen) => {
-    expect(parseDecision(reply)).toEqual({ status, facts: chosen });
+    [reply(first), 'answer', [first]],
+    [reply(first, second), 'answer', [first, second]],
+    [reply(first, first), 'answer', [first]],
+    // One part without a fact: the visitor is told the answer has a gap.
+    [reply(first, 'none'), 'partial', [first]],
+    [reply('none'), 'unknown', []],
+    [reply('none', 'none'), 'unknown', []],
+  ])('reads %j', (value, status, chosen) => {
+    expect(parseDecision(value)).toEqual({ status, facts: chosen });
   });
 
   it.each([
     [null],
     ['text'],
-    [{ facts: [first] }],
-    [{ facts: first, status: 'answer' }],
-    [{ facts: ['invented'], status: 'answer' }],
-    [{ facts: [1], status: 'answer' }],
-    [{ facts: [first, second, third, fourth], status: 'answer' }],
-    [{ facts: [first], status: 'maybe' }],
-  ])('refuses %j', (reply) => {
-    expect(parseDecision(reply)).toBeNull();
+    [{}],
+    [reply()],
+    [{ parts: first }],
+    [{ parts: [null] }],
+    [reply('invented')],
+    [reply(1)],
+    [reply(first, second, third, fourth)],
+  ])('refuses %j', (value) => {
+    expect(parseDecision(value)).toBeNull();
   });
 
-  it('can only name known facts', () => {
-    expect(ANSWER_FORMAT.properties.facts.items.enum).toEqual(
-      facts.map(({ id }) => id),
-    );
+  it('can only name known facts, or none', () => {
+    const { fact } = ANSWER_FORMAT.properties.parts.items.properties;
+    expect(fact.enum).toEqual([...facts.map(({ id }) => id), 'none']);
   });
 });
 
 describe('createAnswer', () => {
   it('asks the model once and passes the signal on', async () => {
     const chat = vi.fn(async () => ({
-      facts: ['spotify-python'],
-      status: 'answer',
+      parts: [{ asked: 'Flask', fact: 'spotify-python' }],
     }));
     const answer = createAnswer(chat);
     expect(await answer('Which project used Flask?', 'en', [], signal)).toEqual(
@@ -130,7 +132,9 @@ describe('createAnswer', () => {
   });
 
   it('fails on a reply that breaks the contract', async () => {
-    const answer = createAnswer(async () => ({ facts: ['invented'] }));
+    const answer = createAnswer(async () => ({
+      parts: [{ asked: 'x', fact: 'invented' }],
+    }));
     await expect(answer('x', 'en', [], signal)).rejects.toThrow(
       'Invalid local model response',
     );

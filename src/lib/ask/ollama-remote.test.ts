@@ -170,8 +170,7 @@ function stubOllama(tags: Tag[]) {
         done_reason: 'stop',
         message: {
           content: JSON.stringify({
-            facts: ['spotify-python'],
-            status: 'answer',
+            parts: [{ asked: 'x', fact: 'spotify-python' }],
           }),
         },
         total_duration: 1_000_000,
