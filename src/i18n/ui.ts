@@ -146,8 +146,10 @@ const en = {
   'status.unknown': 'unknown',
   'status.asOf': '(as of {time})',
   'services.count': '{total} services',
-  'services.summaryLive': '{total} services · {online} online · checked {time}',
-  'services.groupOnline': '{online}/{total} online',
+  'services.summaryLive':
+    '{total} services · {online} online · {offline} offline · {unknown} unknown · checked {time}',
+  'services.groupOnline':
+    '{online} online · {offline} offline · {unknown} unknown',
   'service.badge.own': 'my project',
   'service.badge.contributor': 'contributor',
 
@@ -316,7 +318,9 @@ const de: Partial<Record<UIKey, string>> = {
   'status.asOf': 'Stand: {time}',
   'services.count': '{total} Dienste',
   'services.summaryLive':
-    '{total} Dienste · {online} online · geprüft um {time}',
+    '{total} Dienste · {online} online · {offline} offline · {unknown} unbekannt · geprüft um {time}',
+  'services.groupOnline':
+    '{online} online · {offline} offline · {unknown} unbekannt',
   'service.badge.own': 'mein Projekt',
   'service.badge.contributor': 'mitentwickelt',
 
@@ -373,7 +377,6 @@ export const SHARED_KEYS: readonly UIKey[] = [
   'homelab.hw.gpu',
   'homelab.hw.os',
   'status.online',
-  'services.groupOnline',
   'about.skills.title',
 ];
 

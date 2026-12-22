@@ -61,22 +61,24 @@ function fill(template: string, values: Record<string, string>): string {
   );
 }
 
-/** Checked services under `scope` and how many of them were seen online. */
-function countServices(scope: ParentNode): { total: number; online: number } {
-  const cards = [
-    ...scope.querySelectorAll<HTMLElement>('[data-service]'),
-  ].filter((card) => card.dataset.planned !== 'true');
-  return {
-    total: cards.length,
-    online: cards.filter((card) => card.dataset.status === 'online').length,
-  };
+/** Count what the cards actually show, not unrelated entries in status.json. */
+function countServices(scope: ParentNode) {
+  const counts = { online: 0, offline: 0, unknown: 0 };
+  for (const card of scope.querySelectorAll<HTMLElement>('[data-service]')) {
+    if (card.dataset.planned === 'true') continue;
+    const { status } = card.dataset;
+    if (status === 'online' || status === 'offline') {
+      counts[status] += 1;
+    } else {
+      counts.unknown += 1;
+    }
+  }
+  return counts;
 }
 
 /**
- * Writes the online counts into the summary line and each group header
- * (elements carrying data-template). Without a fresh check (`time` null) the
- * build-time texts in data-static come back, so a failed check never shows
- * "0 online".
+ * Restore the static text wherever there are no fresh readings. A group can
+ * be entirely unverified even when other groups have live results.
  */
 export function updateCounts(root: ParentNode, time: string | null): void {
   const targets = root.querySelectorAll<HTMLElement>(
@@ -87,15 +89,18 @@ export function updateCounts(root: ParentNode, time: string | null): void {
     if (template === undefined || staticText === undefined) {
       continue;
     }
-    if (time === null) {
+    const scope = target.closest<HTMLElement>('[data-service-group]') ?? root;
+    const { online, offline, unknown } = countServices(scope);
+    const checked = online + offline;
+    if (time === null || checked === 0) {
       target.textContent = staticText;
       continue;
     }
-    const scope = target.closest<HTMLElement>('[data-service-group]') ?? root;
-    const { total, online } = countServices(scope);
     target.textContent = fill(template, {
-      total: String(total),
+      total: String(checked + unknown),
       online: String(online),
+      offline: String(offline),
+      unknown: String(unknown),
       time,
     });
   }
