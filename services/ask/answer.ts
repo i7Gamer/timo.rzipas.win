@@ -41,8 +41,8 @@ const MAX_ASKED_LENGTH = 80;
 
 const RULES = `Reply with:
 - "asked": the exact detail the question asks for, in a few words.
-- "facts": the ids of the facts that answer it, usually the single best one. Add a second or third only when the question asks for several things and one fact cannot cover them. When no fact states the detail, give the one fact closest to it. Give [] when no fact is about the subject at all.
-- "covered": how much of what was asked a reader learns from these facts. "all": the answer follows from them, also when the answer is "no" or "that is not published". "part": one thing asked but not another. "nothing": they are about the same subject but leave the question open.
+- "facts": the id of the one fact that answers it. Add another only for something else the question asks that the first does not state; never add one just because it is related. When no fact states the detail, give the one fact closest to it. Give [] when no fact is about the subject at all.
+- "covered": what a reader learns from these facts. "all": the answer follows from them, also when it is "no" or "that is not published". "part": the question asks for two or more things and they state at least one, but not every one. "nothing": they are about the same subject but do not state the detail asked for.
 
 Rules:
 - "you", "your" and "he" mean Timo.

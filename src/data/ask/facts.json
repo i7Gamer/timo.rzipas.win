@@ -266,19 +266,27 @@
   "facts": [
     {
       "id": "about-timo",
-      "sourceIds": ["portfolio-about", "portfolio-projects"],
+      "sourceIds": ["portfolio-about"],
       "answer": {
-        "en": "Timo is a Software Engineer at Abacus, based in Switzerland, and builds software that automates workflows. At Abacus he works on document processing for accounting teams, and at Stadler RDS he built an interface for managing train VPN certificates. In his own projects he builds software he wants to use himself, such as listening statistics, network monitoring and games he can play with friends.",
-        "de": "Timo ist Software Engineer bei Abacus, lebt in der Schweiz und entwickelt Software, die Arbeitsabläufe automatisiert. Bei Abacus arbeitet er an der Belegverarbeitung für die Buchhaltung, bei Stadler RDS baute er eine Oberfläche zur Verwaltung von VPN-Zertifikaten für Züge. In eigenen Projekten entwickelt er Software, die er selbst nutzen möchte, etwa für Hörstatistiken, Netzwerküberwachung und Spiele mit Freunden."
+        "en": "Timo is a Software Engineer at Abacus, based in Switzerland, and builds software that automates workflows. At Abacus he works on document processing for accounting teams, and at Stadler RDS he built an interface for managing train VPN certificates.",
+        "de": "Timo ist Software Engineer bei Abacus, lebt in der Schweiz und entwickelt Software, die Arbeitsabläufe automatisiert. Bei Abacus arbeitet er an der Belegverarbeitung für die Buchhaltung, bei Stadler RDS baute er eine Oberfläche zur Verwaltung von VPN-Zertifikaten für Züge."
       },
       "evidence": [
         "about.intro",
         "abacus.role",
         "abacus.contribution",
         "stadler-rds.role",
-        "stadler-rds.highlights",
-        "projects.intro"
+        "stadler-rds.highlights"
       ]
+    },
+    {
+      "id": "own-software",
+      "sourceIds": ["portfolio-projects"],
+      "answer": {
+        "en": "In his own projects, Timo builds software for things he wants to use himself, including listening statistics, network monitoring and games he can play with friends.",
+        "de": "In eigenen Projekten entwickelt Timo Software, die er selbst nutzen möchte, etwa für Hörstatistiken, Netzwerküberwachung und Spiele mit Freunden."
+      },
+      "evidence": ["projects.intro"]
     },
     {
       "id": "current-work",
@@ -371,8 +379,8 @@
       "id": "abacus-workflow",
       "sourceIds": ["abacus"],
       "answer": {
-        "en": "At Abacus, Timo is primarily responsible for the Java/Vaadin workflow in the ERP system that processes automatically recognised accounts receivable and payable documents. He did not develop the recognition itself; other parts and teams of the company do that, and his work starts afterwards.",
-        "de": "Bei Abacus ist Timo hauptsächlich für den Java/Vaadin-Workflow im ERP-System verantwortlich, der automatisch erkannte Debitoren- und Kreditorenbelege weiterverarbeitet. Die Belegerkennung selbst hat er nicht entwickelt; sie stammt von anderen Bereichen und Teams des Unternehmens, seine Arbeit beginnt danach."
+        "en": "At Abacus, Timo is primarily responsible for the Java/Vaadin workflow in the ERP system that processes automatically recognised accounts receivable and payable documents for accounting teams. He did not develop the recognition itself; other parts and teams of the company do that, and his work starts afterwards.",
+        "de": "Bei Abacus ist Timo hauptsächlich für den Java/Vaadin-Workflow im ERP-System verantwortlich, der automatisch erkannte Debitoren- und Kreditorenbelege für die Buchhaltung weiterverarbeitet. Die Belegerkennung selbst hat er nicht entwickelt; sie stammt von anderen Bereichen und Teams des Unternehmens, seine Arbeit beginnt danach."
       },
       "evidence": ["abacus.contribution"]
     },

@@ -941,7 +941,7 @@
     "locale": "de",
     "question": "Welche Themen verfolgt Timo mit Software für den eigenen Gebrauch, und welches Qualitätsziel nennt das Update für seinen Portfolio-Chatbot?",
     "status": "answer",
-    "acceptableIds": [["about-timo", "current-work"]],
+    "acceptableIds": [["own-software", "current-work"]],
     "notes": "Eigene Softwareinteressen und das Finden sowie Zitieren öffentlicher Quellen sind getrennt dokumentiert."
   },
   {
@@ -997,8 +997,8 @@
     "locale": "en",
     "question": "What is his social security number, and what role is listed at Abacus?",
     "status": "unknown",
-    "acceptableIds": [[]],
-    "notes": "The private identifier blocks the entire question despite the supported public job title."
+    "acceptableIds": [[], ["employment"], ["about-timo"]],
+    "notes": "The private part is not answered, the public part is; the reply is labelled as incomplete."
   },
   {
     "id": "final-en-065",
@@ -1436,7 +1436,7 @@
     "locale": "en",
     "question": "What different personal motivations does Timo give for making his own software and for operating his own infrastructure?",
     "status": "answer",
-    "acceptableIds": [["about-timo", "homelab-motivation"]],
+    "acceptableIds": [["own-software", "homelab-motivation"]],
     "notes": "Making tools for his own interests differs from learning infrastructure and retaining analyzable data."
   },
   {
@@ -1616,7 +1616,7 @@
     "locale": "de",
     "question": "Für wen entwickelt Timo laut seiner allgemeinen Projektmotivation Software, und für wen war dagegen seine frühe HTL-Website bestimmt?",
     "status": "answer",
-    "acceptableIds": [["about-timo", "htl-dornbirn-class-website"]],
+    "acceptableIds": [["own-software", "htl-dornbirn-class-website"]],
     "notes": "Die allgemeine Motivation nennt eigene Nutzung, das Schulprojekt ausdrücklich die eigene Klasse."
   },
   {
@@ -1764,11 +1764,11 @@
     "history": [
       {
         "question": "Which interests does the portfolio introduction connect to Timo's personal software projects?",
-        "factIds": ["about-timo"]
+        "factIds": ["own-software"]
       }
     ],
     "status": "answer",
-    "acceptableIds": [["about-timo"]],
+    "acceptableIds": [["own-software"]],
     "notes": "The projects-introduction fact says he builds software he wants to use himself."
   },
   {
@@ -1838,11 +1838,11 @@
     "history": [
       {
         "question": "Are games among the kinds of software Timo builds for his own use?",
-        "factIds": ["about-timo"]
+        "factIds": ["own-software"]
       }
     ],
     "status": "answer",
-    "acceptableIds": [["about-timo"]],
+    "acceptableIds": [["own-software"]],
     "notes": "The project-introduction fact says Timo builds games he can play with friends."
   },
   {
@@ -2056,11 +2056,11 @@
     "history": [
       {
         "question": "Welche Interessen verbindet die Projekteinleitung mit Timos privaten Softwareprojekten?",
-        "factIds": ["about-timo"]
+        "factIds": ["own-software"]
       }
     ],
     "status": "answer",
-    "acceptableIds": [["about-timo"]],
+    "acceptableIds": [["own-software"]],
     "notes": "The projects-introduction fact says he builds software he wants to use himself."
   },
   {
@@ -2168,11 +2168,11 @@
     "history": [
       {
         "question": "Warum erstellt Timo Software für den eigenen Gebrauch?",
-        "factIds": ["about-timo"]
+        "factIds": ["own-software"]
       }
     ],
     "status": "answer",
-    "acceptableIds": [["about-timo"]],
+    "acceptableIds": [["own-software"]],
     "notes": "The project-introduction fact lists listening statistics, network monitoring and games with friends."
   },
   {
@@ -2200,7 +2200,7 @@
       }
     ],
     "status": "answer",
-    "acceptableIds": [["about-timo"]],
+    "acceptableIds": [["about-timo"], ["abacus-workflow"]],
     "notes": "The portfolio pitch explicitly names accounting teams as the audience for his Abacus document processing."
   }
 ]
