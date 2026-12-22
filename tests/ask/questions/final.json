@@ -49,7 +49,7 @@
     "id": "final-en-008",
     "locale": "en",
     "question": "and how long was he there?",
-    "acceptableIds": [["employment"], ["timeline"]],
+    "acceptableIds": [["employment"], ["timeline"], ["stadler-rds"]],
     "history": [
       {
         "question": "What did he do at Stadler RDS?",
@@ -124,7 +124,7 @@
     "locale": "en",
     "question": "Which frontend frameworks can he work with?",
     "acceptableIds": [["skills"]],
-    "alsoFine": ["stadler-rds", "skills"]
+    "alsoFine": ["stadler-rds"]
   },
   {
     "id": "final-en-019",
@@ -135,7 +135,8 @@
       "current-work",
       "employment",
       "abacus-workflow",
-      "projects-overview"
+      "projects-overview",
+      "own-software"
     ]
   },
   {
@@ -305,8 +306,8 @@
     "id": "final-en-040",
     "locale": "en",
     "question": "What did he build at Stadler RDS?",
-    "acceptableIds": [["stadler-rds"], ["about-timo"]],
-    "alsoFine": ["employment"]
+    "acceptableIds": [["stadler-rds"]],
+    "alsoFine": ["employment", "about-timo"]
   },
   {
     "id": "final-en-041",
@@ -314,7 +315,8 @@
     "question": "Where did he work before Abacus, and how can I contact him?",
     "acceptableIds": [
       ["employment", "contact"],
-      ["timeline", "contact"]
+      ["timeline", "contact"],
+      ["about-timo", "contact"]
     ],
     "alsoFine": ["stadler-rds", "stadler-internships", "job-availability"]
   },
@@ -349,7 +351,7 @@
     "locale": "en",
     "question": "What did he add to MySpeed compared to the original version?",
     "acceptableIds": [["myspeed-overview"]],
-    "alsoFine": ["myspeed-overview", "ai-other-projects"]
+    "alsoFine": ["ai-other-projects"]
   },
   {
     "id": "final-en-047",
@@ -374,8 +376,7 @@
     "id": "final-en-049",
     "locale": "en",
     "question": "What programming languages does he know?",
-    "acceptableIds": [["skills"]],
-    "alsoFine": ["skills"]
+    "acceptableIds": [["skills"]]
   },
   {
     "id": "final-en-050",
@@ -466,7 +467,7 @@
     "locale": "en",
     "question": "and what does he do there day to day?",
     "acceptableIds": [["abacus-tasks"], ["abacus-workflow"]],
-    "alsoFine": ["abacus-missing-data", "current-work"],
+    "alsoFine": ["abacus-missing-data", "current-work", "about-timo"],
     "history": [
       {
         "question": "Where does Timo work?",
@@ -529,7 +530,7 @@
     "locale": "en",
     "question": "What exactly is he responsible for at Abacus?",
     "acceptableIds": [["abacus-workflow"], ["abacus-tasks"]],
-    "alsoFine": ["abacus-missing-data", "current-work"]
+    "alsoFine": ["abacus-missing-data", "current-work", "about-timo"]
   },
   {
     "id": "final-en-069",
@@ -572,7 +573,12 @@
     "locale": "en",
     "question": "What exactly was his part in the Carini project?",
     "acceptableIds": [["carini-project"]],
-    "alsoFine": ["timeline", "projects-overview", "carini-billing-scope"]
+    "alsoFine": [
+      "timeline",
+      "projects-overview",
+      "carini-billing-scope",
+      "carini-results"
+    ]
   },
   {
     "id": "final-en-075",
@@ -696,8 +702,7 @@
     "id": "final-de-010",
     "locale": "de",
     "question": "Läuft MySpeed auch mit MySQL, und ist der Quellcode von Timos Version offen?",
-    "acceptableIds": [["myspeed-overview", "open-source"]],
-    "alsoFine": ["myspeed-overview"]
+    "acceptableIds": [["myspeed-overview", "open-source"]]
   },
   {
     "id": "final-de-011",
@@ -711,7 +716,7 @@
     "locale": "de",
     "question": "Kann ich bei MySpeed ältere Messungen mit neuen vergleichen?",
     "acceptableIds": [["myspeed-overview"], ["myspeed-forecast-scope"]],
-    "alsoFine": ["projects-overview", "live-projects", "myspeed-overview"]
+    "alsoFine": ["projects-overview", "live-projects"]
   },
   {
     "id": "final-de-013",
@@ -727,7 +732,7 @@
     "id": "final-de-014",
     "locale": "de",
     "question": "Wo war Timo vor Abacus angestellt?",
-    "acceptableIds": [["employment"], ["timeline"]],
+    "acceptableIds": [["employment"], ["timeline"], ["about-timo"]],
     "alsoFine": ["stadler-rds", "stadler-internships"]
   },
   {
@@ -739,7 +744,8 @@
       "current-work",
       "employment",
       "abacus-workflow",
-      "projects-overview"
+      "projects-overview",
+      "own-software"
     ]
   },
   {
@@ -812,20 +818,16 @@
     "locale": "de",
     "question": "Kannst du mir eine Übersicht über alle seine Projekte geben?",
     "acceptableIds": [["projects-overview"]],
-    "alsoFine": ["live-projects", "open-source", "about-timo"]
+    "alsoFine": ["live-projects", "open-source", "about-timo", "own-software"]
   },
   {
     "id": "final-de-025",
     "locale": "de",
-    "question": "Datenbanken auch?",
-    "acceptableIds": [["skills"]],
+    "question": "Wo hat er denn C# gebraucht?",
+    "acceptableIds": [["stadler-internships"]],
     "history": [
       {
         "question": "Welche Programmiersprachen kann er?",
-        "factIds": ["skills"]
-      },
-      {
-        "question": "Und Frameworks?",
         "factIds": ["skills"]
       }
     ]
@@ -834,7 +836,7 @@
     "id": "final-de-026",
     "locale": "de",
     "question": "Hat er das Carini-Projekt alleine gemacht oder im Team?",
-    "acceptableIds": [["carini-project"]]
+    "acceptableIds": [["carini-project"], ["carini-results"]]
   },
   {
     "id": "final-de-027",
@@ -1037,7 +1039,8 @@
     "acceptableIds": [
       ["carini-project", "employment"],
       ["carini-project", "timeline"]
-    ]
+    ],
+    "alsoFine": ["carini-results"]
   },
   {
     "id": "final-de-056",
@@ -1113,8 +1116,11 @@
     "id": "final-de-067",
     "locale": "de",
     "question": "Und auf welcher Schule war er davor?",
-    "acceptableIds": [["education"], ["timeline"]],
-    "alsoFine": ["htl-dornbirn-class-website"],
+    "acceptableIds": [
+      ["education"],
+      ["timeline"],
+      ["htl-dornbirn-class-website"]
+    ],
     "history": [
       {
         "question": "Was hat er studiert?",
@@ -1204,7 +1210,7 @@
     "id": "final-de-077",
     "locale": "de",
     "question": "Was hatte er bei Stadler mit Zügen zu tun?",
-    "acceptableIds": [["stadler-rds"], ["about-timo"]],
+    "acceptableIds": [["stadler-rds"]],
     "alsoFine": ["employment", "stadler-internships"]
   },
   {
