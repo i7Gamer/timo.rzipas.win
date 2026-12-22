@@ -60,6 +60,8 @@ const en = {
     'I can’t look that up right now. The topics below still work, or try again in a moment.',
   'ask.retry': 'Try again',
   'ask.partial': 'This may not cover everything you asked.',
+  'ask.related':
+    'The site doesn’t say exactly that. This is the closest I found:',
   'ask.length': 'Enter a question of 1–500 characters.',
   'ask.limited': 'Too many questions. Try again in a moment.',
   'section.homelabTeaser.title': 'The homelab',
@@ -219,6 +221,7 @@ const de: Partial<Record<UIKey, string>> = {
     'Ich kann das gerade nicht nachschauen. Die Themen unten funktionieren trotzdem, oder versuch es gleich noch einmal.',
   'ask.retry': 'Noch einmal versuchen',
   'ask.partial': 'Das beantwortet vielleicht nicht deine ganze Frage.',
+  'ask.related': 'Genau das steht hier nicht. Am ehesten passt:',
   'ask.length': 'Gib eine Frage mit 1–500 Zeichen ein.',
   'ask.limited': 'Zu viele Fragen. Versuche es gleich noch einmal.',
   'section.featured.all': 'Alle Projekte',

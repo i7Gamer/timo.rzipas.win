@@ -281,6 +281,20 @@ describe('an answer from the gateway', () => {
     );
   });
 
+  it('says so when a fact is only the closest there is', async () => {
+    fetchMock.mockResolvedValue(answerWith(['spotify-overview'], 'related'));
+    const { ask, lastReply } = open();
+    ask('Which Flask version does SpotifyTracker use?');
+    await vi.waitFor(() =>
+      expect(lastReply().firstElementChild!.textContent).toBe(
+        t('en', 'ask.related'),
+      ),
+    );
+    expect(lastReply().textContent).toContain(
+      factById('spotify-overview')!.answer.en,
+    );
+  });
+
   it('offers the topics when the site has no answer', async () => {
     fetchMock.mockResolvedValue(answerWith([], 'unknown'));
     const { ask, lastReply, actions } = open();

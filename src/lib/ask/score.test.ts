@@ -38,6 +38,11 @@ describe('judge', () => {
   ] as const)('%s', (_, asked, got, verdict) => {
     expect(judge(asked, got)).toBe(verdict);
   });
+
+  it('takes "related" as saying that the site has no answer', () => {
+    expect(judge(question([[]]), ['a'], 'related')).toBe('right');
+    expect(judge(question([['a']]), ['a'], 'related')).toBe('missed');
+  });
 });
 
 describe('summarize', () => {

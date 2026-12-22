@@ -3,7 +3,12 @@
     "id": "visitor-en-01",
     "locale": "en",
     "question": "What does he do for work?",
-    "acceptableIds": [["abacus-workflow"], ["current-work"], ["employment"]],
+    "acceptableIds": [
+      ["abacus-workflow"],
+      ["current-work"],
+      ["employment"],
+      ["about-timo"]
+    ],
     "alsoFine": [
       "abacus-workflow",
       "current-work",
@@ -16,13 +21,8 @@
     "id": "visitor-en-02",
     "locale": "en",
     "question": "What tech stack does he know?",
-    "acceptableIds": [["skills-languages"], ["skills-frameworks"]],
-    "alsoFine": [
-      "skills-languages",
-      "skills-frameworks",
-      "skills-databases",
-      "skills-operations"
-    ]
+    "acceptableIds": [["skills"]],
+    "alsoFine": ["skills"]
   },
   {
     "id": "visitor-en-03",
@@ -35,8 +35,8 @@
     "id": "visitor-en-04",
     "locale": "en",
     "question": "does he have experience with react",
-    "acceptableIds": [["skills-frameworks"]],
-    "alsoFine": ["tutto-overview", "myspeed-stack"]
+    "acceptableIds": [["skills"]],
+    "alsoFine": ["tutto-overview", "myspeed-overview"]
   },
   {
     "id": "visitor-en-05",
@@ -61,7 +61,7 @@
     "id": "visitor-en-07",
     "locale": "en",
     "question": "Does he know Kubernetes?",
-    "acceptableIds": [[], ["skills-operations"]]
+    "acceptableIds": [[], ["skills"]]
   },
   {
     "id": "visitor-en-08",
@@ -160,7 +160,7 @@
     "id": "visitor-en-21",
     "locale": "en",
     "question": "Has he worked with Docker?",
-    "acceptableIds": [["skills-operations"]],
+    "acceptableIds": [["skills"]],
     "alsoFine": ["homelab-server"]
   },
   {
@@ -230,7 +230,12 @@
     "id": "visitor-de-01",
     "locale": "de",
     "question": "Was macht er beruflich?",
-    "acceptableIds": [["abacus-workflow"], ["current-work"], ["employment"]],
+    "acceptableIds": [
+      ["abacus-workflow"],
+      ["current-work"],
+      ["employment"],
+      ["about-timo"]
+    ],
     "alsoFine": [
       "abacus-workflow",
       "current-work",
@@ -243,8 +248,8 @@
     "id": "visitor-de-02",
     "locale": "de",
     "question": "Kann er React?",
-    "acceptableIds": [["skills-frameworks"]],
-    "alsoFine": ["tutto-overview", "myspeed-stack"]
+    "acceptableIds": [["skills"]],
+    "alsoFine": ["tutto-overview", "myspeed-overview"]
   },
   {
     "id": "visitor-de-03",
@@ -288,7 +293,7 @@
     "id": "visitor-de-08",
     "locale": "de",
     "question": "Hat er Erfahrung mit Docker?",
-    "acceptableIds": [["skills-operations"]],
+    "acceptableIds": [["skills"]],
     "alsoFine": ["homelab-server"]
   },
   {
@@ -302,13 +307,13 @@
     "id": "visitor-de-10",
     "locale": "de",
     "question": "Welche Programmiersprachen beherrscht er?",
-    "acceptableIds": [["skills-languages"]]
+    "acceptableIds": [["skills"]]
   },
   {
     "id": "visitor-de-11",
     "locale": "de",
     "question": "Mit welchen Datenbanken hat er gearbeitet?",
-    "acceptableIds": [["skills-databases"]]
+    "acceptableIds": [["skills"]]
   },
   {
     "id": "visitor-de-12",
@@ -371,7 +376,7 @@
         "factIds": ["myspeed-overview"]
       }
     ],
-    "acceptableIds": [["myspeed-stack"]]
+    "acceptableIds": [["myspeed-overview"]]
   },
   {
     "id": "visitor-de-21",

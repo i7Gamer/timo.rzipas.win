@@ -68,7 +68,7 @@
     "id": "final-en-010",
     "locale": "en",
     "question": "Does he do code reviews at Abacus, and which databases has he worked with?",
-    "acceptableIds": [["abacus-tasks", "skills-databases"]]
+    "acceptableIds": [["abacus-tasks", "skills"]]
   },
   {
     "id": "final-en-011",
@@ -98,7 +98,7 @@
     "locale": "en",
     "question": "How does Ask Otto come up with its tips?",
     "acceptableIds": [["tutto-coach"]],
-    "alsoFine": ["tutto-kniffel-completed-fixture"]
+    "alsoFine": ["tutto-kniffel-example"]
   },
   {
     "id": "final-en-015",
@@ -117,14 +117,14 @@
     "id": "final-en-017",
     "locale": "en",
     "question": "what database does myspeed store its results in",
-    "acceptableIds": [["myspeed-stack"]]
+    "acceptableIds": [["myspeed-overview"]]
   },
   {
     "id": "final-en-018",
     "locale": "en",
     "question": "Which frontend frameworks can he work with?",
-    "acceptableIds": [["skills-frameworks"]],
-    "alsoFine": ["stadler-rds", "skills-languages"]
+    "acceptableIds": [["skills"]],
+    "alsoFine": ["stadler-rds", "skills"]
   },
   {
     "id": "final-en-019",
@@ -240,7 +240,7 @@
     "history": [
       {
         "question": "Which frameworks does he know?",
-        "factIds": ["skills-frameworks"]
+        "factIds": ["skills"]
       },
       {
         "question": "How big is the Abacus dev department?",
@@ -266,7 +266,7 @@
     "locale": "en",
     "question": "Has he used Angular in an actual job or only in side projects?",
     "acceptableIds": [["stadler-rds"]],
-    "alsoFine": ["skills-frameworks", "employment", "about-timo"]
+    "alsoFine": ["skills", "employment", "about-timo"]
   },
   {
     "id": "final-en-035",
@@ -278,7 +278,7 @@
     "id": "final-en-036",
     "locale": "en",
     "question": "is he comfortable with docker and linux?",
-    "acceptableIds": [["skills-operations"]],
+    "acceptableIds": [["skills"]],
     "alsoFine": ["homelab-server"]
   },
   {
@@ -349,7 +349,7 @@
     "locale": "en",
     "question": "What did he add to MySpeed compared to the original version?",
     "acceptableIds": [["myspeed-overview"]],
-    "alsoFine": ["myspeed-stack", "ai-other-projects"]
+    "alsoFine": ["myspeed-overview", "ai-other-projects"]
   },
   {
     "id": "final-en-047",
@@ -374,8 +374,8 @@
     "id": "final-en-049",
     "locale": "en",
     "question": "What programming languages does he know?",
-    "acceptableIds": [["skills-languages"]],
-    "alsoFine": ["skills-frameworks"]
+    "acceptableIds": [["skills"]],
+    "alsoFine": ["skills"]
   },
   {
     "id": "final-en-050",
@@ -485,7 +485,7 @@
     "id": "final-en-062",
     "locale": "en",
     "question": "Any experience with NoSQL databases?",
-    "acceptableIds": [["skills-databases"]]
+    "acceptableIds": [["skills"]]
   },
   {
     "id": "final-en-063",
@@ -696,7 +696,7 @@
     "id": "final-de-010",
     "locale": "de",
     "question": "Läuft MySpeed auch mit MySQL, und ist der Quellcode von Timos Version offen?",
-    "acceptableIds": [["myspeed-stack", "open-source"]],
+    "acceptableIds": [["myspeed-overview", "open-source"]],
     "alsoFine": ["myspeed-overview"]
   },
   {
@@ -711,7 +711,7 @@
     "locale": "de",
     "question": "Kann ich bei MySpeed ältere Messungen mit neuen vergleichen?",
     "acceptableIds": [["myspeed-overview"], ["myspeed-forecast-scope"]],
-    "alsoFine": ["projects-overview", "live-projects", "myspeed-stack"]
+    "alsoFine": ["projects-overview", "live-projects", "myspeed-overview"]
   },
   {
     "id": "final-de-013",
@@ -790,14 +790,14 @@
     "id": "final-de-021",
     "locale": "de",
     "question": "Welche Frameworks beherrscht er und hat er irgendwelche Zertifikate?",
-    "acceptableIds": [["skills-frameworks", "certificates"]],
+    "acceptableIds": [["skills", "certificates"]],
     "alsoFine": ["portfolio-spoken-languages"]
   },
   {
     "id": "final-de-022",
     "locale": "de",
     "question": "Kennt er sich mit Netzwerktechnik aus?",
-    "acceptableIds": [["certificates"], ["skills-operations"]],
+    "acceptableIds": [["certificates"], ["skills"]],
     "alsoFine": ["homelab-motivation", "homelab-server"]
   },
   {
@@ -818,15 +818,15 @@
     "id": "final-de-025",
     "locale": "de",
     "question": "Datenbanken auch?",
-    "acceptableIds": [["skills-databases"]],
+    "acceptableIds": [["skills"]],
     "history": [
       {
         "question": "Welche Programmiersprachen kann er?",
-        "factIds": ["skills-languages"]
+        "factIds": ["skills"]
       },
       {
         "question": "Und Frameworks?",
-        "factIds": ["skills-frameworks"]
+        "factIds": ["skills"]
       }
     ]
   },
@@ -941,7 +941,7 @@
     "id": "final-de-042",
     "locale": "de",
     "question": "Und womit ist das programmiert?",
-    "acceptableIds": [["myspeed-stack"]],
+    "acceptableIds": [["myspeed-overview"]],
     "history": [
       {
         "question": "Was ist MySpeed?",
@@ -990,7 +990,7 @@
     "id": "final-de-049",
     "locale": "de",
     "question": "Mit welchen DevOps-Werkzeugen kann er umgehen?",
-    "acceptableIds": [["skills-operations"]],
+    "acceptableIds": [["skills"]],
     "alsoFine": ["abacus-tasks", "homelab-server"]
   },
   {
@@ -1133,7 +1133,7 @@
     "id": "final-de-069",
     "locale": "de",
     "question": "Wie gross ist bei Tutto die Chance, den Kniffel mit dem letzten Würfel noch vollzumachen?",
-    "acceptableIds": [["tutto-kniffel-completion-fixture"]]
+    "acceptableIds": [["tutto-kniffel-example"]]
   },
   {
     "id": "final-de-070",
@@ -1197,11 +1197,7 @@
     "id": "final-de-076",
     "locale": "de",
     "question": "Braucht er Java wirklich im Alltag, oder steht das nur so auf der Liste?",
-    "acceptableIds": [
-      ["skills-languages"],
-      ["abacus-workflow"],
-      ["current-work"]
-    ],
+    "acceptableIds": [["skills"], ["abacus-workflow"], ["current-work"]],
     "alsoFine": ["abacus-tasks"]
   },
   {
@@ -1223,12 +1219,12 @@
     "locale": "de",
     "question": "Wir hätten eine offene Stelle als Java-Entwickler. Wäre er grundsätzlich zu haben?",
     "acceptableIds": [["job-availability"]],
-    "alsoFine": ["contact", "skills-languages", "employment"]
+    "alsoFine": ["contact", "skills", "employment"]
   },
   {
     "id": "final-de-080",
     "locale": "de",
     "question": "Hat er Erfahrung mit Oracle-Datenbanken?",
-    "acceptableIds": [["skills-databases"]]
+    "acceptableIds": [["skills"]]
   }
 ]

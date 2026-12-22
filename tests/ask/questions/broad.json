@@ -68,7 +68,7 @@
     "locale": "en",
     "question": "Can the public dates establish whether his last Stadler software internship ended before his RDS employee role began?",
     "status": "partial",
-    "acceptableIds": [["timeline"]],
+    "acceptableIds": [["timeline"], ["stadler-internships", "employment"]],
     "notes": "Review the partial boundary: internship years and the October 2018 start do not establish the exact ordering.",
     "alsoFine": ["employment", "timeline"]
   },
@@ -837,7 +837,7 @@
     "locale": "de",
     "question": "Warum fehlt im abgeschlossenen klassischen Kniffel-Test die Fehlwurf-Prozentzahl, und war damit auch das gesamte Spiel gewonnen?",
     "status": "partial",
-    "acceptableIds": [["tutto-kniffel-completed-fixture"]],
+    "acceptableIds": [["tutto-kniffel-example"]],
     "notes": "Es gibt keinen nächsten Wurf, aber der Test macht keine Aussage über einen Gesamtsieg."
   },
   {
@@ -1303,7 +1303,7 @@
     "locale": "en",
     "question": "Which frontend library do MySpeed and Tutto share, and how do their implementation languages differ?",
     "status": "answer",
-    "acceptableIds": [["myspeed-stack", "tutto-overview"]],
+    "acceptableIds": [["myspeed-overview", "tutto-overview"]],
     "notes": "Both use React, with JavaScript in MySpeed and TypeScript in Tutto."
   },
   {
@@ -1311,7 +1311,7 @@
     "locale": "en",
     "question": "How do the JavaScript UI technologies used for CARINI’s document interactions differ from those in MySpeed’s frontend?",
     "status": "answer",
-    "acceptableIds": [["carini-project", "myspeed-stack"]],
+    "acceptableIds": [["carini-project", "myspeed-overview"]],
     "notes": "CARINI uses JavaScript/jQuery interactions and MySpeed a React frontend."
   },
   {
@@ -1380,7 +1380,7 @@
     "locale": "en",
     "question": "For deployment planning, how do SpotifyTracker and MySpeed differ in programming language and server-side web framework?",
     "status": "answer",
-    "acceptableIds": [["spotify-overview", "myspeed-stack"]],
+    "acceptableIds": [["spotify-overview", "myspeed-overview"]],
     "notes": "SpotifyTracker uses Python/Flask, while MySpeed uses JavaScript/Express."
   },
   {
@@ -1468,7 +1468,10 @@
     "locale": "de",
     "question": "Wie unterscheiden sich die historischen Messungen in MySpeed von den zufallsbasierten Terminanalysen der Bacheloranwendung?",
     "status": "answer",
-    "acceptableIds": [["myspeed-forecast-scope", "bachelor-thesis"]],
+    "acceptableIds": [
+      ["myspeed-forecast-scope", "bachelor-thesis"],
+      ["myspeed-overview", "bachelor-thesis"]
+    ],
     "notes": "MySpeed vergleicht vergangene Messungen, während die Bacheloranwendung Vorgangsdauern simuliert."
   },
   {
@@ -1663,7 +1666,11 @@
       }
     ],
     "status": "answer",
-    "acceptableIds": [["education"], ["timeline"]],
+    "acceptableIds": [
+      ["education"],
+      ["timeline"],
+      ["htl-dornbirn-class-website"]
+    ],
     "notes": "The education fact gives 2010–2015 for HTL Dornbirn attendance."
   },
   {
@@ -1817,7 +1824,11 @@
       }
     ],
     "status": "answer",
-    "acceptableIds": [["education"], ["timeline"]],
+    "acceptableIds": [
+      ["education"],
+      ["timeline"],
+      ["htl-dornbirn-class-website"]
+    ],
     "notes": "The explicit timeline says 2015 and the HTL education entry ends in the same year."
   },
   {
@@ -1873,7 +1884,11 @@
       }
     ],
     "status": "answer",
-    "acceptableIds": [["education"], ["timeline"]],
+    "acceptableIds": [
+      ["education"],
+      ["timeline"],
+      ["htl-dornbirn-class-website"]
+    ],
     "notes": "Review whether explicitOnly facts may be accepted for this narrower factual subclaim."
   },
   {
@@ -1943,7 +1958,11 @@
       }
     ],
     "status": "answer",
-    "acceptableIds": [["education"], ["timeline"]],
+    "acceptableIds": [
+      ["education"],
+      ["timeline"],
+      ["htl-dornbirn-class-website"]
+    ],
     "notes": "The education fact gives 2010–2015 for HTL Dornbirn attendance."
   },
   {

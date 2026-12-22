@@ -80,29 +80,36 @@ describe('the prompt', () => {
 describe('the model’s reply', () => {
   const [first, second, third, fourth] = facts.map(({ id }) => id);
 
+  const reply = (facts: unknown, answered: unknown = 'yes') => ({
+    asked: 'x',
+    facts,
+    answered,
+  });
+
   it.each([
-    [{ facts: [first], status: 'answer' }, 'answer', [first]],
-    [{ facts: [first, second], status: 'partial' }, 'partial', [first, second]],
-    [{ facts: [first, first], status: 'answer' }, 'answer', [first]],
-    // No fact means no answer, whatever the label says, and the reverse.
-    [{ facts: [], status: 'answer' }, 'unknown', []],
-    [{ facts: [], status: 'partial' }, 'unknown', []],
-    [{ facts: [first], status: 'unknown' }, 'unknown', []],
-  ])('reads %j', (reply, status, chosen) => {
-    expect(parseDecision(reply)).toEqual({ status, facts: chosen });
+    [reply([first]), 'answer', [first]],
+    [reply([first, second], 'partly'), 'partial', [first, second]],
+    [reply([first], 'no'), 'related', [first]],
+    [reply([first, first]), 'answer', [first]],
+    // No fact means no answer, whatever the label says.
+    [reply([]), 'unknown', []],
+    [reply([], 'no'), 'unknown', []],
+  ])('reads %j', (value, status, chosen) => {
+    expect(parseDecision(value)).toEqual({ status, facts: chosen });
   });
 
   it.each([
     [null],
     ['text'],
     [{ facts: [first] }],
-    [{ facts: first, status: 'answer' }],
-    [{ facts: ['invented'], status: 'answer' }],
-    [{ facts: [1], status: 'answer' }],
-    [{ facts: [first, second, third, fourth], status: 'answer' }],
-    [{ facts: [first], status: 'maybe' }],
-  ])('refuses %j', (reply) => {
-    expect(parseDecision(reply)).toBeNull();
+    [reply(first)],
+    [reply(['invented'])],
+    [reply([1])],
+    [reply([first, second, third, fourth])],
+    [reply([first], 'maybe')],
+    [reply([first], 'constructor')],
+  ])('refuses %j', (value) => {
+    expect(parseDecision(value)).toBeNull();
   });
 
   it('can only name known facts', () => {
@@ -115,8 +122,9 @@ describe('the model’s reply', () => {
 describe('createAnswer', () => {
   it('asks the model once and passes the signal on', async () => {
     const chat = vi.fn(async () => ({
+      asked: 'Flask',
       facts: ['spotify-overview'],
-      status: 'answer',
+      answered: 'yes',
     }));
     const answer = createAnswer(chat);
     expect(await answer('Which project used Flask?', 'en', [], signal)).toEqual(

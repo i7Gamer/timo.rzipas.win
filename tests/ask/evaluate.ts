@@ -47,11 +47,11 @@ for (const set of positionals.length ? positionals : DEFAULT_SETS) {
       AbortSignal.timeout(ANSWER_TIMEOUT_MS),
     );
     const ms = Math.round(performance.now() - started);
-    const verdict = judge(question, facts);
+    const verdict = judge(question, facts, status);
     rows.push({ set, id: question.id, verdict, facts, status, ms });
     if (verdict !== 'right')
       console.log(
-        `${verdict.padEnd(6)} ${question.id}: ${question.question}\n       got ${facts.join(', ') || 'unknown'}; wanted ${question.acceptableIds.map((ids) => ids.join(' + ') || 'unknown').join(' or ')}`,
+        `${verdict.padEnd(6)} ${question.id}: ${question.question}\n       got ${facts.join(', ')} (${status}); wanted ${question.acceptableIds.map((ids) => ids.join(' + ') || 'unknown').join(' or ')}`,
       );
   }
   const total = summarize(rows);

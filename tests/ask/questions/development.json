@@ -324,7 +324,7 @@
     "locale": "en",
     "question": "Which database choices would I have when self-hosting SpotifyTracker versus MySpeed?",
     "status": "answer",
-    "acceptableIds": [["spotify-overview", "myspeed-stack"]],
+    "acceptableIds": [["spotify-overview", "myspeed-overview"]],
     "notes": "The two stack facts distinguish SpotifyTracker’s SQLite from MySpeed’s default SQLite and optional MySQL."
   },
   {
@@ -437,11 +437,9 @@
     "locale": "de",
     "question": "In welchem Zeitraum besuchte Timo die HTL Dornbirn, und in welchem Schuljahr baute er dort die Klassenwebsite?",
     "status": "answer",
-    "acceptableIds": [
-      ["education", "htl-dornbirn-class-website"],
-      ["timeline", "htl-dornbirn-class-website"]
-    ],
-    "notes": "Der CV nennt 2010 bis 2015, der Website-Bericht das zweite Schuljahr."
+    "acceptableIds": [["htl-dornbirn-class-website"]],
+    "notes": "Der CV nennt 2010 bis 2015, der Website-Bericht das zweite Schuljahr.",
+    "alsoFine": ["education", "htl-dornbirn-class-website", "timeline"]
   },
   {
     "id": "dev-de-026",
@@ -746,7 +744,7 @@
     "locale": "de",
     "question": "Kurze Frage zur MySpeed-Instalation: Welche Messanbieter und JavaScript-Laufzeiten muss ich auseinanderhalten?",
     "status": "answer",
-    "acceptableIds": [["myspeed-overview", "myspeed-stack"]],
+    "acceptableIds": [["myspeed-overview"]],
     "notes": "Trotz Tippfehler sind die genannten Messanbieter von Bun oder Node.js zu unterscheiden."
   },
   {
@@ -754,9 +752,7 @@
     "locale": "de",
     "question": "Wie unterscheiden sich die Eingabezustände der beiden veröffentlichten Kniffel-Tests beim letzten Würfel und bei den zulässigen Folgeaktionen?",
     "status": "answer",
-    "acceptableIds": [
-      ["tutto-kniffel-completed-fixture", "tutto-kniffel-completion-fixture"]
-    ],
+    "acceptableIds": [["tutto-kniffel-example"]],
     "notes": "Ein Test liegt vor dem letzten Wurf, der andere nach der Sechs mit gesperrter weiterer Karte."
   },
   {

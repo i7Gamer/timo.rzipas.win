@@ -247,19 +247,21 @@ describe('curated evidence', () => {
     }
   });
 
-  it('names every skill of the group a skills fact summarises', () => {
-    const groups = {
-      'skills-languages': 'Languages',
-      'skills-frameworks': 'Frameworks',
-      'skills-databases': 'Data',
+  it('names every skill on the skills list', () => {
+    // The German fact translates the two that are not product names.
+    const german: Record<string, string> = {
+      Networking: 'Netzwerktechnik',
+      'Reverse proxy': 'Reverse Prox',
     };
-    for (const [id, title] of Object.entries(groups)) {
-      const { items } = SKILL_GROUPS.find((group) => group.title.en === title)!;
-      for (const locale of ['en', 'de'] as const)
-        for (const { name } of items)
-          for (const word of name.split(' & '))
-            expect(factById(id)!.answer[locale], id).toContain(word);
-    }
+    for (const { items } of SKILL_GROUPS)
+      for (const { name } of items)
+        for (const word of name.split(' & ')) {
+          const { en, de } = factById('skills')!.answer;
+          expect(en.toLowerCase()).toContain(
+            word.toLowerCase().replace(/proxy$/, 'prox'),
+          );
+          expect(de).toContain(german[word] ?? word);
+        }
   });
 
   it('quotes the published hardware', () => {

@@ -25,7 +25,7 @@
     "locale": "en",
     "question": "What technologies make up the MySpeed frontend, server and database options?",
     "status": "answer",
-    "acceptableIds": [["myspeed-stack"]]
+    "acceptableIds": [["myspeed-overview"]]
   },
   {
     "id": "fresh-en-05",

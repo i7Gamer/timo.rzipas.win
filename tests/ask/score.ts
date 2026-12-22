@@ -18,13 +18,13 @@ export interface Question {
 }
 
 export type Verdict =
-  /** The needed facts and nothing wrong, or a rightful "unknown". */
+  /** The needed facts and nothing wrong, or rightly told there is no answer. */
   | 'right'
   /** The needed facts, with an unrelated one beside them. */
   | 'extra'
   /** Facts, but not the needed ones. */
   | 'wrong'
-  /** "Unknown" although the site has the answer. */
+  /** Told that the site has no answer although it does. */
   | 'missed';
 
 /** What a release of the chat has to meet; services/ask/README.md cites it. */
@@ -37,9 +37,14 @@ export const LIMITS = {
   p95Ms: 2_000,
 } as const;
 
-export function judge(question: Question, got: readonly string[]): Verdict {
+export function judge(
+  question: Question,
+  got: readonly string[],
+  status?: AnswerStatus,
+): Verdict {
   const { acceptableIds, alsoFine = [] } = question;
-  if (!got.length)
+  // "Related" tells the visitor that the site does not have the answer.
+  if (!got.length || status === 'related')
     return acceptableIds.some((ids) => !ids.length) ? 'right' : 'missed';
   const covered = acceptableIds.filter(
     (ids) => ids.length && ids.every((id) => got.includes(id)),

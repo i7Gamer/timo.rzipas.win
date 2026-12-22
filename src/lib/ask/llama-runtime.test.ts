@@ -25,7 +25,7 @@ const FAKE_KEY = 'fake-key-for-tests-only';
 const KEY_PATH = '/run/secrets/llama-key';
 const OTHER_ALIAS = 'qwen3-4b@sha256-' + 'b'.repeat(64);
 const DEADLINE_MS = 1_000;
-const MAX_TOKENS = 96;
+const MAX_TOKENS = 160;
 const SAMPLING = {
   temperature: 0,
   seed: 23,
@@ -446,7 +446,9 @@ describe('the gateway’s model on llama-server', () => {
   const reply = (facts: string[], finish_reason = 'stop') => ({
     choices: [
       {
-        message: { content: JSON.stringify({ facts, status: 'answer' }) },
+        message: {
+          content: JSON.stringify({ asked: 'x', facts, answered: 'yes' }),
+        },
         finish_reason,
       },
     ],
@@ -517,8 +519,9 @@ describe('the gateway’s model on llama-server', () => {
       cache_prompt: true,
     });
     expect(body.response_format.json_schema.schema.required).toEqual([
+      'asked',
       'facts',
-      'status',
+      'answered',
     ]);
     expect(onReply).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ promptMs: 400, generationMs: 100 }),

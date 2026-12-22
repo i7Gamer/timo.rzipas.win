@@ -33,6 +33,7 @@ type Messages = Record<
   | 'limited'
   | 'retry'
   | 'partial'
+  | 'related'
   | 'length'
   | 'speakerYou'
   | 'speakerAsk',
@@ -369,6 +370,8 @@ export function setupAskWork(panel: HTMLDetailsElement) {
         addParagraph(reply, unknownReply(locale, unknownCount++));
         actions.replaceChildren(...topicButtons());
       } else {
+        if (status === 'related')
+          addParagraph(reply, messages[locale].related, 'text-muted text-sm');
         showFacts(reply, factIds, locale);
         if (status === 'partial')
           addParagraph(reply, messages[locale].partial, 'text-muted text-sm');

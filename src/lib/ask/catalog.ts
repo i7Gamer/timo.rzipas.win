@@ -65,7 +65,8 @@ export function isPortfolioPageHref(href: string) {
   return /^\/(?:[a-z0-9-]+\/)*(?:#[a-z0-9-]+)?$/i.test(href);
 }
 
-export type AnswerStatus = 'answer' | 'partial' | 'unknown';
+/** `related`: the facts are the closest there is, but not the answer. */
+export type AnswerStatus = 'answer' | 'partial' | 'related' | 'unknown';
 /** What the gateway sends: which reviewed facts answer, never their text. */
 export interface AskResult {
   status: AnswerStatus;
@@ -92,7 +93,7 @@ export function validateResult(
   const { status, factIds, corpusVersion } = value as AskResult;
   if (
     corpusVersion !== version ||
-    !['answer', 'partial', 'unknown'].includes(status) ||
+    !['answer', 'partial', 'related', 'unknown'].includes(status) ||
     !isFactIds(factIds) ||
     (status === 'unknown') !== (factIds.length === 0)
   )

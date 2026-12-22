@@ -236,7 +236,7 @@
         "en": "What is Timo’s tech stack?",
         "de": "Welche Technologien nutzt Timo?"
       },
-      "factIds": ["skills-languages", "skills-frameworks", "skills-databases"]
+      "factIds": ["skills"]
     },
     {
       "id": "homelab",
@@ -335,8 +335,8 @@
       "id": "certificates",
       "sourceIds": ["portfolio-about"],
       "answer": {
-        "en": "Timo completed the Cisco Networking Academy course “Routing and Switching Essentials” in February 2015 and earned the project management certificate “pm basic” in June 2014.",
-        "de": "Timo schloss im Februar 2015 den Kurs „Routing and Switching Essentials“ der Cisco Networking Academy ab und erwarb im Juni 2014 das Projektmanagement-Zertifikat „pm basic“."
+        "en": "Timo completed the Cisco Networking Academy course “Routing and Switching Essentials” on 19 February 2015 and earned the project management certificate “pm basic” (Projekt Management Austria, OCG) on 4 June 2014.",
+        "de": "Timo schloss am 19. Februar 2015 den Kurs „Routing and Switching Essentials“ der Cisco Networking Academy ab und erwarb am 4. Juni 2014 das Projektmanagement-Zertifikat „pm basic“ (Projekt Management Austria, OCG)."
       },
       "evidence": ["qualifications.all"]
     },
@@ -398,24 +398,25 @@
       "id": "stadler-rds",
       "sourceIds": ["stadler"],
       "answer": {
-        "en": "At Stadler RDS (Rail Data Services), Timo built an Angular frontend to manage the VPN certificates used for communication between trains and RDS. In a small team he also developed features, fixed bugs and maintained the system.",
-        "de": "Bei Stadler RDS (Rail Data Services) entwickelte Timo ein Angular-Frontend zur Verwaltung der VPN-Zertifikate für die Kommunikation zwischen Zügen und RDS. In einem kleinen Team setzte er ausserdem neue Funktionen um, behob Fehler und wartete das System."
+        "en": "At Stadler RDS (Rail Data Services), Timo built an Angular frontend to manage the VPN certificates used for communication between trains and RDS. In a small team he also developed features, fixed bugs and maintained the system, working with Java, JavaScript and Angular.",
+        "de": "Bei Stadler RDS (Rail Data Services) entwickelte Timo ein Angular-Frontend zur Verwaltung der VPN-Zertifikate für die Kommunikation zwischen Zügen und RDS. In einem kleinen Team setzte er ausserdem neue Funktionen um, behob Fehler und wartete das System, mit Java, JavaScript und Angular."
       },
-      "evidence": ["stadler-rds.highlights", "stadler-rds.summary"]
+      "evidence": ["stadler-rds.highlights", "stadler-rds.summary", "cv.pdf"]
     },
     {
       "id": "stadler-internships",
       "sourceIds": ["stadler-internships", "early-stadler"],
       "answer": {
-        "en": "Timo did two kinds of internships at Stadler Altenrhein. In technical summer internships in 2011 and 2013 he prepared technical specifications, reports and calculations and entered product data into databases. In several software engineering internships between 2015 and 2018 he built C# and SQL plug-ins for Outlook and MindManager that share project data and make assigned tasks accessible.",
-        "de": "Timo machte bei Stadler Altenrhein zwei Arten von Praktika. In technischen Sommerpraktika 2011 und 2013 erstellte er technische Spezifikationen, Berichte und Berechnungen und pflegte Produktdaten in Datenbanken ein. In mehreren Praktika in der Softwareentwicklung zwischen 2015 und 2018 entwickelte er C#- und SQL-Plug-ins für Outlook und MindManager, die Projektdaten teilen und zugewiesene Aufgaben zugänglich machen."
+        "en": "Timo did two kinds of internships at Stadler Altenrhein. In technical summer internships in August 2011 and August–September 2013 he prepared technical specifications, reports and calculations and entered product data into databases. In several software engineering internships between July 2015 and February 2018 he built C# and SQL plug-ins for Outlook and MindManager that share project data and make assigned tasks accessible.",
+        "de": "Timo machte bei Stadler Altenrhein zwei Arten von Praktika. In technischen Sommerpraktika im August 2011 und von August bis September 2013 erstellte er technische Spezifikationen, Berichte und Berechnungen und pflegte Produktdaten in Datenbanken ein. In mehreren Praktika in der Softwareentwicklung zwischen Juli 2015 und Februar 2018 entwickelte er C#- und SQL-Plug-ins für Outlook und MindManager, die Projektdaten teilen und zugewiesene Aufgaben zugänglich machen."
       },
       "evidence": [
         "early-stadler.summary",
         "early-stadler.periodLabel",
         "stadler-internships.highlights",
         "stadler-internships.from",
-        "stadler-internships.to"
+        "stadler-internships.to",
+        "cv.pdf"
       ]
     },
     {
@@ -431,46 +432,24 @@
       "id": "htl-dornbirn-class-website",
       "sourceIds": ["htl-dornbirn"],
       "answer": {
-        "en": "In his second year at HTL Dornbirn, Timo built a website for his class with file sharing, a Facebook-style feed, live chat and a separate mobile view. He sees it as an early precursor to his current homelab projects.",
-        "de": "Im zweiten Jahr an der HTL Dornbirn baute Timo eine Website für seine Klasse. Sie bot Dateifreigabe, einen Feed nach dem Vorbild von Facebook, Live-Chat und eine eigene Ansicht fürs Handy. Für Timo war die Website ein früher Vorläufer seiner heutigen Homelab-Projekte."
+        "en": "In his second year at HTL Dornbirn, which he attended from 2010 to 2015 and finished with the Matura, Timo built a website for his class with file sharing, a Facebook-style feed, live chat and a separate mobile view. He sees it as an early precursor to his current homelab projects.",
+        "de": "Im zweiten Jahr an der HTL Dornbirn, die er von 2010 bis 2015 besuchte und mit der Matura abschloss, baute Timo eine Website für seine Klasse. Sie bot Dateifreigabe, einen Feed nach dem Vorbild von Facebook, Live-Chat und eine eigene Ansicht fürs Handy. Für Timo war sie ein früher Vorläufer seiner heutigen Homelab-Projekte."
       },
-      "evidence": ["htl-dornbirn.summary"]
+      "evidence": ["htl-dornbirn.summary", "cv.pdf"]
     },
     {
-      "id": "skills-languages",
+      "id": "skills",
       "sourceIds": ["portfolio-about"],
       "answer": {
-        "en": "The programming languages on Timo’s skills list are Java, C#, TypeScript, JavaScript, Python and SQL, along with HTML and CSS. He uses Java daily at Abacus.",
-        "de": "Auf Timos Skill-Liste stehen die Programmiersprachen Java, C#, TypeScript, JavaScript, Python und SQL sowie HTML und CSS. Java nutzt er täglich bei Abacus."
+        "en": "Timo’s skills list names these programming languages: Java, C#, TypeScript, JavaScript, Python and SQL, plus HTML and CSS. Frameworks: Angular, React, Vue, Vaadin and Flask. Databases: MySQL, MS-SQL, Oracle, SQLite and MongoDB. Operations and tooling: Docker, Linux, Windows Server, nginx, Git, GitHub Actions, Grafana, networking, reverse proxies and TLS. He uses Java daily at Abacus.",
+        "de": "Auf Timos Skill-Liste stehen diese Programmiersprachen: Java, C#, TypeScript, JavaScript, Python und SQL, dazu HTML und CSS. Frameworks: Angular, React, Vue, Vaadin und Flask. Datenbanken: MySQL, MS-SQL, Oracle, SQLite und MongoDB. Betrieb und Tooling: Docker, Linux, Windows Server, nginx, Git, GitHub Actions, Grafana, Netzwerktechnik, Reverse Proxys und TLS. Java nutzt er täglich bei Abacus."
       },
-      "evidence": ["skills.Languages"]
-    },
-    {
-      "id": "skills-frameworks",
-      "sourceIds": ["portfolio-about"],
-      "answer": {
-        "en": "The frameworks on Timo’s skills list are Angular, React, Vue, Vaadin and Flask. He used React in Tutto and MySpeed.",
-        "de": "Auf Timos Skill-Liste stehen die Frameworks Angular, React, Vue, Vaadin und Flask. React hat er in Tutto und MySpeed eingesetzt."
-      },
-      "evidence": ["skills.Frameworks"]
-    },
-    {
-      "id": "skills-databases",
-      "sourceIds": ["portfolio-about"],
-      "answer": {
-        "en": "The databases on Timo’s skills list are MySQL, MS-SQL, Oracle, SQLite and MongoDB.",
-        "de": "Auf Timos Skill-Liste stehen die Datenbanken MySQL, MS-SQL, Oracle, SQLite und MongoDB."
-      },
-      "evidence": ["skills.Data"]
-    },
-    {
-      "id": "skills-operations",
-      "sourceIds": ["portfolio-about"],
-      "answer": {
-        "en": "For operations and tooling, Timo’s skills list names Docker, Linux, Windows Server, nginx, Git, GitHub Actions, Grafana, networking, reverse proxies and TLS.",
-        "de": "Für Betrieb und Tooling nennt Timos Skill-Liste Docker, Linux, Windows Server, nginx, Git, GitHub Actions, Grafana, Netzwerktechnik, Reverse Proxys und TLS."
-      },
-      "evidence": ["skills.Ops & tooling"]
+      "evidence": [
+        "skills.Languages",
+        "skills.Frameworks",
+        "skills.Data",
+        "skills.Ops & tooling"
+      ]
     },
     {
       "id": "projects-overview",
@@ -566,23 +545,16 @@
       "id": "myspeed-overview",
       "sourceIds": ["myspeed"],
       "answer": {
-        "en": "MySpeed measures internet connection speed and compares results over time. Timo did not start it from scratch: he forked gnmyt/MySpeed, added iperf3 alongside Ookla, LibreSpeed and Cloudflare, made test targets and settings individually configurable, and redesigned the overview and statistics pages.",
-        "de": "MySpeed misst die Internetgeschwindigkeit und vergleicht die Ergebnisse über die Zeit. Timo hat es nicht von Grund auf neu geschaffen: Er erweiterte einen Fork von gnmyt/MySpeed um iperf3 neben Ookla, LibreSpeed und Cloudflare, machte Testziele und Messparameter einzeln konfigurierbar und gestaltete Übersicht und Statistikseiten neu."
+        "en": "MySpeed measures internet connection speed and compares results over time. Timo did not start it from scratch: he forked gnmyt/MySpeed, added iperf3 alongside Ookla, LibreSpeed and Cloudflare, made test targets and settings individually configurable, and redesigned the overview and statistics pages. It is written in JavaScript, with a React frontend, an Express backend on Bun or Node.js, and SQLite or MySQL as the database.",
+        "de": "MySpeed misst die Internetgeschwindigkeit und vergleicht die Ergebnisse über die Zeit. Timo hat es nicht von Grund auf neu geschaffen: Er erweiterte einen Fork von gnmyt/MySpeed um iperf3 neben Ookla, LibreSpeed und Cloudflare, machte Testziele und Messparameter einzeln konfigurierbar und gestaltete Übersicht und Statistikseiten neu. Es ist in JavaScript geschrieben, mit React-Frontend, Express-Backend auf Bun oder Node.js und SQLite oder MySQL als Datenbank."
       },
       "evidence": [
         "myspeed.provenance",
         "myspeed.contribution",
-        "myspeed.problem"
+        "myspeed.problem",
+        "myspeed.tech",
+        "myspeed.decisions"
       ]
-    },
-    {
-      "id": "myspeed-stack",
-      "sourceIds": ["myspeed"],
-      "answer": {
-        "en": "MySpeed is written in JavaScript. It uses a React frontend and an Express backend on Bun or Node.js. SQLite is the default database, with MySQL also supported.",
-        "de": "MySpeed ist in JavaScript geschrieben. Es nutzt ein React-Frontend und ein Express-Backend auf Bun oder Node.js. Standardmässig kommt SQLite zum Einsatz, MySQL wird ebenfalls unterstützt."
-      },
-      "evidence": ["myspeed.tech", "myspeed.decisions"]
     },
     {
       "id": "myspeed-forecast-scope",
@@ -612,20 +584,11 @@
       "evidence": ["tutto.decisions", "tutto.outcome"]
     },
     {
-      "id": "tutto-kniffel-completed-fixture",
+      "id": "tutto-kniffel-example",
       "sourceIds": ["tutto-kniffel-tests"],
       "answer": {
-        "en": "In the pinned Classic test, dice 1–5 were kept, the last die just rolled a 6, the prior turn score was zero and another draw was disabled. Ask Otto recommends banking 2,000 points and shows no bust percentage because there is no next roll.",
-        "de": "Im referenzierten Test mit klassischen Regeln sind die Würfel 1–5 bereits behalten, der letzte Würfel zeigt gerade eine 6, der bisherige Zugpunktestand ist null und eine weitere Karte kann nicht gezogen werden. Ask Otto empfiehlt, 2’000 Punkte zu sichern. Da kein weiterer Wurf möglich ist, zeigt die Spielhilfe keine Wahrscheinlichkeit für einen Fehlwurf an."
-      },
-      "evidence": ["tutto.kniffel-test-cases"]
-    },
-    {
-      "id": "tutto-kniffel-completion-fixture",
-      "sourceIds": ["tutto-kniffel-tests"],
-      "answer": {
-        "en": "In the separate pinned test with dice 1–5 kept and the last die still to be rolled, the probability of completing Kniffel is 1 in 6 in both Classic and Modernized rules.",
-        "de": "Im separaten referenzierten Test sind die Würfel 1–5 bereits behalten und der letzte Wurf steht noch aus. In der klassischen und in der modernisierten Regelvariante beträgt die Wahrscheinlichkeit für einen vollständigen Kniffel 1 zu 6."
+        "en": "Two documented Tutto test cases show how Ask Otto handles a Kniffel. With dice 1–5 kept and the last die still to be rolled, the chance of completing it is 1 in 6, in both Classic and Modernized rules. Once the last die has rolled a 6 and no further card can be drawn, it recommends banking the 2,000 points and shows no bust percentage, because there is no next roll.",
+        "de": "Zwei dokumentierte Testfälle zeigen, wie Tuttos Spielhilfe Ask Otto mit einem Kniffel umgeht. Sind die Würfel 1–5 behalten und der letzte Wurf steht noch aus, liegt die Wahrscheinlichkeit für den vollständigen Kniffel bei 1 zu 6, in der klassischen und in der modernisierten Regelvariante. Zeigt der letzte Würfel eine 6 und kann keine weitere Karte gezogen werden, empfiehlt sie, die 2’000 Punkte zu sichern. Eine Wahrscheinlichkeit für einen Fehlwurf zeigt sie dann nicht an, weil kein Wurf mehr folgt."
       },
       "evidence": ["tutto.kniffel-test-cases"]
     },
@@ -713,7 +676,7 @@
       "id": "coilwatch-push-notifications",
       "sourceIds": ["coilwatch-notifications"],
       "answer": {
-        "en": "The tool Timo used to build Coilwatch initially refused to enable push notifications. Support traced the restriction to the builder for that export. Timo brought that answer back and got push enabled in the next app export. Coilwatch could then notify him when Hearthcoil needed a decision without him having to keep checking the dashboard.",
+        "en": "The tool Timo used to build Coilwatch initially refused to enable push notifications. Support confirmed that the app builder was blocking them. With that answer, Timo got push enabled in the next version he exported. Coilwatch could then notify him when Hearthcoil needed a decision without him having to keep checking the dashboard.",
         "de": "Das Werkzeug, mit dem Timo Coilwatch gebaut hat, liess Push-Nachrichten zunächst nicht zu. Der Support bestätigte, dass der App-Baukasten Push in diesem Fall blockierte. Mit dieser Auskunft liessen sich Push-Nachrichten im nächsten App-Export aktivieren. Danach konnte Coilwatch Timo benachrichtigen, wenn für Hearthcoil eine Entscheidung anstand."
       },
       "evidence": ["hearthcoil.coilwatch-notifications"]
@@ -762,6 +725,15 @@
         "carini.outcome",
         "carini.problem"
       ]
+    },
+    {
+      "id": "carini-results",
+      "sourceIds": ["carini"],
+      "answer": {
+        "en": "Carini put the SharePoint system for its quality-management documents into production. According to the thesis, the team met every project goal, added search help and date features, and finished about six weeks early with 75% of the planned budget.",
+        "de": "Carini nahm das SharePoint-System für seine Qualitätsmanagement-Dokumente produktiv in Betrieb. Laut Diplomarbeit erreichte das Team alle Projektziele, ergänzte Suchhilfe- und Datumsfunktionen und war rund sechs Wochen früher fertig, mit 75 Prozent des geplanten Budgets."
+      },
+      "evidence": ["carini.outcome", "carini.problem"]
     },
     {
       "id": "carini-billing-scope",
@@ -817,8 +789,8 @@
       "id": "homelab-workstations",
       "sourceIds": ["homelab"],
       "answer": {
-        "en": "Besides the server, Timo has a workstation with an Intel Core i7-13700K, 64 GB of memory and an NVIDIA GeForce RTX 5090, and a dev server with an AMD Ryzen 9 5950X, 128 GB of memory and an AMD Radeon RX 5700 XT.",
-        "de": "Neben dem Server hat Timo eine Workstation mit Intel Core i7-13700K, 64 GB Arbeitsspeicher und NVIDIA GeForce RTX 5090 sowie einen Dev-Server mit AMD Ryzen 9 5950X, 128 GB Arbeitsspeicher und AMD Radeon RX 5700 XT."
+        "en": "Besides the server, Timo has a workstation with an Intel Core i7-13700K, 64 GB of memory, an NVIDIA GeForce RTX 5090 and a 3 TB SSD, running Windows 11 Pro and CachyOS. His dev server has an AMD Ryzen 9 5950X, 128 GB of memory, an AMD Radeon RX 5700 XT, a 1.25 TB SSD and a 6 TB hard drive, and runs Windows 11 Pro. Both use 2.5 GbE networking.",
+        "de": "Neben dem Server hat Timo eine Workstation mit Intel Core i7-13700K, 64 GB Arbeitsspeicher, NVIDIA GeForce RTX 5090 und 3-TB-SSD, auf der Windows 11 Pro und CachyOS laufen. Sein Dev-Server hat einen AMD Ryzen 9 5950X, 128 GB Arbeitsspeicher, eine AMD Radeon RX 5700 XT, eine 1,25-TB-SSD und eine 6-TB-Festplatte und läuft mit Windows 11 Pro. Beide sind mit 2,5 GbE vernetzt."
       },
       "evidence": ["hardware.workstation", "hardware.dev-server"]
     },

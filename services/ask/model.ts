@@ -14,7 +14,7 @@ export const CONTEXT_TOKENS = 8192;
 const SAMPLING: Sampling = {
   temperature: 0,
   seed: 23,
-  maxTokens: 96,
+  maxTokens: 160,
   contextTokens: CONTEXT_TOKENS,
 };
 export const WARMUP_TIMEOUT_MS = 120_000;
