@@ -124,6 +124,19 @@ counts as not right.
 `--report file.json` saves every answer. `--part 1/2` and `--part 2/2` split a
 slow run over two processes.
 
+Results with the default Gemma 4 E4B model, measured without a graphics card:
+
+| Set                         | Right     | Wrong facts | Missed |
+| --------------------------- | --------- | ----------- | ------ |
+| `final` (one run, unseen)   | 218 / 240 | 20 (8%)     | 2      |
+| `visitor`                   | 56 / 58   | 1           | 0      |
+| `development`, `regression` | 191 / 208 | 15 (7%)     | 2      |
+
+So accuracy does **not** pass yet: too many answers show a wrong or incomplete
+fact. Speed on a graphics card is not measured. The last two rows were measured
+before the fact on AI use was reworded. `final` has now been read, so a new
+prompt needs new unseen questions for an independent check.
+
 ## Switch it on
 
 1. Start the model on its machine and run the evaluation there. Both the
