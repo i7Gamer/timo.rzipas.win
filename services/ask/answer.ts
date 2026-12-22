@@ -35,8 +35,8 @@ export type Answer = (
 const NONE = 'none';
 const MAX_ASKED_LENGTH = 80;
 
-const RULES = `Split the question into the separate things it asks, usually one, at most ${MAX_FACTS}. For each part give:
-- "asked": what exactly is asked, in a few words.
+const RULES = `List what the question asks. A question that asks one thing is one part; only a question that asks two or three different things has more. For each part give:
+- "asked": the detail asked for, in two to six words.
 - "fact": the id of the one fact that states it, or "${NONE}" when no fact states it.
 
 Rules:
