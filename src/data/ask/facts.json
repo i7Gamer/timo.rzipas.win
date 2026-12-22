@@ -1008,8 +1008,8 @@
       "id": "ai-other-projects",
       "sourceId": "portfolio-projects",
       "answer": {
-        "en": "Claude co-authored documented changes in four other projects: a scoring fix in Tutto, an image format restriction in SpotifyTracker, lower memory use in Timo’s MySpeed fork, and the home page and contact panel of this website. For the bachelor thesis, no AI use has been verified.",
-        "de": "Claude hat an dokumentierten Änderungen in vier weiteren Projekten mitgewirkt: an einer Punktekorrektur in Tutto, einer Einschränkung der Bildformate in SpotifyTracker, geringerem Speicherbedarf in Timos MySpeed-Fork sowie der Startseite und dem Kontaktbereich dieser Website. Bei der Bachelorarbeit ist kein KI-Einsatz belegt."
+        "en": "Claude co-authored documented changes to this website (the home page and contact panel) and to three other projects: a scoring fix in Tutto, an image format restriction in SpotifyTracker and lower memory use in Timo’s MySpeed fork. For the bachelor thesis, no AI use has been verified.",
+        "de": "Claude hat an dokumentierten Änderungen an dieser Website mitgewirkt (Startseite und Kontaktbereich) sowie an drei weiteren Projekten: an einer Punktekorrektur in Tutto, einer Einschränkung der Bildformate in SpotifyTracker und geringerem Speicherbedarf in Timos MySpeed-Fork. Bei der Bachelorarbeit ist kein KI-Einsatz belegt."
       },
       "evidence": ["projectAI.notes"]
     },

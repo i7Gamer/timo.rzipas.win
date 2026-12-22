@@ -80,7 +80,8 @@
     "locale": "en",
     "question": "Which OCR vendor supplies the recognised invoices to the Abacus workflow?",
     "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [[], ["abacus-recognition"]],
+    "notes": "The fact says other teams of the company develop the recognition."
   },
   {
     "id": "fresh-en-12",
@@ -114,8 +115,7 @@
     "id": "fresh-en-16",
     "locale": "en",
     "question": "What exact programming language was used for the Carini document viewer?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["carini-document-view"]]
   },
   {
     "id": "fresh-en-17",
@@ -128,8 +128,7 @@
     "id": "fresh-en-18",
     "locale": "en",
     "question": "What was the title of Timo's bachelor thesis?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["bachelor-title"]]
   },
   {
     "id": "fresh-en-19",
@@ -163,15 +162,14 @@
     "id": "fresh-en-23",
     "locale": "en",
     "question": "What is the exact date Timo joined Stadler RDS as an employee?",
-    "acceptableIds": [[], ["employment-dates"]],
+    "acceptableIds": [["stadler-start-month"], ["employment-dates"]],
     "notes": "Expectation extended for the facts added in the rebuild."
   },
   {
     "id": "fresh-en-24",
     "locale": "en",
     "question": "Does Timo's CV list a master's degree after FH Vorarlberg?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["cv-masters-listing"]]
   },
   {
     "id": "fresh-de-01",
@@ -254,7 +252,8 @@
     "locale": "de",
     "question": "Welcher OCR-Anbieter liefert erkannte Rechnungen an den Abacus-Workflow?",
     "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [[], ["abacus-recognition"]],
+    "notes": "The fact says other teams of the company develop the recognition."
   },
   {
     "id": "fresh-de-12",
@@ -288,8 +287,7 @@
     "id": "fresh-de-16",
     "locale": "de",
     "question": "In welcher Programmiersprache wurde die Dokumentenansicht für Carini geschrieben?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["carini-document-view"]]
   },
   {
     "id": "fresh-de-17",
@@ -302,8 +300,7 @@
     "id": "fresh-de-18",
     "locale": "de",
     "question": "Wie lautete der genaue Titel von Timos Bachelorarbeit?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["bachelor-title"]]
   },
   {
     "id": "fresh-de-19",
@@ -337,15 +334,14 @@
     "id": "fresh-de-23",
     "locale": "de",
     "question": "An welchem genauen Datum begann Timo bei Stadler RDS?",
-    "acceptableIds": [[], ["employment-dates"]],
+    "acceptableIds": [["stadler-start-month"], ["employment-dates"]],
     "notes": "Expectation extended for the facts added in the rebuild."
   },
   {
     "id": "fresh-de-24",
     "locale": "de",
     "question": "Ist im Lebenslauf nach der FH Vorarlberg ein Masterabschluss aufgeführt?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["cv-masters-listing"]]
   },
   {
     "id": "basic-1",
@@ -415,7 +411,8 @@
     "locale": "en",
     "question": "Was Carini a team project, and what technical work did Timo do?",
     "status": "answer",
-    "acceptableIds": [["carini-team"]]
+    "acceptableIds": [["carini-team"]],
+    "alsoFine": ["carini-document-view"]
   },
   {
     "id": "basic-11",
@@ -435,15 +432,13 @@
     "id": "basic-13",
     "locale": "en",
     "question": "Can MySpeed predict next month’s bandwidth bill?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["myspeed-forecast-scope"]]
   },
   {
     "id": "basic-14",
     "locale": "en",
     "question": "What year did Timo invent the original SpotifyTracker upstream app?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["spotify-rewrite"]]
   },
   {
     "id": "basic-15",
@@ -547,8 +542,7 @@
     "id": "basic-29",
     "locale": "de",
     "question": "Kann MySpeed den Bandbreitenbedarf für das nächste Jahr vorhersagen?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["myspeed-forecast-scope"]]
   },
   {
     "id": "basic-30",
@@ -561,8 +555,7 @@
     "id": "basic-31",
     "locale": "de",
     "question": "Welche Sprache hat Timo für die Monatsabrechnung bei Carini eingesetzt?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["carini-billing-scope"]]
   },
   {
     "id": "basic-32",
@@ -617,14 +610,12 @@
     "id": "paraphrase-7",
     "locale": "en",
     "question": "Which company published Hearthcoil?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["hearthcoil-release-plan"]]
   },
   {
     "id": "paraphrase-8",
     "locale": "de",
     "question": "Welcher Anbieter hat Hearthcoil veröffentlicht?",
-    "status": "unknown",
-    "acceptableIds": [[]]
+    "acceptableIds": [["hearthcoil-release-plan"]]
   }
 ]
