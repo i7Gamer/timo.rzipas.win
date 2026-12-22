@@ -172,7 +172,7 @@ function stubOllama(tags: Tag[]) {
           content: JSON.stringify({
             asked: 'x',
             facts: ['spotify-overview'],
-            answered: 'yes',
+            covered: 'all',
           }),
         },
         total_duration: 1_000_000,

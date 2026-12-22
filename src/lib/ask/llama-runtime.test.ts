@@ -447,7 +447,7 @@ describe('the gateway’s model on llama-server', () => {
     choices: [
       {
         message: {
-          content: JSON.stringify({ asked: 'x', facts, answered: 'yes' }),
+          content: JSON.stringify({ asked: 'x', facts, covered: 'all' }),
         },
         finish_reason,
       },
@@ -521,7 +521,7 @@ describe('the gateway’s model on llama-server', () => {
     expect(body.response_format.json_schema.schema.required).toEqual([
       'asked',
       'facts',
-      'answered',
+      'covered',
     ]);
     expect(onReply).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ promptMs: 400, generationMs: 100 }),

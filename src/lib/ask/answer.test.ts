@@ -80,20 +80,20 @@ describe('the prompt', () => {
 describe('the model’s reply', () => {
   const [first, second, third, fourth] = facts.map(({ id }) => id);
 
-  const reply = (facts: unknown, answered: unknown = 'yes') => ({
+  const reply = (facts: unknown, covered: unknown = 'all') => ({
     asked: 'x',
     facts,
-    answered,
+    covered,
   });
 
   it.each([
     [reply([first]), 'answer', [first]],
-    [reply([first, second], 'partly'), 'partial', [first, second]],
-    [reply([first], 'no'), 'related', [first]],
+    [reply([first, second], 'part'), 'partial', [first, second]],
+    [reply([first], 'nothing'), 'related', [first]],
     [reply([first, first]), 'answer', [first]],
     // No fact means no answer, whatever the label says.
     [reply([]), 'unknown', []],
-    [reply([], 'no'), 'unknown', []],
+    [reply([], 'nothing'), 'unknown', []],
   ])('reads %j', (value, status, chosen) => {
     expect(parseDecision(value)).toEqual({ status, facts: chosen });
   });
@@ -124,7 +124,7 @@ describe('createAnswer', () => {
     const chat = vi.fn(async () => ({
       asked: 'Flask',
       facts: ['spotify-overview'],
-      answered: 'yes',
+      covered: 'all',
     }));
     const answer = createAnswer(chat);
     expect(await answer('Which project used Flask?', 'en', [], signal)).toEqual(

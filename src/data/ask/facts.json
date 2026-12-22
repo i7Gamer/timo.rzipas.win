@@ -268,8 +268,8 @@
       "id": "about-timo",
       "sourceIds": ["portfolio-about", "portfolio-projects"],
       "answer": {
-        "en": "Timo is a software engineer based in Switzerland who builds software that automates workflows. At Abacus he works on document processing for accounting teams, and at Stadler RDS he built an interface for managing train VPN certificates. In his own projects he builds software he wants to use himself, such as listening statistics, network monitoring and games he can play with friends.",
-        "de": "Timo ist Softwareentwickler, lebt in der Schweiz und entwickelt Software, die Arbeitsabläufe automatisiert. Bei Abacus arbeitet er an der Belegverarbeitung für die Buchhaltung, bei Stadler RDS baute er eine Oberfläche zur Verwaltung von VPN-Zertifikaten für Züge. In eigenen Projekten entwickelt er Software, die er selbst nutzen möchte, etwa für Hörstatistiken, Netzwerküberwachung und Spiele mit Freunden."
+        "en": "Timo is a Software Engineer at Abacus, based in Switzerland, and builds software that automates workflows. At Abacus he works on document processing for accounting teams, and at Stadler RDS he built an interface for managing train VPN certificates. In his own projects he builds software he wants to use himself, such as listening statistics, network monitoring and games he can play with friends.",
+        "de": "Timo ist Software Engineer bei Abacus, lebt in der Schweiz und entwickelt Software, die Arbeitsabläufe automatisiert. Bei Abacus arbeitet er an der Belegverarbeitung für die Buchhaltung, bei Stadler RDS baute er eine Oberfläche zur Verwaltung von VPN-Zertifikaten für Züge. In eigenen Projekten entwickelt er Software, die er selbst nutzen möchte, etwa für Hörstatistiken, Netzwerküberwachung und Spiele mit Freunden."
       },
       "evidence": [
         "about.intro",
@@ -398,8 +398,8 @@
       "id": "stadler-rds",
       "sourceIds": ["stadler"],
       "answer": {
-        "en": "At Stadler RDS (Rail Data Services), Timo built an Angular frontend to manage the VPN certificates used for communication between trains and RDS. In a small team he also developed features, fixed bugs and maintained the system, working with Java, JavaScript and Angular.",
-        "de": "Bei Stadler RDS (Rail Data Services) entwickelte Timo ein Angular-Frontend zur Verwaltung der VPN-Zertifikate für die Kommunikation zwischen Zügen und RDS. In einem kleinen Team setzte er ausserdem neue Funktionen um, behob Fehler und wartete das System, mit Java, JavaScript und Angular."
+        "en": "As a Software Developer at Stadler RDS (Rail Data Services) from October 2018 to August 2019, Timo built an Angular frontend to manage the VPN certificates used for communication between trains and RDS. In a small team he also developed features, fixed bugs and maintained the system, working with Java, JavaScript and Angular.",
+        "de": "Als Softwareentwickler bei Stadler RDS (Rail Data Services) entwickelte Timo von Oktober 2018 bis August 2019 ein Angular-Frontend zur Verwaltung der VPN-Zertifikate für die Kommunikation zwischen Zügen und RDS. In einem kleinen Team setzte er ausserdem neue Funktionen um, behob Fehler und wartete das System, mit Java, JavaScript und Angular."
       },
       "evidence": ["stadler-rds.highlights", "stadler-rds.summary", "cv.pdf"]
     },

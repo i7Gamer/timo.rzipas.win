@@ -156,7 +156,7 @@
     "id": "fresh-en-23",
     "locale": "en",
     "question": "What is the exact date Timo joined Stadler RDS as an employee?",
-    "acceptableIds": [["employment"], ["timeline"]],
+    "acceptableIds": [["employment"], ["timeline"], ["stadler-rds"]],
     "notes": "Expectation extended for the facts added in the rebuild."
   },
   {
@@ -322,7 +322,7 @@
     "id": "fresh-de-23",
     "locale": "de",
     "question": "An welchem genauen Datum begann Timo bei Stadler RDS?",
-    "acceptableIds": [["employment"], ["timeline"]],
+    "acceptableIds": [["employment"], ["timeline"], ["stadler-rds"]],
     "notes": "Expectation extended for the facts added in the rebuild."
   },
   {

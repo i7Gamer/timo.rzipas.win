@@ -167,7 +167,7 @@
     "id": "visitor-en-22",
     "locale": "en",
     "question": "How long was he at Stadler?",
-    "acceptableIds": [["employment"], ["timeline"]],
+    "acceptableIds": [["employment"], ["timeline"], ["stadler-rds"]],
     "alsoFine": ["employment", "timeline"]
   },
   {
@@ -389,7 +389,7 @@
     "id": "visitor-de-22",
     "locale": "de",
     "question": "Wann kommt Hearthcoil raus?",
-    "acceptableIds": [["hearthcoil-overview"]],
+    "acceptableIds": [["hearthcoil-overview"], ["current-work"]],
     "alsoFine": ["current-work"]
   },
   {

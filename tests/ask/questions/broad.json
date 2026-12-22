@@ -484,7 +484,7 @@
     "locale": "en",
     "question": "What is Timo's published job title at Abacus?",
     "status": "answer",
-    "acceptableIds": [["employment"]],
+    "acceptableIds": [["employment"], ["about-timo"]],
     "notes": "The role-titles fact explicitly assigns Software Engineer to his Abacus role."
   },
   {
@@ -644,7 +644,7 @@
     "locale": "de",
     "question": "Welche Berufsbezeichnung ist für Timos Tätigkeit bei Stadler RDS angegeben?",
     "status": "answer",
-    "acceptableIds": [["employment"]],
+    "acceptableIds": [["employment"], ["stadler-rds"]],
     "notes": "The role-titles fact identifies his Stadler RDS role as Software Developer."
   },
   {
