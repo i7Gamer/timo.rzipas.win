@@ -46,6 +46,27 @@ export function applyTheme(root: ThemedRoot, theme: Theme): void {
   root.classList.toggle(DARK_CLASS, theme === DARK_THEME);
 }
 
+/** Back/Forward restores a live document without rerunning its bootstrap. */
+export function followSavedTheme(win: Window, show: (theme: Theme) => void) {
+  function refresh() {
+    let saved: string | null;
+    try {
+      saved = win.localStorage.getItem(THEME_STORAGE_KEY);
+    } catch {
+      // Keep this visit's working toggle when storage cannot be read.
+      return;
+    }
+    if (isTheme(saved)) show(saved);
+  }
+
+  win.addEventListener('pageshow', (event) => {
+    if (event.persisted) refresh();
+  });
+  win.addEventListener('storage', (event) => {
+    if (event.key === THEME_STORAGE_KEY) refresh();
+  });
+}
+
 /**
  * Source of the inline script that applies the stored theme before first
  * paint. A plain string, so BaseLayout can hash it for the page's CSP and

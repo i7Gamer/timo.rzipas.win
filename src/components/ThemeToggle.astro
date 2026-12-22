@@ -57,35 +57,36 @@ const pressed = DEFAULT_THEME === DARK_THEME;
     applyTheme,
     currentTheme,
     DARK_THEME,
+    followSavedTheme,
     nextTheme,
     THEME_COLORS,
     THEME_STORAGE_KEY,
+    type Theme,
   } from '../lib/theme';
 
   const root = document.documentElement;
+  const buttons = document.querySelectorAll('[data-theme-toggle]');
 
-  /** Keep the button's state in step with the theme actually on <html>. */
-  const syncPressed = (button: Element) => {
-    button.setAttribute(
-      'aria-pressed',
-      String(currentTheme(root) === DARK_THEME),
+  function showTheme(theme: Theme) {
+    applyTheme(root, theme);
+    buttons.forEach((button) =>
+      button.setAttribute('aria-pressed', String(theme === DARK_THEME)),
     );
-  };
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', THEME_COLORS[theme]);
+  }
 
-  document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
-    // The stored theme may differ from what the server rendered.
-    syncPressed(button);
+  showTheme(currentTheme(root));
+  followSavedTheme(window, showTheme);
+  buttons.forEach((button) => {
     button.addEventListener('click', () => {
       const next = nextTheme(currentTheme(root));
-      applyTheme(root, next);
-      syncPressed(button);
-      document
-        .querySelector('meta[name="theme-color"]')
-        ?.setAttribute('content', THEME_COLORS[next]);
+      showTheme(next);
       try {
         localStorage.setItem(THEME_STORAGE_KEY, next);
       } catch {
-        // storage unavailable (private mode) — the toggle still works for this visit
+        // Storage unavailable: the toggle still works for this visit.
       }
     });
   });

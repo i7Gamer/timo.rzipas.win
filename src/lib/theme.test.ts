@@ -8,10 +8,12 @@ import {
   DARK_CLASS,
   DARK_THEME,
   DEFAULT_THEME,
+  followSavedTheme,
   isTheme,
   LIGHT_THEME,
   nextTheme,
   THEME_COLORS,
+  THEME_STORAGE_KEY,
   themeBootstrapScript,
   type ThemedRoot,
 } from './theme';
@@ -123,6 +125,36 @@ describe('dark class', () => {
     // The inline bootstrap gets its names via define:vars.
     expect(layout).not.toMatch(/=== '(?:dark|light)'/);
     expect(layout).not.toMatch(/toggle\('dark'/);
+  });
+});
+
+describe('followSavedTheme', () => {
+  it('rereads the saved choice on history restore or a theme storage change', () => {
+    let saved: string | null = LIGHT_THEME;
+    const target = Object.assign(new EventTarget(), {
+      localStorage: { getItem: () => saved },
+    });
+    const shown: string[] = [];
+    followSavedTheme(target as unknown as Window, (theme) => shown.push(theme));
+    const emit = (type: string, fields: object) =>
+      target.dispatchEvent(Object.assign(new Event(type), fields));
+
+    emit('pageshow', { persisted: false });
+    emit('storage', { key: 'another-setting' });
+    expect(shown).toEqual([]);
+    emit('pageshow', { persisted: true });
+    saved = DARK_THEME;
+    emit('storage', { key: THEME_STORAGE_KEY, newValue: LIGHT_THEME });
+    expect(shown).toEqual([LIGHT_THEME, DARK_THEME]);
+
+    for (saved of [null, 'bogus']) emit('pageshow', { persisted: true });
+    Object.defineProperty(target, 'localStorage', {
+      get: () => {
+        throw new Error('storage disabled');
+      },
+    });
+    emit('pageshow', { persisted: true });
+    expect(shown).toEqual([LIGHT_THEME, DARK_THEME]);
   });
 });
 
