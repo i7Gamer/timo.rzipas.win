@@ -268,8 +268,8 @@
       "id": "about-timo",
       "sourceIds": ["portfolio-about"],
       "answer": {
-        "en": "Timo is a Software Engineer at Abacus, based in Switzerland, and builds software that automates workflows. At Abacus he works on document processing for accounting teams, and at Stadler RDS he built an interface for managing train VPN certificates.",
-        "de": "Timo ist Software Engineer bei Abacus, lebt in der Schweiz und entwickelt Software, die Arbeitsabläufe automatisiert. Bei Abacus arbeitet er an der Belegverarbeitung für die Buchhaltung, bei Stadler RDS baute er eine Oberfläche zur Verwaltung von VPN-Zertifikaten für Züge."
+        "en": "Timo is a Software Engineer at Abacus, based in Switzerland, and builds software that automates workflows. At Abacus he works on document processing for accounting teams. Before that he was a Software Developer at Stadler RDS.",
+        "de": "Timo ist Software Engineer bei Abacus, lebt in der Schweiz und entwickelt Software, die Arbeitsabläufe automatisiert. Bei Abacus arbeitet er an der Belegverarbeitung für die Buchhaltung. Davor war er Softwareentwickler bei Stadler RDS."
       },
       "evidence": [
         "about.intro",

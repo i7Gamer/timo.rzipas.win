@@ -1577,10 +1577,7 @@
     "locale": "de",
     "question": "Welche unterschiedlichen Datenaufgaben dokumentiert das Portfolio für Timos frühe technische Stadler-Praktika und für seine spätere RDS-Oberfläche?",
     "status": "answer",
-    "acceptableIds": [
-      ["stadler-internships", "stadler-rds"],
-      ["stadler-internships", "about-timo"]
-    ],
+    "acceptableIds": [["stadler-internships", "stadler-rds"]],
     "notes": "Produktdatenpflege gehört zu den frühen Praktika; zwei Fakten belegen die spätere VPN-Zertifikatsverwaltung."
   },
   {
