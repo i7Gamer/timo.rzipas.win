@@ -1,48 +1,36 @@
 ---
 import { t, type Locale } from '../i18n';
 import {
-  examples,
-  facts,
+  factById,
   isPortfolioPageHref,
   sourceLink,
+  topics,
 } from '../lib/ask/catalog';
 import { corpusVersion } from '../lib/ask/version';
 
 interface Props {
   locale: Locale;
-  mode?: string;
 }
 
-const { locale, mode = import.meta.env.ASK_WORK_MODE } = Astro.props;
-const localPets = import.meta.env.ASK_LOCAL_PETS ? 'true' : undefined;
+const { locale } = Astro.props;
+// Both languages: a question is answered in the language it is asked in.
 const messagesFor = (locale: Locale) => ({
   wait: t(locale, 'ask.wait'),
   offline: t(locale, 'ask.offline'),
+  limited: t(locale, 'ask.limited'),
   retry: t(locale, 'ask.retry'),
   partial: t(locale, 'ask.partial'),
-  evidence: t(locale, 'ask.evidence'),
-  topic: t(locale, 'ask.topic'),
-  related: t(locale, 'ask.related'),
-  seePage: t(locale, 'ask.seePage'),
-  missing: t(locale, 'ask.missing'),
-  missingSubject: t(locale, 'ask.missingSubject'),
-  spec: t(locale, 'ask.spec'),
   length: t(locale, 'ask.length'),
-  limited: t(locale, 'ask.limited'),
   speakerYou: t(locale, 'ask.speaker.you'),
   speakerAsk: t(locale, 'ask.speaker.ask'),
 });
-const starters = [
-  t(locale, 'ask.start.homelab'),
-  t(locale, 'ask.start.spotify'),
-  t(locale, 'ask.start.ai'),
-];
+const messages = { en: messagesFor('en'), de: messagesFor('de') };
 ---
 
 <section
   class="panel relative overflow-hidden shadow-sm"
   aria-labelledby="ask-work-title"
-  data-ask-exclude
+  data-ask-panel
 >
   <div class="ask-window-tools" data-ask-window-tools hidden>
     <button
@@ -94,13 +82,8 @@ const starters = [
   <details
     class="ask-details"
     data-ask-work
-    data-mode={mode}
-    data-ask-local-pets={localPets}
     data-version={corpusVersion}
-    data-messages={JSON.stringify(messagesFor(locale))}
-    data-ask-other-messages={JSON.stringify(
-      messagesFor(locale === 'en' ? 'de' : 'en'),
-    )}
+    data-messages={JSON.stringify(messages)}
   >
     <summary class="ask-summary text-muted flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 font-mono text-xs">
       <span id="ask-work-title" class="min-w-0 break-words">
@@ -149,24 +132,16 @@ const starters = [
           {t(locale, 'ask.limitNote')}
         </p>
         <p id="ask-work-privacy" class="text-muted mt-1 text-xs">
-          {mode === 'local'
-            ? t(locale, 'ask.privacy.local')
-            : t(locale, 'ask.privacy.index')}
+          {t(locale, 'ask.privacy')}
         </p>
-        <div
-          class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1"
-          data-ask-controls
+        <button
+          type="button"
+          data-ask-reset
           hidden
+          class="link-accent mt-2 ml-auto block rounded px-2 py-1 text-xs"
         >
-          <p class="text-muted text-xs" data-ask-topic hidden></p>
-          <button
-            type="button"
-            data-ask-reset
-            class="link-accent ml-auto rounded px-2 py-1 text-xs"
-          >
-            {t(locale, 'ask.newChat')}
-          </button>
-        </div>
+          {t(locale, 'ask.newChat')}
+        </button>
         <p
           class="text-muted mt-2 text-sm empty:hidden"
           id="ask-work-error"
@@ -175,46 +150,44 @@ const starters = [
         ></p>
       </form>
       <div class="flex flex-wrap gap-2 empty:hidden" data-ask-actions></div>
-      <div class="flex flex-wrap gap-2" data-ask-starters hidden>
-        {starters.map((question) => (
-          <button
-            type="button"
-            class="btn-muted text-sm"
-            data-ask-prompt={question}
-          >
-            {question}
-          </button>
-        ))}
-      </div>
       <div data-ask-static-examples>
         <h2 class="text-muted font-mono text-sm">
           {t(locale, 'ask.examples')}
         </h2>
         <ul class="mt-2 space-y-2">
-          {examples.map(({ factId, question }) => {
-            const fact = facts.find(({ id }) => id === factId);
-            if (!fact) throw new Error('Unknown example fact ' + factId);
-            const source = sourceLink(fact.sourceId, locale);
-            return (
-              <li>
-                <details class="border-line rounded-md border px-3 py-2 text-sm">
-                  <summary class="text-ink cursor-pointer">
-                    {question[locale]}
-                  </summary>
-                  <p class="text-muted mt-2">{fact.answer[locale]}</p>
-                  {isPortfolioPageHref(source.href) ? (
-                    <a class="link-accent mt-1 inline-block" href={source.href}>
-                      {source.label}
-                    </a>
-                  ) : (
-                    <span class="text-muted mt-1 block text-xs">
-                      {source.label}
-                    </span>
-                  )}
-                </details>
-              </li>
-            );
-          })}
+          {topics.map(({ question, factIds }) => (
+            <li>
+              <details class="border-line rounded-md border px-3 py-2 text-sm">
+                <summary class="text-ink cursor-pointer">
+                  {question[locale]}
+                </summary>
+                {factIds.map((id, index) => {
+                  const { answer, sourceId } = factById(id)!;
+                  const citedBelow = factIds
+                    .slice(index + 1)
+                    .some((later) => factById(later)!.sourceId === sourceId);
+                  const source = sourceLink(sourceId, locale);
+                  return (
+                    <>
+                      <p class="text-muted mt-2">{answer[locale]}</p>
+                      {citedBelow ? null : isPortfolioPageHref(source.href) ? (
+                        <a
+                          class="link-accent mt-1 inline-block"
+                          href={source.href}
+                        >
+                          {source.label}
+                        </a>
+                      ) : (
+                        <span class="text-muted mt-1 block text-xs">
+                          {source.label}
+                        </span>
+                      )}
+                    </>
+                  );
+                })}
+              </details>
+            </li>
+          ))}
         </ul>
       </div>
     </div>
@@ -237,6 +210,10 @@ const starters = [
   }
 
   .ask-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  [data-ask-reset][hidden] {
     display: none;
   }
 
@@ -268,7 +245,6 @@ const starters = [
   /* Reflow: at doubled text a single long word (a project name, a file name)
      is wider than a phone. Everything the panel renders may shrink to the
      panel and break inside a word instead of being clipped or scrolled. */
-  [data-ask-starters] > button,
   [data-ask-actions] > :global(*),
   [data-ask-result] :global(a),
   [data-ask-result] :global(button) {

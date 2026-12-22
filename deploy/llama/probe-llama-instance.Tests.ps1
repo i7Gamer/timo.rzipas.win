@@ -1,4 +1,4 @@
-# Pester 5 tests for the instance probe: what it prints for the evaluator's
+# Pester 5 tests for the instance probe: what it prints about the
 # --instance-probe-command, and when it refuses. Run: Invoke-Pester deploy/llama
 BeforeAll {
   . (Join-Path $PSScriptRoot 'llama-server-lib.ps1')

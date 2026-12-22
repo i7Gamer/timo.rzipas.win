@@ -225,7 +225,7 @@ function Get-RecordMismatch {
   }
 }
 
-# What the evaluator's --instance-probe-command prints: the launch record of the
+# What probe-llama-instance.ps1 prints: the launch record of the
 # process that owns the port, only when the record is that process's own.
 function Get-InstanceReport {
   param($Listener, $Record, [int]$Port)

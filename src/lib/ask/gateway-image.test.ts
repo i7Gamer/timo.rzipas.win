@@ -76,7 +76,7 @@ describe('Ask gateway image', () => {
 
   it('finds the gateway’s known dependencies', () => {
     const modules = runtimeModules(ENTRY);
-    expect(modules).toContain('services/ask/selection.ts');
+    expect(modules).toContain('services/ask/answer.ts');
     expect(modules).toContain('src/data/ask/facts.json');
     // The llama-server runtime and its shared URL parser.
     expect(modules).toContain('services/ask/llama.ts');

@@ -1,15 +1,11 @@
+import { copyFile } from 'node:fs/promises';
 import { defineConfig } from 'astro/config';
 import type { AstroIntegration } from 'astro';
 import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import locales from './src/i18n/locales.json';
-import {
-  graniteLocal,
-  localPorts,
-  LOOPBACK,
-} from './services/ask/local-profile';
-import { writeSiteContent } from './scripts/ask-content';
-import type { Locale } from './src/i18n';
+import { localPorts, LOOPBACK } from './services/ask/local-profile';
+import { PET_SOURCE_PATH } from './src/lib/ask/catalog';
 
 const DEFAULT_LOCALE = locales[0];
 // One `astro build` per locale (see scripts/build.mjs); nginx picks the tree at request time.
@@ -21,22 +17,19 @@ if (!locales.includes(locale)) {
 }
 
 const askMode = process.env.ASK_WORK ?? 'off';
-if (!['off', 'index', 'local'].includes(askMode)) {
-  throw new Error('ASK_WORK must be off, index, or local');
+if (!['off', 'local'].includes(askMode)) {
+  throw new Error('ASK_WORK must be off or local');
 }
 const askPreview = {
   host: LOOPBACK,
   port: locale === 'de' ? localPorts.de : localPorts.en,
   strictPort: true,
-  proxy:
-    askMode === 'local'
-      ? {
-          [graniteLocal ? '^/api/ask(?:-local-pets)?$' : '^/api/ask$']: {
-            target: `http://${LOOPBACK}:${localPorts.gateway}`,
-            changeOrigin: false,
-          },
-        }
-      : undefined,
+  proxy: {
+    '^/api/ask$': {
+      target: `http://${LOOPBACK}:${localPorts.gateway}`,
+      changeOrigin: false,
+    },
+  },
 };
 
 export default defineConfig({
@@ -49,10 +42,14 @@ export default defineConfig({
       ? []
       : [
           {
-            name: 'ask-site-content',
+            // The chat cites this text for the cats, which no page describes.
+            name: 'ask-pet-source',
             hooks: {
               'astro:build:done': ({ dir }) =>
-                writeSiteContent(dir, locale as Locale),
+                copyFile(
+                  new URL('./src/data/ask/pets.txt', import.meta.url),
+                  new URL(PET_SOURCE_PATH.slice(1), dir),
+                ),
             },
           } satisfies AstroIntegration,
         ]),
@@ -95,9 +92,6 @@ export default defineConfig({
     define: {
       'import.meta.env.SITE_LOCALE': JSON.stringify(locale),
       'import.meta.env.ASK_WORK_MODE': JSON.stringify(askMode),
-      'import.meta.env.ASK_LOCAL_PETS': JSON.stringify(
-        askMode === 'local' && graniteLocal,
-      ),
     },
   },
 });

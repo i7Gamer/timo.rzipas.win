@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { request, type Server } from 'node:http';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGateway } from '../../../services/ask/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import { REQUESTS_PER_CLIENT_PER_MINUTE } from '../../../services/ask/server';
+import { send, startGateway, stopGateways } from './gateway-client';
 
 /**
  * Visitor identity behind the outer TLS proxy. nginx cannot run in this suite,
@@ -19,8 +19,6 @@ const OUTER_PROXY = '192.0.2.10';
 const VISITOR_A = '203.0.113.1';
 const VISITOR_B = '203.0.113.2';
 const ATTACKER = '198.51.100.9';
-const ORIGIN = 'http://127.0.0.1:4511';
-const PER_CLIENT_PER_MINUTE = 4;
 const OK = 200;
 const TOO_MANY = 429;
 
@@ -76,62 +74,21 @@ describe('realIp model', () => {
   });
 });
 
-let gateway: Server | undefined;
-afterEach(async () => {
-  if (gateway)
-    await new Promise<void>((resolve) => gateway!.close(() => resolve()));
-  gateway = undefined;
-});
-
-async function openGateway() {
-  const select = vi.fn(async () => ({
-    status: 'answer' as const,
-    slots: [1],
-  }));
-  gateway = createGateway({ select, trustProxy: true });
-  await new Promise<void>((resolve) =>
-    gateway!.listen(0, '127.0.0.1', resolve),
-  );
-  const address = gateway.address();
-  if (!address || typeof address === 'string') throw new Error('no address');
-  return address.port;
-}
+afterEach(stopGateways);
+const openGateway = () => startGateway({ trustProxy: true });
 
 /** One question as nginx forwards it: X-Forwarded-For is the real_ip address. */
-function ask(port: number, peer: string, forwarded: string | undefined) {
-  return new Promise<number>((resolve, reject) => {
-    request(
-      {
-        host: '127.0.0.1',
-        port,
-        path: '/api/ask',
-        method: 'POST',
-        headers: {
-          Host: '127.0.0.1:4511',
-          Origin: ORIGIN,
-          'Content-Type': 'application/json',
-          'X-Forwarded-For': realIp(peer, forwarded),
-        },
-      },
-      (response) => {
-        response.resume();
-        response.on('end', () => resolve(response.statusCode ?? 0));
-      },
-    )
-      .on('error', reject)
-      .end(
-        JSON.stringify({
-          question: 'Where did Timo use Python and Flask?',
-          locale: 'en',
-        }),
-      );
+async function ask(port: number, peer: string, forwarded: string | undefined) {
+  const { status } = await send(port, {
+    headers: { 'X-Forwarded-For': realIp(peer, forwarded) },
   });
+  return status;
 }
 
 describe('quota buckets behind the outer proxy', () => {
   it('gives two visitors separate buckets', async () => {
     const port = await openGateway();
-    for (let sent = 0; sent < PER_CLIENT_PER_MINUTE; sent++)
+    for (let sent = 0; sent < REQUESTS_PER_CLIENT_PER_MINUTE; sent++)
       expect(await ask(port, OUTER_PROXY, VISITOR_A)).toBe(OK);
     expect(await ask(port, OUTER_PROXY, VISITOR_A)).toBe(TOO_MANY);
     expect(await ask(port, OUTER_PROXY, VISITOR_B)).toBe(OK);
@@ -140,7 +97,7 @@ describe('quota buckets behind the outer proxy', () => {
   it('lets a header from an untrusted source choose no bucket', async () => {
     const port = await openGateway();
     // The attacker reaches nginx directly and claims a fresh visitor each time.
-    for (let sent = 0; sent < PER_CLIENT_PER_MINUTE; sent++)
+    for (let sent = 0; sent < REQUESTS_PER_CLIENT_PER_MINUTE; sent++)
       expect(await ask(port, ATTACKER, `203.0.113.${100 + sent}`)).toBe(OK);
     expect(await ask(port, ATTACKER, '203.0.113.200')).toBe(TOO_MANY);
     // Real visitors behind the proxy are unaffected.
@@ -149,7 +106,7 @@ describe('quota buckets behind the outer proxy', () => {
 
   it('lets a forged prefix through the proxy choose no bucket', async () => {
     const port = await openGateway();
-    for (let sent = 0; sent < PER_CLIENT_PER_MINUTE; sent++)
+    for (let sent = 0; sent < REQUESTS_PER_CLIENT_PER_MINUTE; sent++)
       expect(
         await ask(port, OUTER_PROXY, `203.0.113.${100 + sent}, ${VISITOR_A}`),
       ).toBe(OK);

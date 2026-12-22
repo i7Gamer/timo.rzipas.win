@@ -5,14 +5,14 @@
 // viewport and every ancestor that clips it, and keyboard focus must reach both
 // CV links. Each navigation first proves it loaded the real, localized Ask
 // page, so a 404 or the other language fails instead of passing on a page with
-// nothing to overflow. Runs against the dist/ask-index build trees, the locale
+// nothing to overflow. Runs against the dist/ask-local build trees, the locale
 // chosen by cookie as nginx does, when one of these is set:
 //
-//   ASK_RACE_DIST  dist/ask-index; the test serves it itself (CI job)
+//   ASK_RACE_DIST  dist/ask-local; the test serves it itself (CI job)
 //   ASK_RACE_URL   an already running locale-negotiating server
 //
-//   ASK_WORK=index pnpm build
-//   ASK_RACE_DIST=dist/ask-index pnpm vitest run reflow-chromium
+//   ASK_WORK=local pnpm build
+//   ASK_RACE_DIST=dist/ask-local pnpm vitest run reflow-chromium
 //
 // ASK_CHROMIUM_PATH selects an installed browser.
 import {
@@ -108,7 +108,7 @@ function measure(
       return `<${element.tagName.toLowerCase()}>${label.slice(0, labelChars)}`;
     };
     const viewport = document.documentElement.clientWidth;
-    const root = document.querySelector('section[data-ask-exclude]')!;
+    const root = document.querySelector('section[data-ask-panel]')!;
     const parts = [root, ...root.querySelectorAll('*')].filter(
       (element) =>
         !(element instanceof SVGElement) &&
@@ -202,7 +202,7 @@ describe.skipIf(!enabled).each(LOCALES)(
   (locale) => {
     describe.each(VIEWPORT_WIDTHS)('%i px wide', (width) => {
       it.each(TEXT_SCALES)(
-        'fits with text at %ix: panel, starters, CV links',
+        'fits with text at %ix: panel, topics, CV links',
         async (scale) => {
           const { context, page } = await openContext(locale, width, scale);
           try {
@@ -222,14 +222,14 @@ describe.skipIf(!enabled).each(LOCALES)(
             await panel.locator('summary.ask-summary').first().click();
             const input = panel.locator('textarea');
             await input.waitFor({ state: 'visible', timeout: SETTLE_MS });
-            // The starter prompts are on screen before the first question.
-            const starterProblems = reflowProblems({
+            // The topic buttons are on screen before the first question.
+            const topicProblems = reflowProblems({
               viewportWidth: width,
               ...(await measure(page)),
               cvLinks: CV_FILE_COUNT,
               cvLinksFocused: CV_FILE_COUNT,
             });
-            expect(starterProblems, 'starters').toEqual([]);
+            expect(topicProblems, 'topics').toEqual([]);
             await input.fill(CV_QUESTION[locale]);
             await input.press('Enter');
             const downloads = panel.locator('[data-ask-result] a[download]');

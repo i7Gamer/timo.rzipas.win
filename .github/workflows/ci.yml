@@ -79,15 +79,11 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: docker compose -p ask-ci -f deploy/docker-compose.ask.yml up --build -d
-      - run: node services/ask/smoke.ts http://127.0.0.1:18093 --startup
+      - run: node services/ask/smoke.ts http://127.0.0.1:18093 --no-model
       - run: docker compose -p ask-ci -f deploy/docker-compose.ask.yml stop ask
       - run: node services/ask/smoke.ts http://127.0.0.1:18093 --gateway-offline
-      # The real browser chat renders a reviewed excerpt and citation in both
-      # languages while the gateway is stopped.
-      - run: pnpm vitest run src/lib/ask/packaged-outage.test.ts
-        env:
-          ASK_SMOKE_URL: http://127.0.0.1:18093
-      # The same turns in real Chromium through nginx.
+      # In real Chromium through nginx: with the gateway stopped, the topics
+      # still answer in both languages.
       - run: pnpm exec playwright-core install --with-deps chromium
       - run: pnpm vitest run src/lib/ask/packaged-chromium.test.ts
         env:
@@ -97,9 +93,8 @@ jobs:
       - if: always()
         run: docker compose -p ask-ci -f deploy/docker-compose.ask.yml down
 
-  # The Ask chunk race in real Chromium, against the real EN and DE build
-  # trees of an Ask index build, served with the locale picked by cookie as
-  # nginx does. Checks document language, localized text, download URLs, the
+  # The chat in real Chromium, against the real EN and DE build trees of an
+  # Ask build, served with the locale picked by cookie as nginx does. Checks document language, localized text, download URLs, the
   # chunk request, focus and Tab behaviour, in normal and reduced motion.
   browser-gate:
     runs-on: ubuntu-latest
@@ -112,11 +107,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
         env:
-          ASK_WORK: index
+          ASK_WORK: local
       - run: pnpm exec playwright-core install --with-deps chromium
-      - run: pnpm vitest run src/lib/ask/chunk-race-chromium.test.ts src/lib/ask/reflow-chromium.test.ts
+      - run: pnpm vitest run src/lib/ask/chat-chromium.test.ts src/lib/ask/reflow-chromium.test.ts
         env:
-          ASK_RACE_DIST: dist/ask-index
+          ASK_RACE_DIST: dist/ask-local
 
   docker:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

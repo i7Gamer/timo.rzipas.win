@@ -1,6 +1,5 @@
 // Real-Chromium packaged smokes. Each block runs only when its URL is set, so
-// the normal `pnpm test` skips them. The Happy DOM test in
-// packaged-outage.test.ts stays; this adds the same turns in a real browser.
+// the normal `pnpm test` skips them.
 //
 //   ASK_SMOKE_URL  the Ask stack with the gateway stopped (ask-smoke job)
 //   ASK_OFF_URL    the normal image, where Ask is off (smoke job)
@@ -9,6 +8,8 @@
 // Chromium (`pnpm exec playwright-core install chromium`).
 import { chromium, type Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { t } from '../../i18n';
+import { factById, topics } from './catalog';
 
 const askUrl = process.env.ASK_SMOKE_URL;
 const offUrl = process.env.ASK_OFF_URL;
@@ -17,13 +18,12 @@ const NOT_FOUND = 404;
 const TURN_TIMEOUT_MS = 15_000;
 const DISCLOSURE_TIMEOUT_MS = 5_000;
 const TEST_TIMEOUT_MS = 45_000;
-const CITED_PAGE = '/homelab/';
 const LOCALES = ['en', 'de'] as const;
-const TURNS = [
-  { locale: 'en', question: 'What is the dev server?' },
-  { locale: 'de', question: 'Was ist der Dev-Server?' },
-] as const;
-const OFF_ROUTES = ['/api/ask', '/ask-content-en.json', '/ask-facts.json'];
+const QUESTION = {
+  en: 'Which project used Flask?',
+  de: 'Welches Projekt nutzt Flask?',
+};
+const OFF_ROUTES = ['/api/ask', '/api/ask/health', '/ask-pets.txt'];
 
 let browser: Browser;
 beforeAll(async () => {
@@ -43,9 +43,9 @@ async function openPage(origin: string, locale: string) {
 }
 
 describe.skipIf(!askUrl)('Chromium with the Ask gateway stopped', () => {
-  it.each(TURNS)(
-    '$locale renders a reviewed excerpt and citation',
-    async ({ locale, question }) => {
+  it.each(LOCALES)(
+    '%s says so and still answers the topics',
+    async (locale) => {
       const origin = new URL(askUrl!).origin;
       const { context, page } = await openPage(origin, locale);
       try {
@@ -63,17 +63,21 @@ describe.skipIf(!askUrl)('Chromium with the Ask gateway stopped', () => {
         await expect
           .poll(() => input.isVisible(), { timeout: DISCLOSURE_TIMEOUT_MS })
           .toBe(true);
-        await input.fill(question);
+        await input.fill(QUESTION[locale]);
         await input.press('Enter');
-        const citation = panel.locator(
-          `[data-ask-result] a[href^="${CITED_PAGE}"]`,
-        );
-        await citation.first().waitFor({ timeout: TURN_TIMEOUT_MS });
+        const reply = panel.locator('[data-ask-reply]').last();
+        await expect
+          .poll(() => reply.innerText(), { timeout: TURN_TIMEOUT_MS })
+          .toBe(t(locale, 'ask.offline'));
         expect(statuses).toEqual([GATEWAY_STOPPED]);
-        const text = (
-          await panel.locator('[data-ask-result]').innerText()
-        ).trim();
-        expect(text).not.toBe('');
+        const [topic] = topics;
+        await panel
+          .getByRole('button', { name: topic.question[locale] })
+          .click();
+        await expect
+          .poll(() => reply.innerText())
+          .toContain(factById(topic.factIds[0])!.answer[locale]);
+        expect(statuses).toHaveLength(1);
       } finally {
         await context.close();
       }

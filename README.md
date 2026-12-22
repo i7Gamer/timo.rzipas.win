@@ -54,10 +54,8 @@ bash deploy/smoke-test.sh http://127.0.0.1:18093 smoke
 
 ### Local portfolio chat
 
-Ask is off in ordinary builds. The [Ask README](services/ask/README.md) covers
-opt-in builds and the Docker smoke tests. In Ask-enabled chats, selected prior
-turns may be sent to the local gateway for context. Local-only turns stay in
-the browser tab.
+The chat is off in ordinary builds. The [Ask README](services/ask/README.md)
+explains how it works, how to check its answers and how to switch it on.
 
 ### Adding a language
 

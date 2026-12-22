@@ -1,8 +1,5 @@
-// What the gateway reports about itself, for the release checklist: which
-// build, which corpus and which model. Public by design, so it never carries a
-// secret or credential. The ranker's address is an internal origin (a service
-// name or the loopback port), given so a release run can confirm it scored
-// through the same ranker.
+// What the gateway reports about itself: which build, which facts and which
+// model. Public by design, so it never carries a secret, URL or host.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { corpusVersion } from '../../src/lib/ask/version.ts';
 
@@ -25,21 +22,11 @@ export function gitShaFromEnv(env: Record<string, string | undefined>) {
     : UNKNOWN_SHA;
 }
 
-/** Which deployment shape the gateway runs in. */
-export type GatewayProfile = 'native' | 'container';
-/** The ranker the gateway actually uses: a service, the loopback worker, or none. */
-export type RankerState = 'service' | 'loopback' | 'none';
-
 export function healthBody(identity: {
   gitSha: string;
   modelRuntime: string;
-  modelAlias: string;
-  /** The selector deadline in force, in ms. */
-  selectorTimeoutMs: number;
-  profile: GatewayProfile;
-  ranker: RankerState;
-  /** Where that ranker is reached; "none" without one. */
-  rankerAddress: string;
+  /** The llama-server alias or the Ollama model name. */
+  model: string;
 }) {
   return { ...identity, corpusVersion };
 }

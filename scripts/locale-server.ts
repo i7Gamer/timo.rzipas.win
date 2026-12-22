@@ -2,7 +2,7 @@
 // choosing the tree from the `lang` cookie the way nginx does in production.
 // Used by the browser CI gate; not part of the image.
 //
-//   node scripts/locale-server.ts dist/ask-index 4391
+//   node scripts/locale-server.ts dist/ask-local 4391
 import { readFile, stat } from 'node:fs/promises';
 import {
   createServer,
@@ -106,7 +106,7 @@ export function startLocaleServer(root: string, port = 0) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [root = 'dist/ask-index', port = '0'] = process.argv.slice(2);
+  const [root = 'dist/ask-local', port = '0'] = process.argv.slice(2);
   const { origin } = await startLocaleServer(root, Number(port));
   console.log(`locale server ${origin} (${root})`);
 }

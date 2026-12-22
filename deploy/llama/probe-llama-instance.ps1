@@ -1,5 +1,4 @@
-# Prints which llama-server instance owns the port, for the evaluator's
-# --instance-probe-command: the launch record (launch-record.json, written by
+# Prints which llama-server instance owns the port: the launch record (launch-record.json, written by
 # start-llama-server.ps1) as one JSON line, but only when its PID and start time
 # are those of the live listener. Otherwise it prints nothing on stdout, says why
 # on stderr and exits 1, so a stale or foreign record is never reported as evidence.

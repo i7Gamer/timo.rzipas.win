@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { parseBaseUrl } from './base-url.ts';
+import type { ModelReply, Sampling } from './model-reply.ts';
 
-/** Runtimes that can serve the selector. */
+/** Runtimes that can serve the model. */
 export const MODEL_RUNTIMES = ['ollama', 'llama-server'] as const;
 export type ModelRuntime = (typeof MODEL_RUNTIMES)[number];
 export const DEFAULT_RUNTIME: ModelRuntime = 'llama-server';
@@ -98,15 +99,7 @@ export function loadLlamaConfig(
   return { url, alias, headers: () => ({ Authorization: authorization }) };
 }
 
-/** Per-request sampling, shared with the Ollama path. */
-export interface LlamaSampling {
-  temperature: number;
-  seed: number;
-  maxTokens: number;
-}
-
-const SCHEMA_NAME = 'selection';
-const NS_PER_MS = 1_000_000;
+const SCHEMA_NAME = 'answer';
 
 /**
  * The gateway's chat request as llama-server's /v1/chat/completions body.
@@ -117,7 +110,7 @@ export function buildLlamaRequest(
   alias: string,
   messages: readonly { role: string; content: string }[],
   format: object,
-  { temperature, seed, maxTokens }: LlamaSampling,
+  { temperature, seed, maxTokens }: Omit<Sampling, 'contextTokens'>,
 ) {
   return {
     model: alias,
@@ -141,7 +134,6 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     : undefined;
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? value : 0;
-const toNs = (ms: number) => Math.round(ms * NS_PER_MS);
 
 /** Message fields llama-server fills with a model's reasoning text. */
 const REASONING_FIELDS = ['reasoning_content', 'reasoning'] as const;
@@ -151,8 +143,8 @@ const hasReasoning = (message: Record<string, unknown>) =>
     return typeof text === 'string' && text.trim() !== '';
   });
 
-/** Rewrites a llama-server completion in the shape of an Ollama chat reply. */
-export function llamaToOllamaResponse(reply: unknown) {
+/** Checks a llama-server completion and reads its text and timings. */
+export function parseLlamaReply(reply: unknown): ModelReply {
   const top = record(reply);
   const choice = record(
     Array.isArray(top?.choices) ? (top.choices as unknown[])[0] : undefined,
@@ -170,19 +162,13 @@ export function llamaToOllamaResponse(reply: unknown) {
   if (hasReasoning(message)) throw new Error('Local model returned reasoning');
   const usage = record(top.usage);
   const timings = record(top.timings);
-  const promptMs = count(timings?.prompt_ms);
-  const generationMs = count(timings?.predicted_ms);
   return {
-    done: true,
-    done_reason: choice.finish_reason,
-    message: { role: 'assistant', content: message.content },
-    total_duration: toNs(promptMs + generationMs),
-    // llama-server keeps the model loaded.
-    load_duration: 0,
-    prompt_eval_duration: toNs(promptMs),
-    eval_duration: toNs(generationMs),
-    prompt_eval_count: count(usage?.prompt_tokens),
-    eval_count: count(usage?.completion_tokens),
+    content: message.content,
+    finishReason: choice.finish_reason,
+    promptMs: Math.round(count(timings?.prompt_ms)),
+    generationMs: Math.round(count(timings?.predicted_ms)),
+    promptTokens: count(timings?.prompt_n ?? usage?.prompt_tokens),
+    outputTokens: count(usage?.completion_tokens),
   };
 }
 
@@ -205,14 +191,14 @@ export async function checkLlamaModel(
     throw new Error('Pinned local model unavailable');
 }
 
-/** One checked chat call; resolves to an Ollama-shaped reply. */
+/** One checked chat call. */
 export async function chatWithLlama(
   config: LlamaConfig,
   messages: readonly { role: string; content: string }[],
   format: object,
   signal: AbortSignal,
-  sampling: LlamaSampling,
-) {
+  sampling: Sampling,
+): Promise<ModelReply> {
   await checkLlamaModel(config, signal);
   const response = await fetch(config.url + '/v1/chat/completions', {
     signal,
@@ -224,5 +210,5 @@ export async function chatWithLlama(
     ),
   });
   if (!response.ok) throw new Error('Local model unavailable');
-  return llamaToOllamaResponse(await response.json());
+  return parseLlamaReply(await response.json());
 }

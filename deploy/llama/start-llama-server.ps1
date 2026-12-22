@@ -1,4 +1,4 @@
-# Starts the Ask selector runtime (llama-server) on the dev PC from a launch profile.
+# Starts the Ask model runtime (llama-server) on the dev PC from a launch profile.
 # Every setting (model, hashes, alias, template, context, slots, GPU layers, priority)
 # comes from profiles\<name>.json; this script holds none of them.
 # Layout (same folder as this script): bin\, models\, profiles\, logs\, llama-api-key,

@@ -45,7 +45,7 @@ Describe 'no setting is duplicated in the script' {
     # Only the default of -Profile may name a profile.
     $script:Text | Should -Not -Match ([regex]::Escape($script:Qwen.name))
     ([regex]::Matches($script:Text, [regex]::Escape($script:Gemma.name))).Count | Should -Be 1
-    $script:Text | Should -Not -Match '\b(4096|2048)\b'
+    $script:Text | Should -Not -Match '\b16384\b'
     $script:Text | Should -Not -Match "'High'"
   }
   It 'does not assign a context size, slot count, GPU layer count or priority itself' {
@@ -67,7 +67,7 @@ Describe 'no setting is duplicated in the script' {
         -ParallelSlots $profile.parallelSlots -GpuLayers $profile.gpuLayers
       $arguments | Should -Be @(
         '--model', 'G', '--alias', $profile.alias, '--jinja', '--chat-template-file', 'T',
-        '-ngl', '99', '-c', "$($profile.contextTokens)", '-np', '1', '--no-webui',
+        '-ngl', '99', '-c', "$($profile.contextTokens)", '-np', '2', '--no-webui',
         '--host', '0.0.0.0', '--port', '8091', '--api-key-file', 'K')
     }
     $script:Text | Should -Match 'Get-LlamaServerArguments[^\r\n]*\$Profile|\$launchProfile'

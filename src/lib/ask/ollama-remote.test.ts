@@ -7,12 +7,11 @@ import {
   ollamaModel,
   ollamaModelDigest,
 } from '../../../services/ask/ollama.ts';
-import { facts } from './catalog';
+import { connectModel } from '../../../services/ask/model.ts';
 
 /** RFC 5737 documentation address: never a real host. */
 const FAKE_REMOTE = 'http://192.0.2.10:11434';
 const DEFAULT_URL = 'http://127.0.0.1:11435';
-const GRANITE_URL = 'http://127.0.0.1:11436';
 const SMALL_DIGEST = 'a'.repeat(64);
 const OVERRIDE_DIGEST = 'b'.repeat(64);
 /** Settings for a pinned override model. */
@@ -24,7 +23,7 @@ const CALL_TIMEOUT_MS = 1_000;
 
 describe('ASK_OLLAMA_URL', () => {
   it('defaults to the loopback Ollama of the packaged profile', () => {
-    expect(ollamaBaseUrl({}, DEFAULT_URL)).toBe(DEFAULT_URL);
+    expect(ollamaBaseUrl({})).toBe(DEFAULT_URL);
   });
 
   it.each([
@@ -35,9 +34,7 @@ describe('ASK_OLLAMA_URL', () => {
     ['HTTP://Dev-PC.lan:11434', 'http://dev-pc.lan:11434'],
     ['http://[2001:db8::10]:11434', 'http://[2001:db8::10]:11434'],
   ])('accepts %s as a base URL', (value, expected) => {
-    expect(ollamaBaseUrl({ ASK_OLLAMA_URL: value }, DEFAULT_URL)).toBe(
-      expected,
-    );
+    expect(ollamaBaseUrl({ ASK_OLLAMA_URL: value })).toBe(expected);
   });
 
   it.each([
@@ -56,17 +53,14 @@ describe('ASK_OLLAMA_URL', () => {
     ['an empty fragment', FAKE_REMOTE + '#'],
     ['surrounding whitespace', ' ' + FAKE_REMOTE],
   ])('rejects %s', (_, value) => {
-    expect(() => ollamaBaseUrl({ ASK_OLLAMA_URL: value }, DEFAULT_URL)).toThrow(
+    expect(() => ollamaBaseUrl({ ASK_OLLAMA_URL: value })).toThrow(
       /ASK_OLLAMA_URL/,
     );
   });
 
   it('never echoes a rejected value, which may hold credentials', () => {
     try {
-      ollamaBaseUrl(
-        { ASK_OLLAMA_URL: 'http://admin:s3cret@192.0.2.10:11434' },
-        DEFAULT_URL,
-      );
+      ollamaBaseUrl({ ASK_OLLAMA_URL: 'http://admin:s3cret@192.0.2.10:11434' });
       expect.unreachable();
     } catch (error) {
       expect(String(error)).not.toMatch(/s3cret|admin/);
@@ -175,7 +169,10 @@ function stubOllama(tags: Tag[]) {
         done: true,
         done_reason: 'stop',
         message: {
-          content: JSON.stringify({ slots: [1], incomplete: false }),
+          content: JSON.stringify({
+            facts: ['spotify-python'],
+            status: 'answer',
+          }),
         },
         total_duration: 1_000_000,
       });
@@ -184,55 +181,43 @@ function stubOllama(tags: Tag[]) {
   return requests;
 }
 
-/** Loads a fresh gateway module, so settings are read at its startup. */
-async function startup(env: Record<string, string>) {
-  vi.resetModules();
-  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
-  return import('../../../services/ask/ollama.ts');
-}
-
-const select = (module: Awaited<ReturnType<typeof startup>>) =>
-  module.selectWithOllama(
+const PINNED = { name: DEFAULT_OLLAMA_MODEL, digest: MODEL_DIGEST };
+const connect = (env: Record<string, string>) =>
+  connectModel({ ASK_MODEL_RUNTIME: 'ollama', ...env });
+const ask = (env: Record<string, string> = {}) =>
+  connect(env).answer(
     'Which project used Flask?',
     'en',
-    facts.filter(({ id }) => id === 'spotify-python'),
+    [],
     AbortSignal.timeout(CALL_TIMEOUT_MS),
   );
 
-describe('configured Ollama at startup', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-    vi.resetModules();
-  });
+describe('the gateway’s model on Ollama', () => {
+  afterEach(() => vi.unstubAllGlobals());
 
-  it('keeps today’s local defaults', async () => {
-    const module = await startup({});
-    expect(module.OLLAMA_URL).toBe(DEFAULT_URL);
-    expect(module.MODEL).toBe('qwen3:1.7b');
-    const requests = stubOllama([
-      { name: module.MODEL, digest: module.MODEL_DIGEST },
-    ]);
-    await select(module);
+  it('uses the packaged stack’s loopback and pinned model by default', async () => {
+    const requests = stubOllama([PINNED]);
+    expect(await ask()).toEqual({
+      status: 'answer',
+      facts: ['spotify-python'],
+    });
     expect(requests.map(({ url }) => url)).toEqual([
       DEFAULT_URL + '/api/tags',
       DEFAULT_URL + '/api/chat',
     ]);
-    expect(requests[1].body).toMatchObject({ model: 'qwen3:1.7b' });
-  });
-
-  it('keeps the Granite profile’s own Ollama port by default', async () => {
-    const module = await startup({ ASK_GRANITE: 'local' });
-    expect(module.OLLAMA_URL).toBe(GRANITE_URL);
+    expect(requests[1].body).toMatchObject({
+      model: DEFAULT_OLLAMA_MODEL,
+      options: { num_ctx: 8192, num_thread: 4 },
+    });
+    expect(connect({})).toMatchObject({
+      runtime: 'ollama',
+      name: DEFAULT_OLLAMA_MODEL,
+    });
   });
 
   it('sends every request to a remote Ollama', async () => {
-    const module = await startup({ ASK_OLLAMA_URL: FAKE_REMOTE + '/' });
-    expect(module.OLLAMA_URL).toBe(FAKE_REMOTE);
-    const requests = stubOllama([
-      { name: module.MODEL, digest: module.MODEL_DIGEST },
-    ]);
-    await select(module);
+    const requests = stubOllama([PINNED]);
+    await ask({ ASK_OLLAMA_URL: FAKE_REMOTE + '/' });
     expect(requests.map(({ url }) => url)).toEqual([
       FAKE_REMOTE + '/api/tags',
       FAKE_REMOTE + '/api/chat',
@@ -240,106 +225,65 @@ describe('configured Ollama at startup', () => {
   });
 
   it('requests, checks and reports the configured model', async () => {
-    const module = await startup({ ASK_OLLAMA_URL: FAKE_REMOTE, ...OVERRIDE });
-    expect(module.MODEL).toBe('qwen3:4b');
     const requests = stubOllama([
-      { name: 'qwen3:1.7b', digest: module.MODEL_DIGEST },
+      PINNED,
       { name: 'qwen3:4b', digest: OVERRIDE_DIGEST },
     ]);
-    const listener = vi.fn();
-    module.setOllamaCallListener(listener);
-    expect(await select(module)).toEqual({ slots: [1], status: 'answer' });
-    expect(requests[1].body).toMatchObject({ model: 'qwen3:4b' });
-    expect(listener).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ model: 'qwen3:4b' }),
-    );
-  });
-
-  it('logs the configured model in timings', async () => {
-    const module = await startup({ ...OVERRIDE, ASK_TIMINGS: 'on' });
-    stubOllama([{ name: 'qwen3:4b', digest: OVERRIDE_DIGEST }]);
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    try {
-      await select(module);
-      expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
-        event: 'ask-ollama-timing',
-        model: 'qwen3:4b',
-      });
-    } finally {
-      log.mockRestore();
-    }
+    await ask({ ...OVERRIDE, ASK_OLLAMA_THREADS: '6' });
+    expect(requests[1].body).toMatchObject({
+      model: 'qwen3:4b',
+      options: { num_thread: 6 },
+    });
+    expect(connect(OVERRIDE).name).toBe('qwen3:4b');
   });
 
   it.each([
     ['on', '10m'],
     ['off', '2m'],
-  ])(
-    'applies ASK_KEEP_MODEL_WARM=%s to the configured model',
-    async (keepWarm, keepAlive) => {
-      const module = await startup({
-        ...OVERRIDE,
-        ASK_KEEP_MODEL_WARM: keepWarm,
-      });
-      const requests = stubOllama([
-        { name: 'qwen3:4b', digest: OVERRIDE_DIGEST },
-      ]);
-      await select(module);
-      expect(requests[1].body).toMatchObject({ keep_alive: keepAlive });
-    },
-  );
-
-  it('still pins the digest of the default model', async () => {
-    const module = await startup({ ASK_OLLAMA_URL: FAKE_REMOTE });
-    stubOllama([{ name: module.MODEL, digest: SMALL_DIGEST }]);
-    await expect(select(module)).rejects.toThrow('Pinned local model');
+  ])('keeps the model loaded with ASK_KEEP_MODEL_WARM=%s', async (on, time) => {
+    const requests = stubOllama([PINNED]);
+    await ask({ ASK_KEEP_MODEL_WARM: on });
+    expect(requests[1].body).toMatchObject({ keep_alive: time });
   });
 
-  it('needs the override model’s name to be present', async () => {
-    const module = await startup(OVERRIDE);
-    stubOllama([{ name: 'qwen3:1.7b', digest: OVERRIDE_DIGEST }]);
-    await expect(select(module)).rejects.toThrow('Pinned local model');
-  });
-
-  it('pins the digest of an override model', async () => {
-    const module = await startup(OVERRIDE);
-    stubOllama([{ name: 'qwen3:4b', digest: SMALL_DIGEST }]);
-    await expect(select(module)).rejects.toThrow('Pinned local model');
-  });
-
-  it('refuses to start with an unpinned override model', async () => {
-    await expect(startup({ ASK_OLLAMA_MODEL: 'qwen3:4b' })).rejects.toThrow(
-      /ASK_OLLAMA_MODEL_DIGEST/,
-    );
-  });
-
-  it('refuses a configured model that Ollama proxies to the cloud', async () => {
-    const module = await startup(OVERRIDE);
-    stubOllama([
+  it.each([
+    ['the wrong digest', {}, { ...PINNED, digest: SMALL_DIGEST }],
+    ['another model', OVERRIDE, { name: 'other', digest: OVERRIDE_DIGEST }],
+    [
+      'an override with the wrong digest',
+      OVERRIDE,
+      { name: 'qwen3:4b', digest: SMALL_DIGEST },
+    ],
+    [
+      'a model Ollama proxies to the cloud',
+      OVERRIDE,
       { name: 'qwen3:4b', digest: OVERRIDE_DIGEST, remote_host: 'cloud.test' },
-    ]);
-    await expect(select(module)).rejects.toThrow('Pinned local model');
-  });
-
-  it('fails startup on an invalid URL', async () => {
-    await expect(
-      startup({ ASK_OLLAMA_URL: 'http://admin:s3cret@192.0.2.10:11434' }),
-    ).rejects.toThrow(/ASK_OLLAMA_URL/);
-  });
-
-  it('fails startup on an invalid model name', async () => {
-    await expect(startup({ ASK_OLLAMA_MODEL: '' })).rejects.toThrow(
-      /ASK_OLLAMA_MODEL/,
+    ],
+  ])('refuses %s', async (_, env, tag) => {
+    stubOllama([tag]);
+    await expect(ask(env as Record<string, string>)).rejects.toThrow(
+      'Pinned local model',
     );
   });
 
-  it('reports an unreachable remote as a failed selection', async () => {
-    const module = await startup({ ASK_OLLAMA_URL: FAKE_REMOTE });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>(async () => {
-        throw new TypeError('fetch failed');
-      }),
+  it.each([
+    ['an unpinned override', { ASK_OLLAMA_MODEL: 'qwen3:4b' }, /_DIGEST/],
+    ['an invalid model name', { ASK_OLLAMA_MODEL: '' }, /ASK_OLLAMA_MODEL/],
+    [
+      'an invalid URL',
+      { ASK_OLLAMA_URL: 'http://admin:s3cret@192.0.2.10:11434' },
+      /ASK_OLLAMA_URL/,
+    ],
+  ])('does not start with %s', (_, env, message) => {
+    expect(() => connect(env as Record<string, string>)).toThrow(message);
+  });
+
+  it('reports an unreachable remote as a failure', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed');
+    });
+    await expect(ask({ ASK_OLLAMA_URL: FAKE_REMOTE })).rejects.toThrow(
+      'fetch failed',
     );
-    await expect(select(module)).rejects.toThrow('fetch failed');
   });
 });

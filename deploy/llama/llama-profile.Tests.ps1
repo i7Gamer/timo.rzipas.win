@@ -76,8 +76,8 @@ Describe 'shipped profiles' {
     $script:Gemma.alias | Should -Be 'gemma4-e4b@sha256-370c2879f17648d337b0ab4e208fdce348e24d1060064e93d7645daafd56d39c'
     $script:Gemma.template | Should -Be 'gemma4-plain.jinja'
     $script:Gemma.templateSha256 | Should -Be '875a465bafb54e48ca81e68426181cf8403b142c5be308edb03e3a01fd864be5'
-    $script:Gemma.contextTokens | Should -Be 4096
-    $script:Gemma.parallelSlots | Should -Be 1
+    $script:Gemma.contextTokens | Should -Be 16384
+    $script:Gemma.parallelSlots | Should -Be 2
     $script:Gemma.gpuLayers | Should -Be 99
     $script:Gemma.priority | Should -Be 'High'
   }
@@ -88,8 +88,8 @@ Describe 'shipped profiles' {
     $script:Qwen.alias | Should -Be 'qwen3-1.7b@sha256-3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6'
     $script:Qwen.template | Should -Be 'qwen3-1.7b-ollama.jinja'
     $script:Qwen.templateSha256 | Should -Be 'e265dbe5e1420cdf06dc56a3439cf8e1c8e494a82ada910b38a6fa0eef7d7952'
-    $script:Qwen.contextTokens | Should -Be 2048
-    $script:Qwen.parallelSlots | Should -Be 1
+    $script:Qwen.contextTokens | Should -Be 16384
+    $script:Qwen.parallelSlots | Should -Be 2
     $script:Qwen.gpuLayers | Should -Be 99
     $script:Qwen.priority | Should -Be 'High'
   }
@@ -266,12 +266,12 @@ Describe 'Get-PortDecision reuse' {
   It 'starts when nothing listens' {
     (& $script:Decide $script:Gemma $null $null).Action | Should -Be 'Start'
   }
-  It 'reuses the launched Gemma process: 4096 context, one slot' {
+  It 'reuses the launched Gemma process: 16384 context, two slots' {
     $d = & $script:Decide $script:Gemma (& $script:Running $script:Gemma) (& $script:Launched $script:Gemma)
     $d.Action | Should -Be 'Reuse'
     $d.Reason | Should -Match '4242'
   }
-  It 'reuses the launched Qwen process: 2048 context, one slot' {
+  It 'reuses the launched Qwen process: 16384 context, two slots' {
     $d = & $script:Decide $script:Qwen (& $script:Running $script:Qwen) (& $script:Launched $script:Qwen)
     $d.Action | Should -Be 'Reuse'
   }
@@ -280,8 +280,8 @@ Describe 'Get-PortDecision reuse' {
     (& $script:Decide $script:Gemma $running (& $script:Launched $script:Gemma)).Action | Should -Be 'Reuse'
   }
   It 'refuses <Name> running with a context of <Wrong> instead of <Right>' -ForEach @(
-    @{ Name = 'gemma4-e4b'; Right = 4096; Wrong = 2048 },
-    @{ Name = 'qwen3-1.7b'; Right = 2048; Wrong = 4096 }) {
+    @{ Name = 'gemma4-e4b'; Right = 16384; Wrong = 2048 },
+    @{ Name = 'qwen3-1.7b'; Right = 16384; Wrong = 4096 }) {
     $profile = if ($Name -eq 'gemma4-e4b') { $script:Gemma } else { $script:Qwen }
     $running = & $script:Running $profile
     $running.CommandLine = $running.CommandLine -replace "-c $Right", "-c $Wrong"
@@ -291,8 +291,8 @@ Describe 'Get-PortDecision reuse' {
     $d.Reason | Should -Match "$Wrong"
   }
   It 'refuses <Name> running without a context option' -ForEach @(
-    @{ Name = 'gemma4-e4b'; Right = 4096 },
-    @{ Name = 'qwen3-1.7b'; Right = 2048 }) {
+    @{ Name = 'gemma4-e4b'; Right = 16384 },
+    @{ Name = 'qwen3-1.7b'; Right = 16384 }) {
     $profile = if ($Name -eq 'gemma4-e4b') { $script:Gemma } else { $script:Qwen }
     $running = & $script:Running $profile
     $running.CommandLine = $running.CommandLine -replace "-c $Right ", ''
@@ -301,7 +301,7 @@ Describe 'Get-PortDecision reuse' {
     $d.Reason | Should -Match '-c'
   }
   It 'refuses another slot count or GPU layer count' -ForEach @(
-    @{ Pattern = '-np 1'; Replacement = '-np 4'; Flag = '-np' },
+    @{ Pattern = '-np 2'; Replacement = '-np 4'; Flag = '-np' },
     @{ Pattern = '-ngl 99'; Replacement = '-ngl 0'; Flag = '-ngl' }) {
     $running = & $script:Running $script:Gemma
     $running.CommandLine = $running.CommandLine -replace $Pattern, $Replacement

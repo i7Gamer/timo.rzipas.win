@@ -10,13 +10,14 @@ import {
   DEFAULT_LLAMA_MODEL_SHA256,
   llamaBaseUrl,
   llamaModelAlias,
-  llamaToOllamaResponse,
+  parseLlamaReply,
   loadLlamaConfig,
   MAX_ALIAS_LENGTH,
   modelRuntime,
   readLlamaApiKey,
 } from '../../../services/ask/llama.ts';
-import { facts } from './catalog';
+import { systemPrompt } from '../../../services/ask/answer.ts';
+import { connectModel, CONTEXT_TOKENS } from '../../../services/ask/model.ts';
 
 /** RFC 5737 documentation address and a fake key: never real. */
 const FAKE_URL = 'http://192.0.2.10:8081';
@@ -25,8 +26,13 @@ const KEY_PATH = '/run/secrets/llama-key';
 const OTHER_ALIAS = 'qwen3-4b@sha256-' + 'b'.repeat(64);
 const DEADLINE_MS = 1_000;
 const MAX_TOKENS = 96;
-const SAMPLING = { temperature: 0, seed: 23, maxTokens: MAX_TOKENS };
-const FORMAT = { type: 'object', required: ['slots'] };
+const SAMPLING = {
+  temperature: 0,
+  seed: 23,
+  maxTokens: MAX_TOKENS,
+  contextTokens: 8192,
+};
+const FORMAT = { type: 'object', required: ['facts'] };
 const MESSAGES = [{ role: 'user', content: 'hi' }];
 const env = {
   ASK_LLAMA_URL: FAKE_URL,
@@ -188,43 +194,41 @@ describe('request translation', () => {
       chat_template_kwargs: { enable_thinking: false },
       response_format: {
         type: 'json_schema',
-        json_schema: { name: 'selection', strict: true, schema: FORMAT },
+        json_schema: { name: 'answer', strict: true, schema: FORMAT },
       },
       messages: MESSAGES,
     });
   });
 
-  it('rewrites a completion as an Ollama reply with timings', () => {
+  it('reads the text and timings of a completion', () => {
     expect(
-      llamaToOllamaResponse({
+      parseLlamaReply({
         choices: [{ message: { content: '{}' }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 120, completion_tokens: 11 },
-        timings: { prompt_ms: 400.4, predicted_ms: 100 },
+        usage: { prompt_tokens: 3800, completion_tokens: 11 },
+        timings: { prompt_n: 12, prompt_ms: 400.4, predicted_ms: 100 },
       }),
     ).toEqual({
-      done: true,
-      done_reason: 'stop',
-      message: { role: 'assistant', content: '{}' },
-      total_duration: 500_400_000,
-      load_duration: 0,
-      prompt_eval_duration: 400_400_000,
-      eval_duration: 100_000_000,
-      prompt_eval_count: 120,
-      eval_count: 11,
+      content: '{}',
+      finishReason: 'stop',
+      promptMs: 400,
+      generationMs: 100,
+      // Only what was read, not the cached catalogue.
+      promptTokens: 12,
+      outputTokens: 11,
     });
   });
 
   it('treats missing or odd usage and timings as zero', () => {
-    const reply = llamaToOllamaResponse({
+    const reply = parseLlamaReply({
       choices: [{ message: { content: '{}' }, finish_reason: 'length' }],
-      usage: { prompt_tokens: 'x' },
+      usage: { completion_tokens: 'x' },
       timings: null,
     });
     expect(reply).toMatchObject({
-      done_reason: 'length',
-      total_duration: 0,
-      prompt_eval_count: 0,
-      eval_count: 0,
+      finishReason: 'length',
+      promptMs: 0,
+      generationMs: 0,
+      outputTokens: 0,
     });
   });
 
@@ -234,7 +238,7 @@ describe('request translation', () => {
       const secret = 'private chain of thought';
       let message = '';
       try {
-        llamaToOllamaResponse({
+        parseLlamaReply({
           choices: [
             {
               message: { content: '{}', [field]: secret },
@@ -257,7 +261,7 @@ describe('request translation', () => {
     ['null', null],
   ])('accepts a reply whose reasoning is %s', (_, reasoning) => {
     expect(() =>
-      llamaToOllamaResponse({
+      parseLlamaReply({
         choices: [
           {
             message: { content: '{}', reasoning_content: reasoning },
@@ -279,7 +283,7 @@ describe('request translation', () => {
     ],
     ['no finish reason', { choices: [{ message: { content: '{}' } }] }],
   ])('rejects a reply with %s', (_, reply) => {
-    expect(() => llamaToOllamaResponse(reply)).toThrow(
+    expect(() => parseLlamaReply(reply)).toThrow(
       'Invalid local model response',
     );
   });
@@ -361,7 +365,7 @@ describe('llama-server calls', () => {
       signal(),
       SAMPLING,
     );
-    expect(reply.message.content).toBe('{}');
+    expect(reply.content).toBe('{}');
     expect(calls.map(({ url }) => url)).toEqual([
       FAKE_URL + '/v1/models',
       FAKE_URL + '/v1/chat/completions',
@@ -423,65 +427,44 @@ describe('llama-server calls', () => {
   });
 });
 
-describe('selector on llama-server', () => {
-  const start = async (settings: Record<string, string>) => {
-    vi.resetModules();
-    // Start from the real default: the test config's runtime is Ollama.
-    vi.stubEnv('ASK_MODEL_RUNTIME', undefined);
-    for (const [name, value] of Object.entries(settings))
-      vi.stubEnv(name, value);
-    return import('../../../services/ask/ollama.ts');
-  };
-  const candidates = facts.filter(({ id }) =>
-    ['spotify-python', 'spotify-rewrite'].includes(id),
-  );
+describe('the gateway’s model on llama-server', () => {
   const keyDirectory = mkdtempSync(join(tmpdir(), 'llama-key-'));
   const keyFile = join(keyDirectory, 'key');
   writeFileSync(keyFile, readKey());
   afterAll(() => rmSync(keyDirectory, { recursive: true }));
   const llamaEnv = {
-    ASK_MODEL_RUNTIME: 'llama-server',
     ASK_LLAMA_URL: FAKE_URL,
     ASK_LLAMA_API_KEY_FILE: keyFile,
   };
-  const ask = (module: Awaited<ReturnType<typeof start>>) =>
-    module.selectWithOllama(
+  const ask = (settings: Record<string, string | undefined> = {}) =>
+    connectModel({ ...llamaEnv, ...settings }).answer(
       'Which project used Flask?',
       'en',
-      candidates,
+      [],
       AbortSignal.timeout(DEADLINE_MS),
     );
-  const reply = (slots: number[]) => ({
+  const reply = (facts: string[], finish_reason = 'stop') => ({
     choices: [
       {
-        message: { content: JSON.stringify({ slots, incomplete: false }) },
-        finish_reason: 'stop',
+        message: { content: JSON.stringify({ facts, status: 'answer' }) },
+        finish_reason,
       },
     ],
-    usage: { prompt_tokens: 120, completion_tokens: 11 },
-    timings: { prompt_ms: 400, predicted_ms: 100 },
+    usage: { prompt_tokens: 3800, completion_tokens: 11 },
+    timings: { prompt_n: 12, prompt_ms: 400, predicted_ms: 100 },
   });
+  const flask = reply(['spotify-python']);
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
-    vi.resetModules();
+    vi.restoreAllMocks();
   });
 
-  it('serves from Ollama only when ASK_MODEL_RUNTIME=ollama says so', async () => {
-    const module = await start({ ASK_MODEL_RUNTIME: 'ollama' });
-    expect(module.RUNTIME).toBe('ollama');
-    expect(module.MODEL).toBe(module.DEFAULT_OLLAMA_MODEL);
-    expect(module.SELECTOR_DIGEST).toBe(module.MODEL_DIGEST);
-  });
-
-  it('defaults to llama-server', async () => {
-    const module = await start({
-      ASK_LLAMA_URL: FAKE_URL,
-      ASK_LLAMA_API_KEY_FILE: keyFile,
+  it('is the default runtime', () => {
+    expect(connectModel(llamaEnv)).toMatchObject({
+      runtime: 'llama-server',
+      name: DEFAULT_LLAMA_ALIAS,
     });
-    expect(module.RUNTIME).toBe('llama-server');
-    expect(module.MODEL).toBe(DEFAULT_LLAMA_ALIAS);
   });
 
   it.each([
@@ -489,42 +472,13 @@ describe('selector on llama-server', () => {
     ['empty', ''],
   ])(
     'fails closed when the runtime is %s and llama-server is not configured',
-    async (_, runtime) => {
-      // Never a silent switch to the local Ollama, which would answer 200.
-      const settings: Record<string, string> =
-        runtime === undefined ? {} : { ASK_MODEL_RUNTIME: runtime };
-      await expect(start(settings)).rejects.toThrow(
+    (_, runtime) => {
+      // Never a silent switch to a local Ollama, which would answer 200.
+      expect(() => connectModel({ ASK_MODEL_RUNTIME: runtime })).toThrow(
         /ASK_LLAMA_URL is required/,
       );
     },
   );
-
-  it('names the key file when only that is missing', async () => {
-    await expect(start({ ASK_LLAMA_URL: FAKE_URL })).rejects.toThrow(
-      /ASK_LLAMA_API_KEY_FILE is required/,
-    );
-  });
-
-  it('does not start Ollama from stray Ollama settings', async () => {
-    await expect(
-      start({ ASK_OLLAMA_URL: 'http://192.0.2.10:11434' }),
-    ).rejects.toThrow(/ASK_LLAMA_URL/);
-  });
-
-  it('stops the gateway before it listens', async () => {
-    // server.ts imports ollama.ts, so the same error ends a gateway process.
-    vi.resetModules();
-    vi.stubEnv('ASK_MODEL_RUNTIME', undefined);
-    await expect(import('../../../services/ask/server.ts')).rejects.toThrow(
-      /ASK_LLAMA_URL is required/,
-    );
-  });
-
-  it('refuses to start with an unknown runtime', async () => {
-    await expect(start({ ASK_MODEL_RUNTIME: 'vllm' })).rejects.toThrow(
-      /ASK_MODEL_RUNTIME/,
-    );
-  });
 
   it.each([
     ['URL', { ASK_LLAMA_API_KEY_FILE: KEY_PATH }],
@@ -533,20 +487,23 @@ describe('selector on llama-server', () => {
       'readable key file',
       { ASK_LLAMA_URL: FAKE_URL, ASK_LLAMA_API_KEY_FILE: '/missing/key' },
     ],
-  ])('refuses to start without the %s', async (_, partial) => {
-    await expect(
-      start({ ASK_MODEL_RUNTIME: 'llama-server', ...partial }),
-    ).rejects.toThrow(/ASK_LLAMA_/);
+    ['URL despite Ollama settings', { ASK_OLLAMA_URL: FAKE_URL }],
+  ])('refuses to start without the %s', (_, partial) => {
+    expect(() => connectModel(partial)).toThrow(/ASK_LLAMA_/);
   });
 
-  it('selects through llama-server and names the alias and runtime', async () => {
-    const module = await start(llamaEnv);
-    const calls = stubLlama({ chat: reply([1]) });
-    const listener = vi.fn();
-    module.setOllamaCallListener(listener);
-    expect(await ask(module)).toEqual({ slots: [1], status: 'answer' });
-    expect(module.RUNTIME).toBe('llama-server');
-    expect(module.MODEL).toBe(DEFAULT_LLAMA_ALIAS);
+  it('answers in one call and reports its numbers', async () => {
+    const calls = stubLlama({ chat: flask });
+    const onReply = vi.fn();
+    const model = connectModel(llamaEnv, onReply);
+    expect(
+      await model.answer(
+        'Which project used Flask?',
+        'en',
+        [],
+        AbortSignal.timeout(DEADLINE_MS),
+      ),
+    ).toEqual({ status: 'answer', facts: ['spotify-python'] });
     expect(calls.map(({ url }) => url)).toEqual([
       FAKE_URL + '/v1/models',
       FAKE_URL + '/v1/chat/completions',
@@ -557,98 +514,50 @@ describe('selector on llama-server', () => {
       max_tokens: MAX_TOKENS,
       temperature: 0,
       seed: 23,
+      cache_prompt: true,
     });
     expect(body.response_format.json_schema.schema.required).toEqual([
-      'slots',
-      'incomplete',
+      'facts',
+      'status',
     ]);
-    expect(listener).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        runtime: 'llama-server',
-        model: DEFAULT_LLAMA_ALIAS,
-        totalMs: 500,
-        loadMs: 0,
-        promptMs: 400,
-        generationMs: 100,
-        promptTokens: 120,
-        outputTokens: 11,
-      }),
+    expect(onReply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ promptMs: 400, generationMs: 100 }),
     );
   });
 
-  it('logs the runtime in timings and never the key', async () => {
-    const module = await start({ ...llamaEnv, ASK_TIMINGS: 'on' });
-    stubLlama({ chat: reply([1]) });
+  it('logs numbers only, and only when asked to', async () => {
+    stubLlama({ chat: flask });
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    try {
-      await ask(module);
-      const line = String(log.mock.calls[0][0]);
-      expect(JSON.parse(line)).toMatchObject({
-        event: 'ask-ollama-timing',
-        runtime: 'llama-server',
-        model: DEFAULT_LLAMA_ALIAS,
-      });
-      expect(line).not.toContain(FAKE_KEY);
-    } finally {
-      log.mockRestore();
-    }
-  });
-
-  it('ignores ASK_KEEP_MODEL_WARM, since llama-server never unloads', async () => {
-    const module = await start({ ...llamaEnv, ASK_KEEP_MODEL_WARM: 'on' });
-    const calls = stubLlama({ chat: reply([1]) });
-    await ask(module);
-    expect(JSON.parse(String(calls[1].init?.body))).not.toHaveProperty(
-      'keep_alive',
-    );
-  });
-
-  it('applies the same decision validation', async () => {
-    const module = await start(llamaEnv);
-    stubLlama({
-      chat: {
-        choices: [
-          { message: { content: '{"slots":[1]}' }, finish_reason: 'stop' },
-        ],
-      },
+    await ask();
+    expect(log).not.toHaveBeenCalled();
+    await ask({ ASK_TIMINGS: 'on' });
+    const line = String(log.mock.calls[0][0]);
+    expect(JSON.parse(line)).toEqual({
+      event: 'ask-model-timing',
+      runtime: 'llama-server',
+      promptMs: 400,
+      generationMs: 100,
+      promptTokens: 12,
+      outputTokens: 11,
     });
-    expect(await ask(module)).toBeNull();
   });
 
-  it('fails on a truncated reply like Ollama', async () => {
-    const module = await start(llamaEnv);
-    const truncated = reply([1]);
-    truncated.choices[0].finish_reason = 'length';
-    stubLlama({ chat: truncated });
-    await expect(ask(module)).rejects.toThrow('Invalid local model response');
-  });
-
-  it('fails on an HTTP error and an unpinned alias', async () => {
-    const module = await start(llamaEnv);
+  it('fails on a truncated reply, an HTTP error and an unpinned alias', async () => {
+    stubLlama({ chat: reply(['spotify-python'], 'length') });
+    await expect(ask()).rejects.toThrow('Invalid local model response');
     stubLlama({ chatStatus: 503 });
-    await expect(ask(module)).rejects.toThrow('Local model unavailable');
+    await expect(ask()).rejects.toThrow('Local model unavailable');
     stubLlama({ ids: [OTHER_ALIAS] });
-    await expect(ask(module)).rejects.toThrow('Pinned local model');
+    await expect(ask()).rejects.toThrow('Pinned local model');
   });
 
-  it('has no second model for summaries', async () => {
-    const module = await start(llamaEnv);
-    const calls = stubLlama();
-    await expect(
-      module.summarizeWithOllama(
-        'en',
-        [{ id: 'a', text: 'a', sourceId: 'a' }] as never,
-        AbortSignal.timeout(DEADLINE_MS),
-      ),
-    ).rejects.toThrow('Local model unavailable');
-    expect(calls).toHaveLength(0);
-  });
-
-  it('warms up through llama-server', async () => {
-    const module = await start(llamaEnv);
-    const calls = stubLlama({ chat: reply([1]) });
-    await module.warmSelector(AbortSignal.timeout(DEADLINE_MS));
-    expect(calls).toHaveLength(2);
+  it('warms up both languages', async () => {
+    const calls = stubLlama({ chat: flask });
+    await connectModel(llamaEnv).warmUp(AbortSignal.timeout(DEADLINE_MS));
+    const prompts = calls
+      .filter(({ init }) => init?.body)
+      .map(({ init }) => JSON.parse(String(init!.body)).messages[0].content);
+    expect(prompts).toEqual([systemPrompt('en'), systemPrompt('de')]);
   });
 });
 
@@ -661,6 +570,17 @@ describe('deployment files', () => {
     );
     expect(template).toContain('last_user');
   });
+
+  it.each(['gemma4-e4b', 'qwen3-1.7b'])(
+    'launches %s with one slot of the needed context per language',
+    (name) => {
+      const profile = JSON.parse(
+        readFileSync(join(root, `deploy/llama/profiles/${name}.json`), 'utf8'),
+      );
+      expect(profile.parallelSlots).toBe(2);
+      expect(profile.contextTokens).toBe(2 * CONTEXT_TOKENS);
+    },
+  );
 
   it('passes every setting through Compose', () => {
     const compose = readFileSync(
