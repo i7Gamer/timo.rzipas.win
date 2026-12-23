@@ -24,8 +24,8 @@ export const SPOTIFY_STORY: ProjectStoryContent = {
     de: 'Entstanden ist eine selbst gehostete Anwendung für mehrere Nutzer mit Genre-Auswertungen, Jahresrückblicken und Vergleichen. Mit gültigem Spotify-API-Zugang können verpasste Wiedergaben nachgetragen werden, solange Spotify sie noch im jüngsten Hörverlauf bereitstellt. Der Hörverlauf lässt sich nach längeren Ausfällen also nicht beliebig weit zurück wiederherstellen. Last.fm liefert die Zusatzinformationen; fehlende Wiedergaben kommen über Spotify.',
   },
   provenance: {
-    en: 'The project began as a fork of TzurSoffer/SpotifyStatsTracker. I subsequently rewrote the application code, database layer and interface.',
-    de: 'Das Projekt begann als Fork von TzurSoffer/SpotifyStatsTracker. Anwendungscode, Datenbankzugriff und Oberfläche habe ich anschließend neu entwickelt.',
+    en: 'The project began as a fork of TzurSoffer/SpotifyStatsTracker. I subsequently rewrote the application code, database layer and interface, mostly for better performance and multi-user support.',
+    de: 'Das Projekt begann als Fork von TzurSoffer/SpotifyStatsTracker. Anwendungscode, Datenbankzugriff und Oberfläche habe ich anschließend neu entwickelt, vor allem für bessere Performance und die Unterstützung mehrerer Nutzer.',
   },
   upstream: 'https://github.com/TzurSoffer/SpotifyStatsTracker',
   additionalSections: [

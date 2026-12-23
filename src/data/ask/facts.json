@@ -490,8 +490,8 @@
       "id": "spotify-overview",
       "sourceIds": ["spotify"],
       "answer": {
-        "en": "SpotifyTracker shows Spotify listening statistics for multiple users. It began as a fork of SpotifyStatsTracker, which was created by TzurSoffer, not by Timo. Timo rewrote the application, database layer and interface with Python, Flask and SQLite.",
-        "de": "SpotifyTracker zeigt Spotify-Hörstatistiken für mehrere Nutzer. Es begann als Fork von SpotifyStatsTracker, das TzurSoffer entwickelt hat, nicht Timo. Anwendung, Datenbankzugriff und Oberfläche hat Timo mit Python, Flask und SQLite neu entwickelt."
+        "en": "SpotifyTracker shows Spotify listening statistics for multiple users. It began as a fork of SpotifyStatsTracker, which was created by TzurSoffer, not by Timo. Timo rewrote the application, database layer and interface with Python, Flask and SQLite, mostly for better performance and multi-user support.",
+        "de": "SpotifyTracker zeigt Spotify-Hörstatistiken für mehrere Nutzer. Es begann als Fork von SpotifyStatsTracker, das TzurSoffer entwickelt hat, nicht Timo. Timo hat Anwendung, Datenbankzugriff und Oberfläche mit Python, Flask und SQLite neu entwickelt, vor allem für bessere Performance und die Unterstützung mehrerer Nutzer."
       },
       "evidence": ["spotify.provenance", "spotify.contribution"]
     },

@@ -31,7 +31,7 @@ export const EDUCATION: readonly Education[] = [
       de: 'Im zweiten Jahr an der HTL Dornbirn baute ich eine Website für meine Klasse. Dort konnten wir Dateien teilen und live chatten. Ausserdem gab es einen Feed nach dem Vorbild von Facebook und eine eigene Ansicht fürs Handy. Für mich war die Website ein früher Vorläufer meiner heutigen Homelab-Projekte.',
     },
     degree: {
-      en: 'Industrial engineering with a focus on computer science (Matura)',
+      en: 'Industrial engineering with a focus on business informatics (Matura)',
       de: 'Wirtschaftsingenieurwesen mit Schwerpunkt Betriebsinformatik (Matura)',
     },
     from: { year: 2010 },
