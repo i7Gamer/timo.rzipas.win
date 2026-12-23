@@ -137,6 +137,9 @@ Results with the default Gemma 4 E4B model, measured without a graphics card:
 | `regression`              | 84 / 88   | 1          | 2 (2%)      | 1      |
 | `broad`                   | 224 / 240 | 3          | 10 (4%)     | 3      |
 
+The `timeline` fact was extended after these runs; only questions about dates
+were asked again, with no clear change.
+
 Accuracy passes. Speed does not on that machine (95% within 8 to 11 seconds)
 and still has to be measured on a graphics card. `final` has now been read, so
 a new prompt or changed facts need new unseen questions for an independent
