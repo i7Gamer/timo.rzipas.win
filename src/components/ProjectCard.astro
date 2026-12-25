@@ -11,7 +11,19 @@ interface Props {
 }
 
 const { project, locale } = Astro.props;
-const sources = projectSources(project, locale);
+const name = projectName(project, locale);
+const resources = projectSources(
+  project,
+  locale,
+  t(locale, 'project.cardSource'),
+);
+if (project.releases) {
+  resources.push({
+    href: project.releases,
+    label: t(locale, 'project.releases'),
+  });
+}
+const details = t(locale, 'project.details');
 const Heading = Astro.props.headingLevel ?? 'h3';
 
 const BADGE_CLASS =
@@ -25,19 +37,18 @@ const statusKey = `project.status.${project.status}` as const;
 ---
 
 <article class="panel flex h-full flex-col gap-3 p-5">
-  {/* Below xs (a phone at a large text size) the name and badges move
-      under the logo and the badges under the name, so neither is squeezed
-      to a few letters per line. */}
+  {/* Let the name and badges wrap below the logo when a narrow card
+      or enlarged text would otherwise squeeze the title. */}
   <div class="flex flex-wrap items-center gap-3">
     {project.logo && <ProjectLogo logo={project.logo} size="card" />}
-    <div class="max-xs:basis-full max-xs:flex-wrap flex min-w-0 flex-1 items-start justify-between gap-3">
-      <Heading class="text-ink font-mono text-base font-semibold">
+    <div class="max-xs:basis-full flex min-w-0 flex-1 basis-48 flex-wrap items-start justify-between gap-3">
+      <Heading class="text-ink min-w-0 font-mono text-base font-semibold">
         {project.story ? (
           <a href={projectHref(project.slug)} class="hover:text-accent">
-            {projectName(project, locale)}
+            {name}
           </a>
         ) : (
-          projectName(project, locale)
+          name
         )}
       </Heading>
       <div class="flex flex-wrap justify-end gap-1.5">
@@ -69,21 +80,26 @@ const statusKey = `project.status.${project.status}` as const;
       <li class="chip bg-surface text-muted">{tag}</li>
     ))}
   </ul>
-  {(project.story || sources.length > 0 || project.link) && (
+  {(project.story || resources.length > 0 || project.link) && (
     <div data-project-actions class="flex flex-wrap gap-x-6 gap-y-2 pt-1">
       {project.story && (
-        <a href={projectHref(project.slug)} class="link-accent text-sm">
-          {t(locale, 'project.details')} →
+        <a
+          href={projectHref(project.slug)}
+          aria-label={`${details}: ${name}`}
+          class="link-accent py-0.5 text-sm"
+        >
+          {details} →
         </a>
       )}
-      {sources.map((source) => (
+      {resources.map(({ href, label }) => (
         <a
-          href={source.href}
+          href={href}
+          aria-label={project.sources ? undefined : `${label}: ${name}`}
           target="_blank"
           rel="noopener"
-          class="link-accent text-sm"
+          class="link-accent py-0.5 text-sm"
         >
-          {source.label}
+          {label}
         </a>
       ))}
       {project.link && (
@@ -91,9 +107,11 @@ const statusKey = `project.status.${project.status}` as const;
           href={project.link}
           target="_blank"
           rel="noopener"
-          class="link-accent text-sm"
+          class="link-accent py-0.5 text-sm"
         >
-          {t(locale, 'project.visit')}
+          {project.linkLabel
+            ? pick(locale, project.linkLabel)
+            : t(locale, 'project.visit')}
         </a>
       )}
     </div>

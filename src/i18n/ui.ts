@@ -83,6 +83,8 @@ const en = {
   'projects.intro':
     'I build software for things I want to use myself: listening statistics, network monitoring and games with friends. Alongside those projects, you’ll find this website and earlier academic work.',
   'project.source': 'Source',
+  'project.cardSource': 'Source code',
+  'project.releases': 'Releases',
   'project.details': 'Project details',
   'project.contribution': 'My contribution',
   'project.back': 'All projects',
@@ -257,6 +259,8 @@ const de: Partial<Record<UIKey, string>> = {
   'projects.intro':
     'Ich entwickle Software, die ich selbst nutzen möchte: für Hörstatistiken, Netzwerküberwachung und Spiele mit Freunden. Dazu kommen diese Website und frühere Abschlussarbeiten.',
   'project.source': 'Quellcode',
+  'project.cardSource': 'Quellcode',
+  'project.releases': 'Versionen',
   'project.details': 'Mehr zum Projekt',
   'project.contribution': 'Mein Beitrag',
   'project.back': 'Alle Projekte',
